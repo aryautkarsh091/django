@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If true, the primary key was explicitly provided during initialization.
+    # This is used to determine whether to skip UPDATE attempt in save().
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -422,6 +425,13 @@ class Model(metaclass=ModelBase):
         if len(args) > len(opts.concrete_fields):
             # Daft, but matches old exception sans the err msg.
             raise IndexError("Number of args exceeds number of fields")
+
+        # Check if primary key is explicitly provided in args or kwargs
+        pk_provided = (
+            (opts.pk.attname in kwargs) or
+            (opts.pk.name in kwargs) or
+            (len(args) > 0 and opts.concrete_fields[0] == opts.pk)
+        )
 
         if not kwargs:
             fields_iter = iter(opts.concrete_fields)
@@ -485,6 +495,9 @@ class Model(metaclass=ModelBase):
                 if val is not _DEFERRED:
                     _setattr(self, field.attname, val)
 
+        # Mark if primary key was explicitly set
+        self._state.pk_explicitly_set = pk_provided
+
         if kwargs:
             property_names = opts._property_names
             for prop in tuple(kwargs):
@@ -513,6 +526,9 @@ class Model(metaclass=ModelBase):
         new = cls(*values)
         new._state.adding = False
         new._state.db = db
+        # For instances loaded from the database, the PK should not be considered
+        # as explicitly set since it came from the database, not user input.
+        new._state.pk_explicitly_set = False
         return new
 
     def __repr__(self):
@@ -840,23 +856,25 @@ class Model(metaclass=ModelBase):
                        if f.name in update_fields or f.attname in update_fields]
 
         pk_val = self._get_pk_val(meta)
-        if pk_val is None:
+        pk_set = pk_val is not None
+        if not pk_set:
             pk_val = meta.pk.get_pk_value_on_save(self)
             setattr(self, meta.pk.attname, pk_val)
-        pk_set = pk_val is not None
-        if not pk_set and (force_update or update_fields):
+        pk_is_set = pk_val is not None
+        if not pk_is_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
         if (
             not force_insert and
+            not self._state.pk_explicitly_set and
             self._state.adding and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
-        if pk_set and not force_insert:
+        if pk_is_set and not force_insert:
             base_qs = cls._base_manager.using(using)
             values = [(f, None, (getattr(self, f.attname) if raw else f.pre_save(self, False)))
                       for f in non_pks]
