@@ -79,6 +79,86 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or(self):
+        """
+        Test that CheckConstraint with OR operator generates correct SQL
+        without table-qualified column names.
+
+        This is a regression test for a bug where CheckConstraint with OR
+        operators would include table-qualified column names (e.g.,
+        "table"."column") instead of just column names (e.g., "column"),
+        which causes SQLite to fail with "malformed database schema" errors
+        during ALTER TABLE operations.
+        """
+        check = models.Q(price__gt=5, price__lt=10) | models.Q(price__gt=100)
+        constraint = models.CheckConstraint(check=check, name='price_check')
+
+        # Get the generated SQL by building the WHERE clause
+        from django.db.models.sql.query import Query
+        query = Query(model=Product)
+        where = query.build_where(constraint.check)
+
+        # Generate the SQL
+        from django.db import connection
+        compiler = query.get_compiler(connection=connection)
+        check_sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table-qualified column names
+        # It should use "price" not "table_name"."price"
+        self.assertNotIn('product', check_sql.lower())
+        self.assertIn('"price"', check_sql)
+
+        # Verify no qualified column names (format: "table"."column")
+        import re
+        # Look for patterns like "tablename"."columnname"
+        qualified_pattern = r'"[^"]+"\s*\.\s*"[^"]+"'
+        qualified_matches = re.findall(qualified_pattern, check_sql)
+        self.assertEqual(
+            [], qualified_matches,
+            f"Check constraint SQL should not contain table-qualified column names, but found: {qualified_matches}"
+        )
+
+    def test_check_constraint_with_or_and_isnull(self):
+        """
+        Test the exact scenario from the bug report: CheckConstraint with
+        a combination of OR and AND clauses, including an isnull lookup.
+
+        This reproduces the original issue where:
+        Q(flag__exact=True, field_1__isnull=False) | Q(flag__exact=False)
+
+        would generate SQL like:
+        (("table"."field_1" IS NOT NULL AND "table"."flag" = 1) OR "flag" = 0)
+
+        which should be:
+        (("field_1" IS NOT NULL AND "flag" = 1) OR "flag" = 0)
+        """
+        check = models.Q(price__isnull=False, discounted_price__gt=0) | models.Q(price__isnull=True)
+        constraint = models.CheckConstraint(check=check, name='price_isnull_check')
+
+        # Get the generated SQL by building the WHERE clause
+        from django.db.models.sql.query import Query
+        query = Query(model=Product)
+        where = query.build_where(constraint.check)
+
+        # Generate the SQL
+        from django.db import connection
+        compiler = query.get_compiler(connection=connection)
+        check_sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table-qualified column names
+        self.assertNotIn('product', check_sql.lower())
+        self.assertIn('"price"', check_sql)
+        self.assertIn('"discounted_price"', check_sql)
+
+        # Verify no qualified column names (format: "table"."column")
+        import re
+        qualified_pattern = r'"[^"]+"\s*\.\s*"[^"]+"'
+        qualified_matches = re.findall(qualified_pattern, check_sql)
+        self.assertEqual(
+            [], qualified_matches,
+            f"Check constraint SQL should not contain table-qualified column names, but found: {qualified_matches}"
+        )
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
