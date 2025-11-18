@@ -403,6 +403,44 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII DNS names with non-unicode email encoding.
+        When the DNS_NAME contains non-ASCII characters (e.g., internationalized
+        domain names), the Message-ID header should use punycode encoding to
+        ensure compatibility with non-unicode encodings like iso-8859-1.
+        """
+        from unittest.mock import patch
+
+        # Test with a unicode hostname - patch DNS_NAME to return a punycode value
+        with patch('django.core.mail.message.DNS_NAME', 'xn--p8s937b'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Verify the Message-ID header is present and contains the punycode domain
+            self.assertIn('Message-ID', message)
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+    def test_dns_punycode_conversion(self):
+        """
+        Test that CachedDnsName correctly converts non-ASCII hostnames to punycode.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with a unicode hostname
+        dns_name = CachedDnsName()
+        with patch('socket.getfqdn', return_value='漢字'):
+            result = dns_name.get_fqdn_punycode()
+            # 漢字 should be converted to xn--p8s937b
+            self.assertEqual(result, 'xn--p8s937b')
+
+        # Test with an ASCII hostname (should not be converted)
+        dns_name2 = CachedDnsName()
+        with patch('socket.getfqdn', return_value='example.com'):
+            result = dns_name2.get_fqdn_punycode()
+            self.assertEqual(result, 'example.com')
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
