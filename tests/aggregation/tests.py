@@ -403,6 +403,26 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_distinct_aggregates(self):
+        """
+        Test DISTINCT support for Avg, Sum, Max, and Min aggregates.
+        """
+        # Test Avg with DISTINCT
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        self.assertEqual(vals, {"rating__avg": 4.125})
+
+        # Test Sum with DISTINCT
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        self.assertEqual(vals, {"rating__sum": 16.5})
+
+        # Test Max with DISTINCT (should work even though it's pointless)
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+        # Test Min with DISTINCT (should work even though it's pointless)
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
