@@ -745,3 +745,18 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+class ModelWithFilterableAttribute(models.Model):
+    """
+    Model with a 'filterable' BooleanField to test that filtering doesn't
+    incorrectly raise NotSupportedError when the RHS has a filterable attribute.
+    """
+    name = models.CharField(max_length=50)
+    filterable = models.BooleanField(default=False)
+
+
+class RelatedModelWithFilterableFK(models.Model):
+    """Model with a FK to ModelWithFilterableAttribute."""
+    related = models.ForeignKey(ModelWithFilterableAttribute, on_delete=models.CASCADE)
+    value = models.CharField(max_length=50)
