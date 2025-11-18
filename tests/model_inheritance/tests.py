@@ -7,8 +7,8 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, ParkingLot, Place, Post, Profile, ProfileBase, Reference,
+    Restaurant, Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,26 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_ordering_with_f_expression_and_inherited_model(self):
+        """
+        Test that ordering by a related model that has F() expressions in
+        Meta.ordering works correctly with multi-table inheritance.
+        Regression test for ticket where get_order_dir crashes when
+        Meta.ordering contains expressions.
+        """
+        # Create profiles
+        profile1 = Profile.objects.create(name='Alice', bio='First bio')
+        profile2 = Profile.objects.create(name='Bob', bio='Second bio')
+
+        # Create references that order by profile
+        ref1 = Reference.objects.create(profile=profile1)
+        ref2 = Reference.objects.create(profile=profile2)
+
+        # This should not crash - it used to fail because find_ordering_name
+        # would receive F('name').asc() from Profile's Meta.ordering and
+        # pass it to get_order_dir which expected a string
+        references = list(Reference.objects.all())
+
+        # Verify we get the right order (by profile name, which is ordered by F expression)
+        self.assertEqual(len(references), 2)

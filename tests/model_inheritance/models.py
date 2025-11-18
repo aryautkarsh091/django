@@ -194,3 +194,22 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Models for testing ordering with expressions in multi-table inheritance
+class ProfileBase(models.Model):
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = [models.F('name').asc()]
+
+
+class Profile(ProfileBase):
+    bio = models.CharField(max_length=200)
+
+
+class Reference(models.Model):
+    profile = models.ForeignKey(Profile, models.CASCADE)
+
+    class Meta:
+        ordering = ['profile']
