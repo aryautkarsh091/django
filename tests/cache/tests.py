@@ -1040,6 +1040,40 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_result(self):
+        """
+        Test that _cull handles the case when cache_key_culling_sql returns
+        no results (e.g., due to race conditions where entries are deleted
+        between queries).
+        """
+        # Import here to avoid circular imports
+        from django.core.cache.backends.db import DatabaseCache
+        from django.utils import timezone
+
+        # Create a cache instance
+        db_cache = DatabaseCache('test cache table', {})
+
+        # Mock the culling scenario where fetchone returns None
+        with mock.patch.object(connection, 'cursor') as mock_cursor_context:
+            mock_cursor = mock.MagicMock()
+            mock_cursor_context.return_value.__enter__.return_value = mock_cursor
+
+            # Simulate the sequence of calls in _cull:
+            # 1. DELETE expired entries
+            # 2. SELECT COUNT(*) - returns a value > max_entries
+            # 3. cache_key_culling_sql - returns None (race condition)
+            mock_cursor.fetchone.side_effect = [
+                (31,),  # COUNT(*) returns > max_entries (30)
+                None,   # cache_key_culling_sql returns None
+            ]
+
+            # This should not raise an exception
+            now = timezone.now()
+            try:
+                db_cache._cull('default', mock_cursor, now)
+            except TypeError as e:
+                self.fail(f"_cull raised TypeError: {e}")
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
