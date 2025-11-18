@@ -23,7 +23,7 @@ from django.db import DEFAULT_DB_ALIAS, NotSupportedError, connections
 from django.db.models.aggregates import Count
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import (
-    BaseExpression, Col, F, OuterRef, Ref, SimpleCol,
+    BaseExpression, Col, F, OuterRef, Ref, ResolvedOuterRef, SimpleCol,
 )
 from django.db.models.fields import Field
 from django.db.models.fields.related_lookups import MultiColSource
@@ -1047,17 +1047,24 @@ class Query(BaseExpression):
 
     def resolve_lookup_value(self, value, can_reuse, allow_joins, simple_col):
         if hasattr(value, 'resolve_expression'):
-            kwargs = {'reuse': can_reuse, 'allow_joins': allow_joins}
-            if isinstance(value, F):
-                kwargs['simple_col'] = simple_col
-            value = value.resolve_expression(self, **kwargs)
+            # Don't resolve OuterRef or ResolvedOuterRef - they should be resolved
+            # by the outer query, not the current query.
+            if not isinstance(value, (OuterRef, ResolvedOuterRef)):
+                kwargs = {'reuse': can_reuse, 'allow_joins': allow_joins}
+                if isinstance(value, F):
+                    kwargs['simple_col'] = simple_col
+                value = value.resolve_expression(self, **kwargs)
         elif isinstance(value, (list, tuple)):
             # The items of the iterable may be expressions and therefore need
             # to be resolved independently.
             resolved_values = []
             for sub_value in value:
                 if hasattr(sub_value, 'resolve_expression'):
-                    if isinstance(sub_value, F):
+                    # Don't resolve OuterRef or ResolvedOuterRef - they should be
+                    # resolved by the outer query, not the current query.
+                    if isinstance(sub_value, (OuterRef, ResolvedOuterRef)):
+                        resolved_values.append(sub_value)
+                    elif isinstance(sub_value, F):
                         resolved_values.append(sub_value.resolve_expression(
                             self, reuse=can_reuse, allow_joins=allow_joins,
                             simple_col=simple_col,

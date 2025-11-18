@@ -154,6 +154,54 @@ class QuerySetSetOperationTests(TestCase):
         qs2 = Number.objects.filter(num=9)
         self.assertCountEqual(qs1.union(qs2).values_list('num', flat=True), [1, 9])
 
+    def test_exists_exclude(self):
+        from .models import Item, Tag, NamedCategory, Note, ExtraInfo, Author
+        from datetime import datetime
+        from django.db.models import Q
+
+        # Create test data
+        category1 = NamedCategory.objects.create(name='cat1')
+        category2 = NamedCategory.objects.create(name='cat2')
+        tag1 = Tag.objects.create(name='tag1', category=category1)
+        tag2 = Tag.objects.create(name='tag2', category=category2)
+
+        note = Note.objects.create(note='test note', misc='misc')
+        extra = ExtraInfo.objects.create(info='extra', note=note)
+        author = Author.objects.create(name='author1', num=1, extra=extra)
+
+        item1 = Item.objects.create(name='item1', created=datetime.now(), creator=author, note=note)
+        item1.tags.add(tag1)
+
+        item2 = Item.objects.create(name='item2', created=datetime.now(), creator=author, note=note)
+        item2.tags.add(tag2)
+
+        num1 = Number.objects.create(num=category1.pk)
+        num2 = Number.objects.create(num=category2.pk)
+
+        # filter() works fine
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        list(qs)  # should work
+
+        # exclude() should work too
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        list(qs)  # should work but currently crashes
+
+        # filter(~Q()) should work too
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(~Q(tags__category_id=OuterRef('pk')))
+            )
+        ).filter(foo=True)
+        list(qs)  # should work but currently crashes
+
     def test_union_with_values_list_and_order(self):
         ReservedName.objects.bulk_create([
             ReservedName(name='rn1', order=7),

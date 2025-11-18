@@ -558,6 +558,11 @@ class ResolvedOuterRef(F):
             'only be used in a subquery.'
         )
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # Resolve the reference to a column from the outer query.
+        return query.resolve_ref(self.name, allow_joins, reuse, summarize, simple_col)
+
     def relabeled_clone(self, relabels):
         return self
 
@@ -567,7 +572,9 @@ class OuterRef(F):
                            summarize=False, for_save=False, simple_col=False):
         if isinstance(self.name, self.__class__):
             return self.name
-        return ResolvedOuterRef(self.name)
+        # When OuterRef is resolved in the context of a subquery (during
+        # Query.resolve_expression()), we resolve it to the outer query's column.
+        return query.resolve_ref(self.name, allow_joins, reuse, summarize, simple_col)
 
 
 class Func(SQLiteNumericMixin, Expression):
