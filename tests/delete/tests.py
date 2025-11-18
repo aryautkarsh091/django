@@ -439,6 +439,18 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_instance_set_pk_to_none(self):
+        """
+        Test that deleting an instance with no dependencies (fast delete)
+        properly sets the primary key to None.
+        """
+        # User model has no dependencies and can be fast deleted
+        user = User.objects.create()
+        user_pk = user.pk
+        self.assertIsNotNone(user_pk)
+        user.delete()
+        self.assertIsNone(user.pk)
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
