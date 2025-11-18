@@ -35,3 +35,7 @@ msgstr "^account/"
 #: urls/namespace.py:9 urls/wrong_namespace.py:10
 msgid "^register/$"
 msgstr "^register/$"
+
+#: urls/namespace.py:13
+msgid "^articles/(?:(?P<year>[0-9]{4})/)?$"
+msgstr "^articles/(?:(?P<year>[0-9]{4})/)?$"

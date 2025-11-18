@@ -157,10 +157,18 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/en/account/register/', 'nl'), '/nl/profiel/registreren/')
             # path() URL pattern
             self.assertEqual(translate_url('/en/account/register-as-path/', 'nl'), '/nl/profiel/registreren-als-pad/')
+            # Optional named group - without the optional parameter
+            self.assertEqual(translate_url('/en/account/articles/', 'nl'), '/nl/profiel/artikelen/')
+            # Optional named group - with the optional parameter
+            self.assertEqual(translate_url('/en/account/articles/2022/', 'nl'), '/nl/profiel/artikelen/2022/')
             self.assertEqual(translation.get_language(), 'en')
 
         with translation.override('nl'):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
+            # Optional named group - without the optional parameter
+            self.assertEqual(translate_url('/nl/profiel/artikelen/', 'en'), '/en/account/articles/')
+            # Optional named group - with the optional parameter
+            self.assertEqual(translate_url('/nl/profiel/artikelen/2022/', 'en'), '/en/account/articles/2022/')
             self.assertEqual(translation.get_language(), 'nl')
 
 
