@@ -4,9 +4,11 @@ import ipaddress
 import uuid
 
 from django.db import models
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
+
+from .models import MyTextChoice, MyTextModel, MyIntChoice, MyIntModel
 
 
 class Suit(models.IntegerChoices):
@@ -251,3 +253,58 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ModelFieldEnumTests(TestCase):
+    """
+    Test that model fields with TextChoices/IntegerChoices return the correct
+    primitive type instead of enum objects.
+    """
+
+    def test_textchoices_field_type_created(self):
+        """Test that a freshly created instance returns str, not enum."""
+        my_object = MyTextModel(my_str_value=MyTextChoice.FIRST_CHOICE)
+        # The value should be a string, not an enum
+        self.assertIsInstance(my_object.my_str_value, str)
+        self.assertEqual(my_object.my_str_value, "first")
+        self.assertEqual(str(my_object.my_str_value), "first")
+
+    def test_textchoices_field_type_saved(self):
+        """Test that a saved and retrieved instance returns str, not enum."""
+        MyTextModel.objects.create(my_str_value=MyTextChoice.FIRST_CHOICE)
+        my_object = MyTextModel.objects.last()
+        # The value should be a string, not an enum
+        self.assertIsInstance(my_object.my_str_value, str)
+        self.assertEqual(my_object.my_str_value, "first")
+        self.assertEqual(str(my_object.my_str_value), "first")
+
+    def test_integerchoices_field_type_created(self):
+        """Test that a freshly created instance returns int, not enum."""
+        my_object = MyIntModel(my_int_value=MyIntChoice.FIRST)
+        # The value should be an integer, not an enum
+        self.assertIsInstance(my_object.my_int_value, int)
+        self.assertEqual(my_object.my_int_value, 1)
+
+    def test_integerchoices_field_type_saved(self):
+        """Test that a saved and retrieved instance returns int, not enum."""
+        MyIntModel.objects.create(my_int_value=MyIntChoice.FIRST)
+        my_object = MyIntModel.objects.last()
+        # The value should be an integer, not an enum
+        self.assertIsInstance(my_object.my_int_value, int)
+        self.assertEqual(my_object.my_int_value, 1)
+
+    def test_textchoices_field_assignment_with_enum(self):
+        """Test that assigning an enum value converts to str."""
+        my_object = MyTextModel()
+        my_object.my_str_value = MyTextChoice.SECOND_CHOICE
+        # The value should be a string
+        self.assertIsInstance(my_object.my_str_value, str)
+        self.assertEqual(my_object.my_str_value, "second")
+
+    def test_integerchoices_field_assignment_with_enum(self):
+        """Test that assigning an enum value converts to int."""
+        my_object = MyIntModel()
+        my_object.my_int_value = MyIntChoice.SECOND
+        # The value should be an integer
+        self.assertIsInstance(my_object.my_int_value, int)
+        self.assertEqual(my_object.my_int_value, 2)
