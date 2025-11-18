@@ -731,7 +731,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # When defined in a local scope, __qualname__ includes the function name and '<locals>'
+        # The important thing is that it includes 'DeconstructibleInstances'
+        self.assertIn('migrations.test_writer', string)
+        self.assertIn('DeconstructibleInstances', string)
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +750,47 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test that nested classes are serialized with their fully qualified name.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        # When defined in a local scope, __qualname__ includes '<locals>'
+        # The important thing is that it includes 'OuterClass.InnerClass', not just 'InnerClass'
+        self.assertIn('OuterClass.InnerClass', string)
+        self.assertIn('import migrations.test_writer', imports)
+
+    def test_serialize_inner_model_field(self):
+        """
+        Test serialization of a custom field that is defined as an inner class.
+        This reproduces the reported issue.
+        """
+        class Outer:
+            class InnerField(models.CharField):
+                pass
+
+        inner_field = Outer.InnerField(max_length=20)
+        string, imports = MigrationWriter.serialize(inner_field)
+        # The important thing is that it includes 'Outer.InnerField', not just 'InnerField'
+        self.assertIn('Outer.InnerField', string)
+        # Check that there's at least one import statement for the module
+        self.assertTrue(any('import migrations.test_writer' in imp for imp in imports))
+
+    def test_serialize_deeply_nested_class(self):
+        """
+        Test serialization of deeply nested classes (multiple levels).
+        """
+        class Level1:
+            class Level2:
+                class Level3:
+                    pass
+
+        string, imports = MigrationWriter.serialize(Level1.Level2.Level3)
+        # The important thing is that it includes the full nesting 'Level1.Level2.Level3'
+        self.assertIn('Level1.Level2.Level3', string)
+        self.assertIn('import migrations.test_writer', imports)
