@@ -1008,6 +1008,13 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
+        # Handle Choices enums by extracting their value first
+        # before checking isinstance, as TextChoices inherits from str
+        if hasattr(value, 'value') and hasattr(value.__class__, '__mro__'):
+            # Check if this is a Choices enum by looking for Choices in MRO
+            from django.db.models.enums import Choices
+            if Choices in value.__class__.__mro__:
+                value = value.value
         if isinstance(value, str) or value is None:
             return value
         return str(value)
@@ -1769,6 +1776,11 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Handle Choices enums by extracting their value
+        if hasattr(value, 'value') and hasattr(value.__class__, '__mro__'):
+            from django.db.models.enums import Choices
+            if Choices in value.__class__.__mro__:
+                value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):

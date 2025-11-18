@@ -138,6 +138,22 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value. For Choices enums, extract their value attribute
+        to ensure consistent types.
+        """
+        # Only convert Choices enums to their underlying value
+        if hasattr(value, 'value') and hasattr(value.__class__, '__mro__'):
+            try:
+                from django.db.models.enums import Choices
+                if Choices in value.__class__.__mro__:
+                    value = value.value
+            except ImportError:
+                # If we can't import Choices, just use the value as-is
+                pass
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
