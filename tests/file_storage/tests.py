@@ -892,8 +892,14 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_none(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
@@ -912,6 +918,31 @@ class FileStoragePermissions(unittest.TestCase):
         name = self.storage.save("the_directory/the_file", ContentFile("data"))
         dir_mode = os.stat(os.path.dirname(self.storage.path(name)))[0] & 0o777
         self.assertEqual(dir_mode, 0o777 & ~self.umask)
+
+    def test_file_upload_temp_file_permissions(self):
+        """
+        Verify that files uploaded through TemporaryUploadedFile
+        (e.g., large files) have the same permissions as files
+        uploaded through InMemoryUploadedFile (e.g., small files).
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+
+        # Test with InMemoryUploadedFile (small file)
+        small_file = ContentFile("small content")
+        small_name = self.storage.save("small_file", small_file)
+        small_mode = os.stat(self.storage.path(small_name))[0] & 0o777
+
+        # Test with TemporaryUploadedFile (large file)
+        with TemporaryUploadedFile('large_file', 'text/plain', 1000, 'utf8') as temp_file:
+            temp_file.write(b'x' * 1000)
+            temp_file.seek(0)
+            large_name = self.storage.save("large_file", temp_file)
+        large_mode = os.stat(self.storage.path(large_name))[0] & 0o777
+
+        # Both should have the same default permissions (0o644)
+        self.assertEqual(small_mode, 0o644)
+        self.assertEqual(large_mode, 0o644)
+        self.assertEqual(small_mode, large_mode)
 
 
 class FileStoragePathParsing(SimpleTestCase):
