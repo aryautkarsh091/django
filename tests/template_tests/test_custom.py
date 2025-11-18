@@ -101,6 +101,10 @@ class SimpleTagTests(TagTestCase):
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 40|add:2 eggs="scrambled" 56 four=1|add:3 %}'),
             ("'simple_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            ("'simple_keyword_only_param' received multiple values for keyword argument 'kwarg'",
+                '{% load custom %}{% simple_keyword_only_param kwarg=1 kwarg=2 %}'),
+            ("'simple_keyword_only_default' received multiple values for keyword argument 'kwarg'",
+                '{% load custom %}{% simple_keyword_only_default kwarg=1 kwarg=2 %}'),
         ]
 
         for entry in errors:
@@ -153,6 +157,12 @@ class SimpleTagTests(TagTestCase):
         with self.assertRaisesMessage(TemplateSyntaxError, msg):
             self.engine.from_string('{% load custom %}{% simple_tag_without_context_parameter 123 %}')
 
+    def test_simple_tag_keyword_only_default_with_value(self):
+        """Keyword-only arguments with defaults can be provided."""
+        c = Context({})
+        t = self.engine.from_string('{% load custom %}{% simple_keyword_only_default kwarg=99 %}')
+        self.assertEqual(t.render(c), 'simple_keyword_only_default - Expected result: 99')
+
 
 class InclusionTagTests(TagTestCase):
 
@@ -190,6 +200,12 @@ class InclusionTagTests(TagTestCase):
                 'inclusion_only_unlimited_args - Expected result: 37, 42, 56, 89\n'),
             ('{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 40|add:2 56 eggs="scrambled" four=1|add:3 %}',
                 'inclusion_unlimited_args_kwargs - Expected result: 37, 42, 56 / eggs=scrambled, four=4\n'),
+            ('{% load inclusion %}{% inclusion_keyword_only_param kwarg=37 %}',
+                'inclusion_keyword_only_param - Expected result: 37\n'),
+            ('{% load inclusion %}{% inclusion_keyword_only_default %}',
+                'inclusion_keyword_only_default - Expected result: 42\n'),
+            ('{% load inclusion %}{% inclusion_keyword_only_default kwarg=99 %}',
+                'inclusion_keyword_only_default - Expected result: 99\n'),
         ]
 
         for entry in templates:
@@ -215,6 +231,12 @@ class InclusionTagTests(TagTestCase):
             ),
             ("'inclusion_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            ("'inclusion_keyword_only_param' did not receive value(s) for the argument(s): 'kwarg'",
+                '{% load inclusion %}{% inclusion_keyword_only_param %}'),
+            ("'inclusion_keyword_only_param' received multiple values for keyword argument 'kwarg'",
+                '{% load inclusion %}{% inclusion_keyword_only_param kwarg=1 kwarg=2 %}'),
+            ("'inclusion_keyword_only_default' received multiple values for keyword argument 'kwarg'",
+                '{% load inclusion %}{% inclusion_keyword_only_default kwarg=1 kwarg=2 %}'),
         ]
 
         for entry in errors:
