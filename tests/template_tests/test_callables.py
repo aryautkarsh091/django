@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,45 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+    def test_choices_enum_in_templates(self):
+        # Test that Choices enums can be used in templates without being called
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        class Student:
+            def __init__(self, year):
+                self.year_in_school = year
+
+        student = Student(YearInSchool.FRESHMAN)
+        c = Context({'student': student, 'YearInSchool': YearInSchool})
+
+        # Test that we can compare enum values in templates
+        t = self.engine.from_string('{% if student.year_in_school == YearInSchool.FRESHMAN %}freshman{% endif %}')
+        self.assertEqual(t.render(c), 'freshman')
+
+        # Test that we can access enum class members
+        t = self.engine.from_string('{{ YearInSchool.SOPHOMORE }}')
+        self.assertEqual(t.render(c), 'SO')
+
+        # Test with IntegerChoices
+        class Grade(models.IntegerChoices):
+            A = 90, 'A'
+            B = 80, 'B'
+            C = 70, 'C'
+
+        class Course:
+            def __init__(self, grade):
+                self.grade = grade
+
+        course = Course(Grade.A)
+        c = Context({'course': course, 'Grade': Grade})
+
+        t = self.engine.from_string('{% if course.grade == Grade.A %}excellent{% endif %}')
+        self.assertEqual(t.render(c), 'excellent')
+
+        t = self.engine.from_string('{{ Grade.B }}')
+        self.assertEqual(t.render(c), '80')
