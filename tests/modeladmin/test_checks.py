@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, FieldListDisplayModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,43 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_instance_only_field(self):
+        """
+        list_display should work with fields that raise AttributeError
+        when accessed on the model class but are accessible via
+        model._meta.get_field(). This simulates fields like PositionField
+        from django-positions library.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'position')
+
+        self.assertIsValid(TestModelAdmin, FieldListDisplayModel)
+
+    def test_valid_case_with_none_returning_field(self):
+        """
+        Regression test for #28490: list_display should work with fields
+        that return None when accessed on the model class. Previously,
+        None was incorrectly interpreted as a missing field.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'nullable_field')
+
+        self.assertIsValid(TestModelAdmin, FieldListDisplayModel)
+
+    def test_many_to_many_field_still_detected(self):
+        """
+        Ensure that ManyToManyFields are still properly detected and
+        rejected in list_display, even with the fix for instance-only fields.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'users')
+
+        self.assertIsInvalid(
+            TestModelAdmin, FieldListDisplayModel,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

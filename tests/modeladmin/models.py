@@ -2,6 +2,37 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class InstanceOnlyDescriptorField(models.IntegerField):
+    """
+    A custom field that behaves like PositionField - raises AttributeError
+    when accessed via the model class, but works on instances.
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # This simulates the behavior that causes the bug
+            raise AttributeError("This field is only accessible via instance.")
+        # Return the value from instance's __dict__
+        return instance.__dict__.get(self.name, 0)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.name] = value
+
+
+class NoneReturningDescriptorField(models.IntegerField):
+    """
+    A descriptor that returns None when accessed on the model class.
+    This is the case from bug #28490.
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # Return None when accessed on class (bug #28490 case)
+            return None
+        return instance.__dict__.get(self.name, 0)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.name] = value
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -52,3 +83,16 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class FieldListDisplayModel(models.Model):
+    """
+    Model to test various field types and descriptors in list_display.
+    """
+    name = models.CharField(max_length=100)
+    # Simulate a PositionField or similar descriptor that's only accessible on instances
+    position = InstanceOnlyDescriptorField()
+    # Field that returns None when accessed on the model class (bug #28490)
+    nullable_field = NoneReturningDescriptorField()
+    # M2M field for testing
+    users = models.ManyToManyField(User)
