@@ -108,3 +108,44 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class Person(models.Model):
+    """Model for testing in_bulk() with UniqueConstraint."""
+    name = models.CharField(max_length=100)
+    # Unique via constraint instead of unique=True
+    email = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['email'], name='unique_email'),
+        ]
+
+
+class Membership(models.Model):
+    """Model for testing in_bulk() with multi-field UniqueConstraint."""
+    person = models.ForeignKey(Person, models.CASCADE)
+    organization = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['person', 'organization'],
+                name='unique_membership'
+            ),
+        ]
+
+
+class PromoCode(models.Model):
+    """Model for testing in_bulk() with conditional UniqueConstraint."""
+    code = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['code'],
+                name='unique_active_code',
+                condition=models.Q(is_active=True),
+            ),
+        ]

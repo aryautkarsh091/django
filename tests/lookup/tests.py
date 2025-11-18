@@ -11,7 +11,8 @@ from django.test import TestCase, skipUnlessDBFeature
 from django.utils.deprecation import RemovedInDjango40Warning
 
 from .models import (
-    Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
+    Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Membership, Person,
+    Player, PromoCode, Season, Tag,
 )
 
 
@@ -193,6 +194,51 @@ class LookupTests(TestCase):
         msg = "in_bulk()'s field_name must be a unique field but 'author' isn't."
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
+
+    def test_in_bulk_with_single_field_unique_constraint(self):
+        # Create test data
+        person1 = Person.objects.create(name='Alice', email='alice@example.com')
+        person2 = Person.objects.create(name='Bob', email='bob@example.com')
+        person3 = Person.objects.create(name='Charlie', email='charlie@example.com')
+
+        # Test in_bulk with field having UniqueConstraint
+        result = Person.objects.in_bulk(
+            ['alice@example.com', 'bob@example.com'],
+            field_name='email'
+        )
+        self.assertEqual(result, {
+            'alice@example.com': person1,
+            'bob@example.com': person2,
+        })
+
+        # Test in_bulk without id_list (all objects)
+        result_all = Person.objects.in_bulk(field_name='email')
+        self.assertEqual(result_all, {
+            'alice@example.com': person1,
+            'bob@example.com': person2,
+            'charlie@example.com': person3,
+        })
+
+    def test_in_bulk_with_multi_field_unique_constraint(self):
+        # Create test data
+        person = Person.objects.create(name='Alice', email='alice@example.com')
+        Membership.objects.create(person=person, organization='Company A')
+
+        # Multi-field constraint on person + organization should raise error
+        # when trying to use either field alone
+        msg = "in_bulk()'s field_name must be a unique field but 'organization' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            Membership.objects.in_bulk(['Company A'], field_name='organization')
+
+    def test_in_bulk_with_conditional_unique_constraint(self):
+        # Create test data
+        promo1 = PromoCode.objects.create(code='SAVE10', is_active=True)
+        promo2 = PromoCode.objects.create(code='SAVE20', is_active=True)
+        # Conditional constraint doesn't guarantee uniqueness for all rows,
+        # so this should raise an error
+        msg = "in_bulk()'s field_name must be a unique field but 'code' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            PromoCode.objects.in_bulk(['SAVE10', 'SAVE20'], field_name='code')
 
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --
