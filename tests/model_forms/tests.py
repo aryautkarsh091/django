@@ -704,6 +704,62 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_can_override_default_field_value(self):
+        """
+        Test that cleaned_data can overwrite a field's default value,
+        even when the field is not included in the form or POST data.
+
+        This addresses the issue where a field with a default value
+        that isn't in POST data cannot be overwritten by cleaned_data.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                # Only include title, not category
+                fields = ('title',)
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set category to a non-default value in cleaned_data
+                # This simulates deriving a value from another field
+                cleaned_data['category'] = 1  # Default is 3
+                return cleaned_data
+
+        # Submit form with only title field
+        mf = PubForm({'title': 'Test Publication'})
+        self.assertEqual(mf.errors, {})
+        m = mf.save(commit=False)
+
+        # The category should be 1 (from cleaned_data), not 3 (the default)
+        self.assertEqual(m.category, 1)
+
+    def test_cleaned_data_overrides_default_for_field_on_form(self):
+        """
+        Test that cleaned_data can override a field's value in clean(),
+        even when the field has a default and is on the form but not in POST data.
+        """
+        class PubForm(forms.ModelForm):
+            category = forms.IntegerField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'category')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override category based on some logic
+                if cleaned_data.get('title') == 'Games':
+                    cleaned_data['category'] = 1  # Games category
+                return cleaned_data
+
+        # Submit form with title but no category
+        mf = PubForm({'title': 'Games'})
+        self.assertEqual(mf.errors, {})
+        m = mf.save(commit=False)
+
+        # The category should be 1 (from cleaned_data), not 3 (the default)
+        self.assertEqual(m.category, 1)
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
