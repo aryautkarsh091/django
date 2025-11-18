@@ -3086,6 +3086,59 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor(atomic=True) as editor:
             editor.alter_field(Foo, Foo._meta.get_field('field'), new_field)
 
+    def test_index_with_desc_whitespace(self):
+        """
+        Indexes with DESC ordering should have proper whitespace in CREATE
+        INDEX statements (no space between column name quote and DESC).
+        Regression test for whitespace issues in index creation.
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        # Index with DESC ordering
+        index = Index(fields=['-name'], name='test_desc_idx')
+        with connection.schema_editor() as editor:
+            # Collect the SQL to inspect it
+            editor.collect_sql = True
+            editor.collected_sql = []
+            editor.add_index(Author, index)
+            # Check that the SQL has proper spacing
+            sql = editor.collected_sql[0] if editor.collected_sql else ''
+            # Should have space: "name" DESC, not "name"DESC
+            self.assertIn(' DESC', sql)
+            # Reset and actually create the index
+            editor.collect_sql = False
+            editor.add_index(Author, index)
+        # Clean up
+        with connection.schema_editor() as editor:
+            editor.remove_index(Author, index)
+
+    @skipUnlessDBFeature('supports_index_opclasses')
+    def test_index_with_opclass_whitespace(self):
+        """
+        Indexes with opclasses but no explicit ordering should not have
+        trailing whitespace in CREATE INDEX statements.
+        Regression test for whitespace issues in index creation with opclasses.
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        # Index with opclass but no explicit ordering (ASC)
+        index = Index(fields=['name'], name='test_opclass_idx', opclasses=['text_pattern_ops'])
+        with connection.schema_editor() as editor:
+            # Collect the SQL to inspect it
+            editor.collect_sql = True
+            editor.collected_sql = []
+            editor.add_index(Author, index)
+            # Check that the SQL has no trailing space after opclass
+            sql = editor.collected_sql[0] if editor.collected_sql else ''
+            # Should be: text_pattern_ops) not text_pattern_ops )
+            self.assertNotIn('text_pattern_ops )', sql)
+            # Reset and actually create the index
+            editor.collect_sql = False
+            editor.add_index(Author, index)
+        # Clean up
+        with connection.schema_editor() as editor:
+            editor.remove_index(Author, index)
+
     @isolate_apps('schema')
     def test_referenced_table_without_constraint_rename_inside_atomic_block(self):
         """
