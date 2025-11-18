@@ -23,11 +23,12 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableFK, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,52 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class TestFilterableFieldRegression(TestCase):
+    """
+    Regression test for #31783 - Models with a 'filterable' attribute should
+    not cause NotSupportedError when used as filter values.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.filterable_obj = ModelWithFilterableField.objects.create(
+            name='Test',
+            filterable=False
+        )
+        cls.related_obj = RelatedModelWithFilterableFK.objects.create(
+            related=cls.filterable_obj,
+            value='test_value'
+        )
+
+    def test_filter_with_model_instance_having_filterable_field(self):
+        """
+        Filtering with a model instance that has a filterable=False field
+        should not raise NotSupportedError.
+        """
+        # This should not raise NotSupportedError
+        qs = RelatedModelWithFilterableFK.objects.filter(related=self.filterable_obj)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related_obj)
+
+    def test_filter_by_pk_with_filterable_field_model(self):
+        """Test filtering by primary key still works."""
+        qs = RelatedModelWithFilterableFK.objects.filter(related_id=self.filterable_obj.pk)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related_obj)
+
+    def test_exclude_with_model_instance_having_filterable_field(self):
+        """Test that exclude also works correctly."""
+        # Create another object to exclude
+        other_obj = ModelWithFilterableField.objects.create(
+            name='Other',
+            filterable=True
+        )
+        other_related = RelatedModelWithFilterableFK.objects.create(
+            related=other_obj,
+            value='other_value'
+        )
+
+        qs = RelatedModelWithFilterableFK.objects.exclude(related=other_obj)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related_obj)
