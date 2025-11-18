@@ -353,3 +353,111 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false(self):
+        """
+        RadioSelect widget should not present a blank option when the field
+        is required (blank=False).
+        """
+        # Test with RadioSelect instance
+        field = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=True
+        )
+        self.assertIsNone(field.empty_label)
+        # The choices should not include a blank option
+        choices_list = list(field.choices)
+        self.assertNotEqual(choices_list[0][0], '')
+
+    def test_radioselect_blank_true(self):
+        """
+        RadioSelect widget should present a blank option when the field
+        is not required (blank=True).
+        """
+        field = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=False
+        )
+        self.assertEqual(field.empty_label, '---------')
+        # The choices should include a blank option
+        choices_list = list(field.choices)
+        self.assertEqual(choices_list[0][0], '')
+
+    def test_radioselect_blank_false_with_initial(self):
+        """
+        RadioSelect widget should not present a blank option when required=True
+        and initial is provided.
+        """
+        field = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=True,
+            initial=self.c1.pk
+        )
+        self.assertIsNone(field.empty_label)
+
+    def test_select_blank_false(self):
+        """
+        Select widget should still present a blank option when the field
+        is required (for backwards compatibility).
+        """
+        field = forms.ModelChoiceField(
+            Category.objects.all(),
+            required=True
+        )
+        self.assertEqual(field.empty_label, '---------')
+        # The choices should include a blank option
+        choices_list = list(field.choices)
+        self.assertEqual(choices_list[0][0], '')
+
+    def test_radioselect_class_vs_instance(self):
+        """
+        RadioSelect should work whether passed as a class or instance.
+        """
+        # Test with RadioSelect class
+        field1 = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True
+        )
+        self.assertIsNone(field1.empty_label)
+
+        # Test with RadioSelect instance
+        field2 = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=True
+        )
+        self.assertIsNone(field2.empty_label)
+
+        # Test with subclass
+        class CustomRadioSelect(forms.RadioSelect):
+            pass
+
+        field3 = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=CustomRadioSelect,
+            required=True
+        )
+        self.assertIsNone(field3.empty_label)
+
+    def test_modelform_radioselect_blank_false(self):
+        """
+        ModelForm with RadioSelect widget should not show blank option
+        when blank=False on the model field.
+        """
+        from .models import Award
+
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm()
+        field = form.fields['character']
+        self.assertTrue(field.required)
+        self.assertIsNone(field.empty_label)
+        self.assertIsInstance(field.widget, forms.RadioSelect)
