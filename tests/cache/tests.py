@@ -1040,6 +1040,41 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_no_results_from_culling_query(self):
+        """
+        Regression test for #31253 - _cull should not crash when the
+        cache_key_culling_sql query returns no results, which can happen
+        in race conditions where entries are deleted between the COUNT query
+        and the culling query.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.utils import timezone
+        from unittest.mock import patch
+
+        # Create a cache instance
+        test_cache = DatabaseCache('test cache table', {})
+
+        db = 'default'
+        conn = connections[db]
+
+        # Mock cache_key_culling_sql to return a query that will produce no results
+        # This simulates the race condition
+        original_culling_sql = conn.ops.cache_key_culling_sql
+
+        def mock_culling_sql():
+            # Return a query that will return no rows (WHERE 1=0 ensures no results)
+            return "SELECT cache_key FROM %s WHERE 1=0 LIMIT 1 OFFSET %%s"
+
+        with patch.object(conn.ops, 'cache_key_culling_sql', side_effect=mock_culling_sql):
+            # Add entries to exceed max and trigger culling
+            # Default MAX_ENTRIES is 300
+            for i in range(305):
+                test_cache.set(f'key{i}', f'value{i}')
+
+        # Verify the cache still works after the failed cull attempt
+        test_cache.set('test_key', 'test_value')
+        self.assertEqual(test_cache.get('test_key'), 'test_value')
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
