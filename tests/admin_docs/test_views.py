@@ -358,3 +358,23 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
         for pattern, output in tests:
             with self.subTest(pattern=pattern):
                 self.assertEqual(simplify_regex(pattern), output)
+
+    def test_simplify_regex_trailing_group_without_slash(self):
+        """
+        Test that simplify_regex correctly replaces trailing named groups
+        when the pattern doesn't end with a trailing slash.
+        Regression test for issue where trailing groups were not replaced.
+        """
+        tests = (
+            # Named groups at the end without trailing characters
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
+            (r'^a/(?P<b>\w+)', '/a/<b>'),
+            (r'api/(?P<version>\d+)/users/(?P<user_id>\d+)', '/api/<version>/users/<user_id>'),
+            # Single trailing group
+            (r'^prefix/(?P<tail>\w+)', '/prefix/<tail>'),
+            # Nested groups with trailing pattern
+            (r'^(?P<a>(x|y))/(?P<b>\w+)', '/<a>/<b>'),
+        )
+        for pattern, output in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(simplify_regex(pattern), output)

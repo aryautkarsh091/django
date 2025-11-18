@@ -180,6 +180,12 @@ def replace_named_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+        else:
+            # The loop completed without finding an earlier break. This can
+            # happen when the named group is at the end of the pattern.
+            # Check if brackets are balanced and add the group if they are.
+            if unmatched_open_brackets == 0:
+                group_pattern_and_name.append((pattern[start:], group_name))
 
     # Replace the string for named capture groups with their group names.
     for group_pattern, group_name in group_pattern_and_name:
