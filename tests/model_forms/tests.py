@@ -2912,3 +2912,20 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+    def test_model_to_dict_empty_fields(self):
+        """model_to_dict should return an empty dict when fields=[]."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # With fields=[], should return empty dict
+        data = model_to_dict(item, fields=[])
+        self.assertEqual(data, {})
+
+    def test_model_to_dict_empty_exclude(self):
+        """model_to_dict should return all fields when exclude=[]."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # With exclude=[], should return all editable fields
+        data = model_to_dict(item, exclude=[])
+        self.assertIn('name', data)
+        # With exclude=None, should also return all editable fields
+        data = model_to_dict(item, exclude=None)
+        self.assertIn('name', data)
