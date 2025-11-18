@@ -1,4 +1,5 @@
 from operator import attrgetter
+from unittest import mock
 
 from django.db import IntegrityError, NotSupportedError, connection
 from django.db.models import FileField, Value
@@ -305,3 +306,33 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Test that when a user specifies a batch_size larger than the backend's
+        max_batch_size, bulk_create uses the smaller value (max_batch_size).
+        This prevents exceeding database parameter limits.
+        """
+        with override_settings(DEBUG=True):
+            objs = [TwoFields(f1=i + 1000, f2=i + 1001) for i in range(10)]
+
+            # Mock bulk_batch_size to return a smaller value (5) than the requested batch_size (10)
+            def mock_bulk_batch_size(fields, objs):
+                # Return 5 as the max batch size
+                return 5
+
+            with mock.patch.object(connection.ops, 'bulk_batch_size', side_effect=mock_bulk_batch_size):
+                connection.queries_log.clear()
+                # Request batch_size of 10, but backend only supports 5
+                # Should result in 2 insert queries (5 objects each)
+                TwoFields.objects.bulk_create(objs, batch_size=10)
+
+                # If the bug exists, it makes 1 query with 10 objects (ignoring max_batch_size)
+                # After the fix, it should make 2 queries with 5 objects each (respecting max_batch_size)
+                num_queries = len([q for q in connection.queries if q['sql'].startswith('INSERT')])
+
+            # Verify all objects were created
+            self.assertEqual(TwoFields.objects.filter(f1__gte=1000, f1__lt=1010).count(), 10)
+            # If the bug exists, there will be 1 INSERT query
+            # After the fix, there should be 2 INSERT queries
+            self.assertEqual(num_queries, 2)
