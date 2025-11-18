@@ -40,6 +40,19 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.intersection(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_evaluations_with_different_columns(self):
+        """
+        Test that intersection queries can change column list on multiple
+        evaluations with different fields.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        result1 = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        result2 = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+
     @skipUnlessDBFeature('supports_select_difference')
     def test_simple_difference(self):
         qs1 = Number.objects.filter(num__lte=5)
@@ -87,6 +100,20 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.difference(qs2).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_evaluations_with_different_columns(self):
+        """
+        Test that difference queries can change column list on multiple
+        evaluations with different fields.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        result1 = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        result2 = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result2, (2,))
+
     def test_union_with_empty_qs(self):
         qs1 = Number.objects.all()
         qs2 = Number.objects.none()
@@ -123,6 +150,26 @@ class QuerySetSetOperationTests(TestCase):
         self.assertEqual(reserved_name['order'], 2)
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
+
+    def test_union_multiple_evaluations_with_different_columns(self):
+        """
+        Test that composed queries can change the list of columns when
+        values()/values_list() is evaluated multiple times with different fields.
+        Regression test for #ticket.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First evaluation with two fields
+        result1 = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        # Second evaluation with only one field - should return different columns
+        result2 = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+        # Test with values() as well
+        result3 = qs1.union(qs1).values('name', 'order').get()
+        self.assertEqual(result3, {'name': 'a', 'order': 2})
+        result4 = qs1.union(qs1).values('order').get()
+        self.assertEqual(result4, {'order': 2})
 
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(

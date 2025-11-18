@@ -431,6 +431,20 @@ class SQLCompiler:
                         *self.query.values_select,
                         *self.query.annotation_select,
                     ))
+                elif (
+                    compiler.query.values_select and
+                    self.query.values_select and
+                    compiler.query.values_select != self.query.values_select and
+                    compiler.query.model == self.query.model
+                ):
+                    # Update values_select if it differs and both queries are from
+                    # the same model. This handles cases where values()/values_list()
+                    # is called multiple times on a combined query with different fields.
+                    compiler.query.set_values((
+                        *self.query.extra_select,
+                        *self.query.values_select,
+                        *self.query.annotation_select,
+                    ))
                 part_sql, part_args = compiler.as_sql()
                 if compiler.query.combinator:
                     # Wrap in a subquery if wrapping in parentheses isn't
