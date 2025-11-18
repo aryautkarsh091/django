@@ -403,6 +403,46 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domain names when email encoding is non-unicode.
+
+        When the computer hostname contains non-ASCII characters (e.g., "正宗")
+        and the email encoding is set to a non-unicode encoding like iso-8859-1,
+        the Message-ID header should be properly encoded using punycode (IDNA).
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Create a mock DNS_NAME with non-ASCII characters
+        mock_dns = CachedDnsName()
+        mock_dns._fqdn = '漢字'
+
+        with patch('django.core.mail.message.DNS_NAME', mock_dns):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The Message-ID should contain the punycode version of the domain
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test with UTF-8 encoding as well
+        with patch('django.core.mail.message.DNS_NAME', mock_dns):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'utf-8'
+            message = email.message()
+            # The Message-ID should contain the punycode version of the domain
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test that ASCII domains still work correctly
+        ascii_dns = CachedDnsName()
+        ascii_dns._fqdn = 'example.com'
+        with patch('django.core.mail.message.DNS_NAME', ascii_dns):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # ASCII domain should remain unchanged
+            self.assertIn('example.com', message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
