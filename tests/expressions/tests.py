@@ -781,6 +781,42 @@ class BasicExpressionsTests(TestCase):
             [self.example_inc.ceo, self.max],
         )
 
+    def test_expressionwrapper_with_constant_value_group_by(self):
+        """
+        ExpressionWrapper should not include constant values in GROUP BY.
+
+        When wrapping a Value expression in an ExpressionWrapper and using it
+        in an annotate-values-annotate chain with aggregation, the constant
+        should not appear in the GROUP BY clause.
+        """
+        # Test with ExpressionWrapper around a constant Value
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        result = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(
+            total=Sum('num_employees')
+        ).order_by('name')
+
+        # This should not raise a ProgrammingError on PostgreSQL
+        # The query should not have the constant in GROUP BY
+        result_list = list(result)
+
+        # Verify the results are correct
+        self.assertEqual(len(result_list), 3)
+        for company_data in result_list:
+            self.assertEqual(company_data['expr_res'], 3)
+
+        # Verify that the constant is not in the GROUP BY clause
+        sql = str(result.query)
+        self.assertIn('GROUP BY', sql)
+        # The constant '3' should not be in the GROUP BY clause
+        # Extract GROUP BY clause
+        group_by_start = sql.upper().index('GROUP BY')
+        group_by_clause = sql[group_by_start:sql.upper().index('ORDER BY', group_by_start)]
+        # The GROUP BY should only contain the name column, not the constant
+        self.assertNotIn(', 3', group_by_clause)
+        self.assertNotIn('3,', group_by_clause)
+
 
 class IterableLookupInnerExpressionsTests(TestCase):
     @classmethod
