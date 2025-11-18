@@ -32,7 +32,7 @@ from .models import (
     AuthorWithUniqueNameAndBirthday, Book, BookForeignObj, BookWeak,
     BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug, IntegerPK,
     Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest, TagUniqueRename,
-    Thing, UniqueTest, new_apps,
+    TagWithIndexAndUnique, Thing, UniqueTest, new_apps,
 )
 
 
@@ -2244,6 +2244,49 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
+
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Tests removing index_together when unique_together exists on the same fields.
+        Regression test for #29052.
+        """
+        # Create the table with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(TagWithIndexAndUnique)
+        # Get initial constraints
+        constraints = self.get_constraints(TagWithIndexAndUnique._meta.db_table)
+        # Find unique constraint
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Find regular index (not unique)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 1)
+        # Remove index_together, leaving unique_together intact
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                TagWithIndexAndUnique,
+                TagWithIndexAndUnique._meta.index_together,
+                []
+            )
+        # Check that the unique constraint still exists
+        constraints = self.get_constraints(TagWithIndexAndUnique._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Check that the regular index was removed
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 0)
 
     @isolate_apps('schema')
     def test_db_table(self):
