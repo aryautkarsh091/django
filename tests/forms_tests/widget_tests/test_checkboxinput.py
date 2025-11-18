@@ -89,3 +89,44 @@ class CheckboxInputTest(WidgetTest):
     def test_value_omitted_from_data(self):
         self.assertIs(self.widget.value_omitted_from_data({'field': 'value'}, {}, 'field'), False)
         self.assertIs(self.widget.value_omitted_from_data({}, {}, 'field'), False)
+
+    def test_attrs_not_mutated_by_get_context(self):
+        """
+        Test that get_context() doesn't mutate the attrs dict passed to it.
+        Regression test for issue where CheckboxInput.get_context() mutated
+        the attrs dict by adding 'checked': True, which caused issues when
+        the same attrs dict was reused for multiple checkbox widgets (e.g.,
+        in SplitArrayWidget).
+        """
+        widget = CheckboxInput()
+        attrs = {'class': 'my-checkbox'}
+        original_attrs = attrs.copy()
+
+        # Call get_context with True value (should add 'checked' to attrs)
+        context = widget.get_context('test', True, attrs)
+
+        # The original attrs dict should not be modified
+        self.assertEqual(attrs, original_attrs)
+        self.assertNotIn('checked', attrs)
+
+        # The context should have 'checked' in widget attrs
+        self.assertIn('checked', context['widget']['attrs'])
+        self.assertTrue(context['widget']['attrs']['checked'])
+
+    def test_attrs_not_mutated_by_get_context_false_value(self):
+        """
+        Test that get_context() doesn't mutate attrs when value is False.
+        """
+        widget = CheckboxInput()
+        attrs = {'class': 'my-checkbox'}
+        original_attrs = attrs.copy()
+
+        # Call get_context with False value
+        context = widget.get_context('test', False, attrs)
+
+        # The original attrs dict should not be modified
+        self.assertEqual(attrs, original_attrs)
+        self.assertNotIn('checked', attrs)
+
+        # The context should not have 'checked' in widget attrs
+        self.assertNotIn('checked', context['widget']['attrs'])

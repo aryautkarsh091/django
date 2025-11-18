@@ -1065,6 +1065,42 @@ class TestSplitFormField(PostgreSQLSimpleTestCase):
                 form = Form(data, instance=obj)
                 self.assertIs(form.has_changed(), expected_result)
 
+    def test_splitarrayfield_with_booleanfield(self):
+        """
+        Test that SplitArrayField with BooleanField correctly handles
+        True/False values without all checkboxes being checked after
+        the first True value. Regression test for CheckboxInput attrs
+        mutation bug.
+        """
+        class BooleanArrayForm(forms.Form):
+            booleans = SplitArrayField(forms.BooleanField(required=False), size=5)
+
+        # Test rendering with mixed True/False values
+        form = BooleanArrayForm(initial={'booleans': [True, False, True, False, False]})
+        html = str(form)
+
+        # The form should have 5 checkbox inputs
+        self.assertEqual(html.count('type="checkbox"'), 5)
+        # Only 2 should be checked (the first and third)
+        self.assertEqual(html.count('checked'), 2)
+
+    def test_splitarrayfield_booleanfield_form_submit(self):
+        """
+        Test that SplitArrayField with BooleanField correctly processes
+        form submission data.
+        """
+        class BooleanArrayForm(forms.Form):
+            booleans = SplitArrayField(forms.BooleanField(required=False), size=4)
+
+        # Simulate form submission with checkboxes 0 and 2 checked
+        # Unchecked checkboxes don't appear in POST data
+        data = {'booleans_0': 'on', 'booleans_2': 'on'}
+        form = BooleanArrayForm(data)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        # Should get [True, False, True, False]
+        self.assertEqual(form.cleaned_data['booleans'], [True, False, True, False])
+
 
 class TestSplitFormWidget(PostgreSQLWidgetTestCase):
 
@@ -1130,3 +1166,44 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_list_checked_values(self):
+        """
+        Test that SplitArrayWidget with CheckboxInput correctly renders
+        checked state for each checkbox when given boolean values.
+        Regression test for issue where CheckboxInput.get_context() mutated
+        the attrs dict, causing all checkboxes after the first True value
+        to be checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('field', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify that only the correct checkboxes are marked as checked
+        self.assertEqual(len(subwidgets), 5)
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
+
+    def test_checkbox_list_without_id_attr(self):
+        """
+        Test that CheckboxInput works correctly in SplitArrayWidget
+        even when no id attribute is provided (the case that triggered
+        the original bug where attrs dict was shared).
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        # Don't provide id in attrs - this triggers the bug scenario
+        context = widget.get_context('field', [True, False, True, False], attrs={})
+        subwidgets = context['widget']['subwidgets']
+
+        self.assertEqual(len(subwidgets), 4)
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
