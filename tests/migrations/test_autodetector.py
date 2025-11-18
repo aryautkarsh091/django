@@ -2400,3 +2400,80 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Changing a field to a foreign key should add a dependency
+        on the related app (similar to how AddField does).
+        """
+        # Model with a UUID field
+        author_before = ModelState('app1', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model in another app that will be referenced
+        book = ModelState('app2', 'Book', [
+            ("id", models.UUIDField(primary_key=True)),
+            ("title", models.CharField(max_length=100)),
+        ])
+        # Now change the UUID field to a ForeignKey
+        author_after = ModelState('app1', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.ForeignKey('app2.Book', on_delete=models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes([author_before, book], [author_after, book])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'app1', 0, 0, name='book_id')
+        # The AlterField operation should have a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #23938 - Changing a field to a foreign key should add a dependency
+        even when the related model is in the same app.
+        """
+        # Model with a CharField field
+        author_before = ModelState('app1', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("parent_id", models.CharField(max_length=100, null=True)),
+        ])
+        # Now change the CharField field to a ForeignKey pointing to same model
+        author_after = ModelState('app1', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("parent_id", models.ForeignKey('app1.Author', on_delete=models.SET_NULL, null=True)),
+        ])
+        changes = self.get_changes([author_before], [author_after])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ["AlterField"])
+        # No cross-app dependencies needed for same-app references
+
+    def test_alter_field_to_m2m_dependency(self):
+        """
+        #23938 - Changing a regular field to a ManyToManyField should handle
+        dependencies correctly (should use RemoveField/AddField, not AlterField).
+        """
+        # Model with a CharField field
+        author_before = ModelState('app1', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("books", models.CharField(max_length=100)),
+        ])
+        # Model in another app
+        book = ModelState('app2', 'Book', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=100)),
+        ])
+        # Now change the CharField to a ManyToManyField
+        author_after = ModelState('app1', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("books", models.ManyToManyField('app2.Book')),
+        ])
+        changes = self.get_changes([author_before, book], [author_after, book])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        # M2M fields cannot be altered directly; should be RemoveField + AddField
+        self.assertOperationTypes(changes, 'app1', 0, ["RemoveField", "AddField"])
+        # The AddField operation should have a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
