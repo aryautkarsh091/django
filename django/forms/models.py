@@ -50,7 +50,27 @@ def construct_instance(form, instance, fields=None, exclude=None):
         # checkbox inputs because they don't appear in POST data if not checked.
         if (f.has_default() and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+            # Field was not in POST data. Check if the field value in cleaned_data
+            # differs from its initial value. If it does, it means the value was
+            # likely set in clean() and should be used to override the model default.
+            form_field = form.fields[f.name]
+            initial_value = form.initial.get(f.name, form_field.initial)
+            cleaned_value = cleaned_data.get(f.name)
+
+            # Normalize values for comparison: treat None and empty values as equivalent
+            # for fields where they represent the same "empty" state
+            if initial_value in form_field.empty_values:
+                initial_value = None
+            if cleaned_value in form_field.empty_values:
+                cleaned_value = None
+
+            # If cleaned_data has a different value than initial, use it
+            # (it was likely set programmatically in clean() method)
+            if cleaned_value != initial_value:
+                pass  # Don't skip - use the value from cleaned_data
+            else:
+                # Value in cleaned_data is same as initial, so use model default
+                continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):

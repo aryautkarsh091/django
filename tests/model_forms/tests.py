@@ -686,6 +686,59 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.file.name, 'name')
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        Test that cleaned_data can override model field defaults even when
+        the field is not in POST data.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=255, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('mode',)
+
+            def clean(self):
+                # Set mode in cleaned_data even though it's not in POST data
+                # Use 'de' which is a valid choice different from default 'di'
+                self.cleaned_data['mode'] = 'de'
+                return self.cleaned_data
+
+        # Empty POST data, but clean() sets mode to 'de'
+        mf1 = PubForm({})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # Should use the value from cleaned_data, not the model default
+        self.assertEqual(m1.mode, 'de')
+        self.assertNotEqual(m1.mode, 'di')  # 'di' is the model default
+
+    def test_cleaned_data_modification_in_clean_method(self):
+        """
+        Test that modifications to cleaned_data in clean() method are respected
+        even when the field wasn't in POST data and has a model default.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=255, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('mode', 'title')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Explicitly set mode based on title
+                if cleaned_data.get('title') == 'delayed':
+                    cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # Submit form with title but not mode
+        mf1 = PubForm({'title': 'delayed'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # Should use the value set in clean(), not the model default
+        self.assertEqual(m1.mode, 'de')
+        self.assertNotEqual(m1.mode, 'di')  # 'di' is the model default
+
     def test_default_selectdatewidget(self):
         class PubForm(forms.ModelForm):
             date_published = forms.DateField(required=False, widget=forms.SelectDateWidget)
