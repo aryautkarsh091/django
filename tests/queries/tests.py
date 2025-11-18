@@ -23,11 +23,12 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableField, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,52 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class Ticket31594Tests(TestCase):
+    def test_filter_with_filterable_field(self):
+        """
+        Filtering with a model instance that has a field named 'filterable'
+        should not raise NotSupportedError.
+        Regression test for #31594.
+        """
+        # Create a model instance with filterable=False
+        filterable_obj = ModelWithFilterableField.objects.create(filterable=False)
+        # This should not raise NotSupportedError
+        related = RelatedModelWithFilterableField.objects.create(
+            name='test',
+            related_filterable=filterable_obj
+        )
+
+        # Test filtering with the model instance
+        result = RelatedModelWithFilterableField.objects.filter(
+            related_filterable=filterable_obj
+        )
+        self.assertEqual(list(result), [related])
+
+        # Test filtering with pk
+        result = RelatedModelWithFilterableField.objects.filter(
+            related_filterable=filterable_obj.pk
+        )
+        self.assertEqual(list(result), [related])
+
+        # Test filtering by related field's filterable attribute
+        result = RelatedModelWithFilterableField.objects.filter(
+            related_filterable__filterable=False
+        )
+        self.assertEqual(list(result), [related])
+
+    def test_window_expression_not_filterable(self):
+        """
+        Window expressions should still raise NotSupportedError when used
+        in filters to ensure the fix doesn't break existing behavior.
+        """
+        from django.db.models import Window, F
+        from django.db.models.functions import RowNumber
+        from django.db.utils import NotSupportedError
+
+        # Window expressions have filterable=False and should raise an error
+        window_expr = Window(expression=RowNumber(), order_by=F('id').asc())
+        msg = 'Window is disallowed in the filter clause.'
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            list(ModelWithFilterableField.objects.filter(id=window_expr))
