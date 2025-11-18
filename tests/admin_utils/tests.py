@@ -387,3 +387,68 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are properly displayed as valid JSON in the admin
+        when the field is readonly.
+        """
+        import json
+        from django.forms.fields import InvalidJSONInput
+
+        tests = [
+            # Test dict values
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': 1, 'b': 2}, '{"a": 1, "b": 2}'),
+            ({'nested': {'key': 'value'}}, '{"nested": {"key": "value"}}'),
+            # Test list values
+            ([1, 2, 3], '[1, 2, 3]'),
+            (['a', 'b', 'c'], '["a", "b", "c"]'),
+            # Test primitive values
+            ('string', '"string"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, 'null'),
+            # Test empty values
+            ({}, '{}'),
+            ([], '[]'),
+        ]
+
+        json_field = models.JSONField()
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, json_field, self.empty_value)
+                # Parse both to ensure they're valid JSON and semantically equal
+                self.assertEqual(json.loads(display_value), json.loads(expected))
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder is properly handled.
+        """
+        import json
+        from decimal import Decimal
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, Decimal):
+                    return str(obj)
+                return super().default(obj)
+
+        json_field = models.JSONField(encoder=CustomEncoder)
+        value = {'amount': Decimal('10.50')}
+        display_value = display_for_field(value, json_field, self.empty_value)
+        # Should use custom encoder
+        self.assertIn('"10.50"', display_value)
+
+    def test_json_display_for_field_invalid_json_input(self):
+        """
+        InvalidJSONInput is displayed as-is without re-encoding.
+        """
+        from django.forms.fields import InvalidJSONInput
+
+        json_field = models.JSONField()
+        invalid_input = InvalidJSONInput('{"invalid": json}')
+        display_value = display_for_field(invalid_input, json_field, self.empty_value)
+        # InvalidJSONInput should be returned as-is
+        self.assertEqual(display_value, '{"invalid": json}')

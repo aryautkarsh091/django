@@ -386,6 +386,8 @@ def display_for_field(value, field, empty_value_display):
     # general null test.
     elif isinstance(field, models.BooleanField):
         return _boolean_icon(value)
+    elif isinstance(field, models.JSONField):
+        return field.formfield().prepare_value(value)
     elif value is None:
         return empty_value_display
     elif isinstance(field, models.DateTimeField):
