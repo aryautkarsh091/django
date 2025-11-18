@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,54 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+    def test_choices_enums(self):
+        """
+        Test that Choices enums are not called in templates and can be
+        compared to their members.
+        """
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        class Status(models.IntegerChoices):
+            ACTIVE = 1, 'Active'
+            INACTIVE = 0, 'Inactive'
+
+        # Test TextChoices
+        c = Context({
+            'year': YearInSchool.FRESHMAN,
+            'YearInSchool': YearInSchool,
+        })
+
+        # Should be able to compare enum member to enum class member
+        t = self.engine.from_string('{% if year == YearInSchool.FRESHMAN %}yes{% else %}no{% endif %}')
+        self.assertEqual(t.render(c), 'yes')
+
+        # Should be able to access enum class members
+        t = self.engine.from_string('{{ YearInSchool.SOPHOMORE }}')
+        self.assertEqual(t.render(c), 'SO')
+
+        # Should be able to access properties of enum class
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+        # Test IntegerChoices
+        c = Context({
+            'status': Status.ACTIVE,
+            'Status': Status,
+        })
+
+        # Should be able to compare enum member to enum class member
+        t = self.engine.from_string('{% if status == Status.ACTIVE %}yes{% else %}no{% endif %}')
+        self.assertEqual(t.render(c), 'yes')
+
+        # Should be able to access enum class members
+        t = self.engine.from_string('{{ Status.INACTIVE }}')
+        self.assertEqual(t.render(c), '0')
+
+        # Should be able to access properties of enum class
+        t = self.engine.from_string('{{ Status.ACTIVE.label }}')
+        self.assertEqual(t.render(c), 'Active')
