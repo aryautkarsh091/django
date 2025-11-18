@@ -118,3 +118,46 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() should handle docstrings where the first line
+        contains text (instead of being empty). This is a common style
+        in standard Python docstrings.
+        """
+        # Docstring with text on first line and indented continuation
+        docstring1 = """First line summary.
+        Detailed description here.
+        More details.
+        """
+        expected1 = "First line summary.\nDetailed description here.\nMore details."
+        self.assertEqual(trim_docstring(docstring1), expected1)
+
+        # Single-line docstring
+        docstring2 = """Single line docstring."""
+        expected2 = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring2), expected2)
+
+        # Multi-line with first line text and blank line
+        docstring3 = """Summary line.
+
+        Detailed description.
+        """
+        expected3 = "Summary line.\n\nDetailed description."
+        self.assertEqual(trim_docstring(docstring3), expected3)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """
+        parse_rst() should work with docstrings where the first line
+        is not empty. This was causing "Error in 'default-role' directive"
+        before the fix.
+        """
+        # This was the problematic case from the bug report
+        docstring = """test tests something.
+        Additional content here.
+        """
+        trimmed = trim_docstring(docstring)
+        # Should not raise an error about "no content permitted" in default-role directive
+        result = parse_rst(trimmed, 'view')
+        self.assertIn('test tests something', result)
+        self.assertIn('Additional content here', result)
