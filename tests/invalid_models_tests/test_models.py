@@ -1015,6 +1015,51 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_parent_link_with_multiple_onetoone(self):
+        """
+        Test that parent_link=True is correctly detected even when there are
+        multiple OneToOneFields pointing to the parent, regardless of field
+        declaration order.
+        """
+        class Place(models.Model):
+            pass
+
+        # Test 1: parent_link field declared before other OneToOneField
+        class ParkingLot1(Place):
+            place_ptr = models.OneToOneField(
+                Place,
+                models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+            other = models.OneToOneField(
+                Place,
+                models.PROTECT,
+                related_name='parkinglot1_other',
+            )
+
+        # Verify correct parent link was chosen
+        self.assertEqual(ParkingLot1._meta.parents[Place].name, 'place_ptr')
+        self.assertTrue(ParkingLot1._meta.parents[Place].remote_field.parent_link)
+
+        # Test 2: parent_link field declared after other OneToOneField
+        class ParkingLot2(Place):
+            other = models.OneToOneField(
+                Place,
+                models.PROTECT,
+                related_name='parkinglot2_other',
+            )
+            place_ptr = models.OneToOneField(
+                Place,
+                models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+
+        # Verify correct parent link was chosen
+        self.assertEqual(ParkingLot2._meta.parents[Place].name, 'place_ptr')
+        self.assertTrue(ParkingLot2._meta.parents[Place].remote_field.parent_link)
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')

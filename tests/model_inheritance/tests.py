@@ -522,3 +522,92 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+@isolate_apps('model_inheritance')
+class ParentLinkOrderingTests(SimpleTestCase):
+    """
+    Test that parent_link detection works correctly with multiple OneToOne
+    fields pointing to the parent model, regardless of field declaration order.
+    """
+
+    def test_parent_link_before_other_onetoone(self):
+        """
+        Test that parent_link=True is correctly detected when the parent_link
+        field is declared before other OneToOneFields.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking',
+                on_delete=models.PROTECT,
+            )
+
+        # Verify correct parent link was chosen
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+
+    def test_parent_link_after_other_onetoone(self):
+        """
+        Test that parent_link=True is correctly detected when the parent_link
+        field is declared after other OneToOneFields.
+        This is a regression test for the issue where field ordering mattered.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking',
+                on_delete=models.PROTECT,
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+
+        # Verify correct parent link was chosen
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+
+    def test_parent_link_in_middle(self):
+        """
+        Test that parent_link=True is correctly detected when the parent_link
+        field is declared in the middle of multiple OneToOneFields.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            other1 = models.OneToOneField(
+                Document,
+                related_name='picking_other1',
+                on_delete=models.PROTECT,
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+            other2 = models.OneToOneField(
+                Document,
+                related_name='picking_other2',
+                on_delete=models.PROTECT,
+            )
+
+        # Verify correct parent link was chosen
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
