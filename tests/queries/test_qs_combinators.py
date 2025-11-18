@@ -124,6 +124,54 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    def test_union_multiple_values_list(self):
+        """
+        Test that composed queries can change the list of columns with
+        multiple calls to values_list().
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two fields
+        reserved_name = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(reserved_name, ('a', 2))
+        # Second call with one field - should return only that field
+        reserved_name = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(reserved_name, (2,))
+        # Also test with values()
+        reserved_name = qs1.union(qs1).values('name').get()
+        self.assertEqual(reserved_name, {'name': 'a'})
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_values_list(self):
+        """
+        Test that intersection queries can change the list of columns with
+        multiple calls to values_list().
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two fields
+        reserved_name = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(reserved_name, ('a', 2))
+        # Second call with one field
+        reserved_name = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(reserved_name, (2,))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_values_list(self):
+        """
+        Test that difference queries can change the list of columns with
+        multiple calls to values_list().
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        # First call with two fields
+        reserved_name = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(reserved_name, ('a', 2))
+        # Second call with one field
+        reserved_name = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(reserved_name, (2,))
+
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
             count=Value(0, IntegerField()),
