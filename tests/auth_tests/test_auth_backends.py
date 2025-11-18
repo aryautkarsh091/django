@@ -261,6 +261,14 @@ class ModelBackendTest(BaseModelBackendTest, TestCase):
         )
         self.assertEqual(authenticate(username='test', password='test'), user)
 
+    def test_authenticate_with_none_username(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        username is None.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password='test'))
+
 
 @override_settings(AUTH_USER_MODEL='auth_tests.ExtensionUser')
 class ExtensionUserModelBackendTest(BaseModelBackendTest, TestCase):
@@ -337,6 +345,14 @@ class CustomUserModelBackendAuthenticateTest(TestCase):
         )
         authenticated_user = authenticate(email='test@example.com', password='test')
         self.assertEqual(test_user, authenticated_user)
+
+    def test_authenticate_with_no_credentials(self):
+        """
+        When the user model's USERNAME_FIELD isn't provided in either
+        username or kwargs, no database query should be made.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(password='test'))
 
 
 @override_settings(AUTH_USER_MODEL='auth_tests.UUIDUser')
@@ -629,6 +645,20 @@ class SkippedBackend:
         pass
 
 
+class CustomCredentialsBackend:
+    """
+    A backend that uses 'token' instead of username/password.
+    """
+    def authenticate(self, request, token=None):
+        if token == 'valid':
+            # Return a user if the token is valid
+            try:
+                return User.objects.get(username='test')
+            except User.DoesNotExist:
+                return None
+        return None
+
+
 class AuthenticateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -650,6 +680,21 @@ class AuthenticateTests(TestCase):
         credentials as arguments.
         """
         self.assertEqual(authenticate(username='test', password='test'), self.user1)
+
+    @override_settings(AUTHENTICATION_BACKENDS=(
+        'django.contrib.auth.backends.ModelBackend',
+        'auth_tests.test_auth_backends.CustomCredentialsBackend',
+    ))
+    def test_authenticate_with_another_backend_credentials(self):
+        """
+        When credentials for another backend are provided (not username/password),
+        ModelBackend should return early without making database queries.
+        """
+        # The CustomCredentialsBackend will make 1 query if needed
+        # ModelBackend should make 0 queries since username is None
+        with self.assertNumQueries(1):
+            authenticated_user = authenticate(token='valid')
+        self.assertEqual(authenticated_user, self.user1)
 
 
 class ImproperlyConfiguredUserModelTest(TestCase):
