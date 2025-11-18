@@ -479,6 +479,8 @@ class CombinedExpression(SQLiteNumericMixin, Expression):
 
 
 class DurationExpression(CombinedExpression):
+    output_field = fields.DurationField()
+
     def compile(self, side, compiler, connection):
         if not isinstance(side, DurationValue):
             try:

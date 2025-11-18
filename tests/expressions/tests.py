@@ -1629,6 +1629,27 @@ class FTimeDeltaTests(TestCase):
         )
         self.assertQuerysetEqual(more_than_4_days, ['e3', 'e4', 'e5'], lambda e: e.name)
 
+    def test_duration_expressions(self):
+        # Test duration-only expressions (F('estimated_time') + timedelta(1))
+        # Regression test for #25155
+        delta = datetime.timedelta(days=1)
+        qs = Experiment.objects.annotate(duration=F('estimated_time') + delta)
+        # This should not crash with decimal.InvalidOperation
+        experiments = list(qs)
+        self.assertEqual(len(experiments), 6)
+        # Verify the annotation works correctly
+        for e in experiments:
+            expected = e.estimated_time + delta
+            self.assertEqual(e.duration, expected)
+
+        # Test subtraction of duration fields
+        qs2 = Experiment.objects.annotate(duration_diff=F('estimated_time') - datetime.timedelta(hours=1))
+        experiments2 = list(qs2)
+        self.assertEqual(len(experiments2), 6)
+        for e in experiments2:
+            expected = e.estimated_time - datetime.timedelta(hours=1)
+            self.assertEqual(e.duration_diff, expected)
+
     def test_negative_timedelta_update(self):
         # subtract 30 seconds, 30 minutes, 2 hours and 2 days
         experiments = Experiment.objects.filter(name='e0').annotate(
