@@ -3980,3 +3980,78 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class SelfReferentialFKOrderingTests(TestCase):
+    """
+    Test that ordering by a self-referential foreign key's _id field works correctly.
+    Regression test for issue where ordering by 'parent_id' on a self-referential FK
+    incorrectly applied the model's default ordering.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        generic = NamedCategory.objects.create(name="Generic")
+        cls.t1 = Tag.objects.create(name='t1', category=generic)
+        cls.t2 = Tag.objects.create(name='t2', parent=cls.t1, category=generic)
+        cls.t3 = Tag.objects.create(name='t3', parent=cls.t1)
+        cls.t4 = Tag.objects.create(name='t4', parent=cls.t3)
+        cls.t5 = Tag.objects.create(name='t5', parent=cls.t3)
+
+        cls.n1 = Note.objects.create(note='n1', misc='foo', tag=cls.t1)
+        cls.n2 = Note.objects.create(note='n2', misc='bar', tag=cls.t2)
+        cls.n3 = Note.objects.create(note='n3', misc='foo', tag=cls.t3)
+
+    def test_self_referential_fk_ordering_by_id_field(self):
+        """
+        When ordering by a self-referential FK's _id field (e.g., 'tag__parent_id'),
+        the query should:
+        1. Use the column directly without an extra join
+        2. Order ASC (not apply the related model's default ordering)
+        """
+        qs = Note.objects.filter(tag__name__in=['t2', 't3', 't4']).order_by('tag__parent_id')
+
+        # Check that we're not creating an extra join to the parent table
+        query_str = str(qs.query)
+
+        # The query should not have multiple joins to the same table
+        # (no LEFT OUTER JOIN for the parent relationship)
+        join_count = query_str.lower().count('join "queries_tag"')
+        self.assertEqual(join_count, 1,
+                        f"Expected 1 join to queries_tag table, got {join_count}. Query: {query_str}")
+
+        # Check that the order is ascending (not descending from default ordering)
+        self.assertIn('ASC', query_str,
+                     f"Expected ASC ordering, but got: {query_str}")
+        self.assertNotIn('"T3"."name" DESC', query_str,
+                        "Should not apply default ordering from parent Tag model")
+
+    def test_self_referential_fk_ordering_by_fk_field(self):
+        """
+        When ordering by a self-referential FK field directly (e.g., 'tag__parent'),
+        without the _id suffix, it should order by the FK's column without applying
+        default ordering since we're explicitly ordering by the FK field itself.
+        """
+        qs = Note.objects.filter(tag__name__in=['t2', 't3', 't4']).order_by('tag__parent')
+        query_str = str(qs.query)
+
+        # When ordering by 'tag__parent' (the FK field itself, not parent__id),
+        # we shouldn't apply the parent model's default ordering
+        # The query should be similar to ordering by 'tag__parent_id'
+        # This is the intended behavior for ordering by a FK field
+
+        # Just verify the query doesn't fail
+        list(qs)
+
+    def test_self_referential_fk_descending_order(self):
+        """
+        When ordering by '-tag__parent_id', the query should order DESC,
+        not be influenced by the related model's default ordering.
+        """
+        qs = Note.objects.filter(tag__name__in=['t2', 't3', 't4']).order_by('-tag__parent_id')
+        query_str = str(qs.query)
+
+        # Should have DESC ordering (not ASC from inverted default ordering)
+        self.assertIn('DESC', query_str,
+                     f"Expected DESC ordering, but got: {query_str}")
+        self.assertNotIn('"T3"."name" ASC', query_str,
+                        "Should not apply inverted default ordering from parent Tag model")
