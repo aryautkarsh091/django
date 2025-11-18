@@ -1759,6 +1759,84 @@ class OperationTests(OperationTestBase):
         operation = migrations.AlterIndexTogether("Pony", None)
         self.assertEqual(operation.describe(), "Alter index_together for Pony (0 constraint(s))")
 
+    def test_alter_index_together_remove_with_unique_together(self):
+        """
+        Tests that removing index_together works when unique_together exists
+        on the same fields (see #28408).
+        """
+        # Create model with both index_together and unique_together on same fields
+        project_state = ProjectState()
+        operation = migrations.CreateModel(
+            'Pony',
+            [
+                ('id', models.AutoField(primary_key=True)),
+                ('pink', models.IntegerField(default=3)),
+                ('weight', models.FloatField()),
+            ],
+            options={
+                'unique_together': {('pink', 'weight')},
+                'index_together': {('pink', 'weight')},
+            }
+        )
+        new_state = project_state.clone()
+        operation.state_forwards("test_alinto_ut", new_state)
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_alinto_ut", editor, project_state, new_state)
+        # Ensure both the index and unique constraint exist
+        self.assertIndexExists("test_alinto_ut_pony", ["pink", "weight"])
+        # Remove index_together (but keep unique_together)
+        project_state = new_state
+        operation = migrations.AlterIndexTogether("Pony", set())
+        new_state = project_state.clone()
+        operation.state_forwards("test_alinto_ut", new_state)
+        # This should not crash with a ValueError about finding 2 constraints
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_alinto_ut", editor, project_state, new_state)
+        # The unique constraint should still exist (it also acts as an index)
+        self.assertIndexExists("test_alinto_ut_pony", ["pink", "weight"])
+        # Cleanup
+        with connection.schema_editor() as editor:
+            editor.delete_model(new_state.apps.get_model("test_alinto_ut", "Pony"))
+
+    def test_alter_unique_together_remove_with_index_together(self):
+        """
+        Tests that removing unique_together works when index_together exists
+        on the same fields (see #28408).
+        """
+        # Create model with both index_together and unique_together on same fields
+        project_state = ProjectState()
+        operation = migrations.CreateModel(
+            'Pony',
+            [
+                ('id', models.AutoField(primary_key=True)),
+                ('pink', models.IntegerField(default=3)),
+                ('weight', models.FloatField()),
+            ],
+            options={
+                'unique_together': {('pink', 'weight')},
+                'index_together': {('pink', 'weight')},
+            }
+        )
+        new_state = project_state.clone()
+        operation.state_forwards("test_alunto_it", new_state)
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_alunto_it", editor, project_state, new_state)
+        # Ensure both the index and unique constraint exist
+        self.assertIndexExists("test_alunto_it_pony", ["pink", "weight"])
+        # Remove unique_together (but keep index_together)
+        project_state = new_state
+        operation = migrations.AlterUniqueTogether("Pony", set())
+        new_state = project_state.clone()
+        operation.state_forwards("test_alunto_it", new_state)
+        # This should not crash with a ValueError about finding 2 constraints
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_alunto_it", editor, project_state, new_state)
+        # The index from index_together should still exist
+        self.assertIndexExists("test_alunto_it_pony", ["pink", "weight"])
+        # Cleanup
+        with connection.schema_editor() as editor:
+            editor.delete_model(new_state.apps.get_model("test_alunto_it", "Pony"))
+
     @skipUnlessDBFeature('supports_table_check_constraints')
     def test_add_constraint(self):
         project_state = self.set_up_test_model("test_addconstraint")
