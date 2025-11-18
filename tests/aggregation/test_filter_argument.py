@@ -87,3 +87,26 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        """Test Count with distinct=True and a Case expression."""
+        # This should produce SQL like: COUNT(DISTINCT CASE WHEN ...)
+        # NOT: COUNT(DISTINCTCASE WHEN ...)
+        from django.test.utils import CaptureQueriesContext
+        from django.db import connection
+
+        agg = Count(
+            Case(When(age__gte=50, then=F('age'))),
+            distinct=True
+        )
+        # Should count distinct ages >= 50 (60 and 100)
+        with CaptureQueriesContext(connection) as context:
+            result = Author.objects.aggregate(count=agg)
+
+        # Verify the SQL has proper spacing between DISTINCT and CASE
+        sql = context.captured_queries[0]['sql'].upper()
+        self.assertIn('DISTINCT CASE', sql)
+        self.assertNotIn('DISTINCTCASE', sql)
+
+        # Verify the result is correct
+        self.assertEqual(result['count'], 2)
