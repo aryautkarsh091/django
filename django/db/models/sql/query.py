@@ -1666,8 +1666,15 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations.copy()
         query.add_filter(filter_expr)
         query.clear_ordering(True)
+        # If the filter references a FilteredRelation, we need to add the
+        # FilteredRelation's condition to the subquery's WHERE clause.
+        filter_split = filter_lhs.split(LOOKUP_SEP)
+        if filter_split and filter_split[0] in self._filtered_relations:
+            filtered_relation = self._filtered_relations[filter_split[0]]
+            query.add_q(filtered_relation.condition)
         # Try to have as simple as possible subquery -> trim leading joins from
         # the subquery.
         trimmed_prefix, contains_louter = query.trim_start(names_with_path)
