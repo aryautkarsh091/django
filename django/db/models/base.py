@@ -804,9 +804,18 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            parent_pk_val = getattr(self, parent._meta.pk.attname)
+            if field:
+                if parent_pk_val is None:
+                    # When parent's PK is None, ensure the child's pointer field
+                    # is also None to allow proper creation of a new object.
+                    # This handles the case where the parent PK was explicitly
+                    # reset to None (e.g., to copy the object).
+                    setattr(self, field.attname, None)
+                elif getattr(self, field.attname) is None:
+                    # If parent's PK has a value but child's pointer is None,
+                    # sync the pointer to the parent's PK.
+                    setattr(self, field.attname, parent_pk_val)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

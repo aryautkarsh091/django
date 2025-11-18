@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,70 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTests(TestCase):
+    """Tests for resetting primary keys in child models."""
+
+    def test_reset_primary_key_for_child_model(self):
+        """
+        Resetting the primary key to None on a child model should allow
+        creating a new object on save(), not update the existing one.
+        This is the expected behavior for both parent and child models.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object through the parent model and back to child
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the object (set pk to None and f to False)
+        obj1.reset()
+
+        # After reset, pk should be None
+        self.assertIsNone(obj1.uid)
+        self.assertFalse(obj1.f)
+
+        # Save should create a new object, not update the existing one
+        obj1.save()
+
+        # The new object should have a different pk
+        new_pk = obj1.pk
+        self.assertIsNotNone(new_pk)
+        self.assertNotEqual(original_pk, new_pk)
+
+        # Both objects should exist with different values
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)  # Original object unchanged
+
+        new_obj = Item.objects.get(pk=new_pk)
+        self.assertFalse(new_obj.f)  # New object has reset value
+
+        # Total count should be 2
+        self.assertEqual(Item.objects.count(), 2)
+
+    def test_deconstruct_with_kwargs(self):
+        """
+        Resetting primary key also works when instance is created
+        directly (not loaded from database).
+        """
+        # Create instance directly
+        derived = Derived(f=True)
+        derived.save()
+
+        pk1 = derived.pk
+        self.assertIsNotNone(pk1)
+
+        # Reset and save again
+        derived.uid = None
+        derived.f = False
+        derived.save()
+
+        pk2 = derived.pk
+        self.assertIsNotNone(pk2)
+        self.assertNotEqual(pk1, pk2)
+
+        # Both objects should exist
+        self.assertEqual(Item.objects.count(), 2)

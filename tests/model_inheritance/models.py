@@ -194,3 +194,23 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+#
+# Models for testing primary key reset in child models
+#
+
+class Item(models.Model):
+    """Parent model with AutoField primary key."""
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        """Reset primary key and field to defaults."""
+        self.uid = None
+        self.f = False
+
+
+class Derived(Item):
+    """Child model inheriting from Item."""
+    pass
