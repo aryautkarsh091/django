@@ -1071,6 +1071,45 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_culling_result(self):
+        """
+        Test that _cull() handles the case where cache_key_culling_sql()
+        returns no rows. This can happen in race conditions or when there
+        are concurrent deletions.
+        """
+        cull_cache = caches['cull']
+        # Fill the cache to trigger culling
+        for i in range(1, 50):
+            cull_cache.set('cull%d' % i, 'value', 1000)
+
+        # Mock the cursor.fetchone() to return None after cache_key_culling_sql()
+        # to simulate the scenario where no rows are returned
+        from unittest.mock import patch, MagicMock
+        from django.core.cache.backends.db import DatabaseCache
+
+        original_cull = DatabaseCache._cull
+
+        def mock_cull(self, db, cursor, now):
+            # Store the original fetchone method
+            original_fetchone = cursor.fetchone
+
+            call_count = [0]
+
+            def mock_fetchone():
+                call_count[0] += 1
+                # Let the first two fetchone() calls work normally (COUNT queries)
+                # But return None for the cache_key_culling_sql() result
+                if call_count[0] == 3:  # This is the culling SQL fetchone
+                    return None
+                return original_fetchone()
+
+            cursor.fetchone = mock_fetchone
+            original_cull(self, db, cursor, now)
+
+        with patch.object(DatabaseCache, '_cull', mock_cull):
+            # This should not raise a TypeError
+            cull_cache.set('trigger_cull', 'value', 1000)
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
