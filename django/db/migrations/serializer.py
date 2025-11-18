@@ -120,9 +120,16 @@ class EnumSerializer(BaseSerializer):
     def serialize(self):
         enum_class = self.value.__class__
         module = enum_class.__module__
-        v_string, v_imports = serializer_factory(self.value.value).serialize()
-        imports = {'import %s' % module, *v_imports}
-        return "%s.%s(%s)" % (module, enum_class.__name__, v_string), imports
+        # For Flag and IntFlag enums, use the value-based approach since they can
+        # be constructed from integer values and are often used for bitwise operations
+        if isinstance(self.value, (enum.Flag, enum.IntFlag)):
+            v_string, v_imports = serializer_factory(self.value.value).serialize()
+            imports = {'import %s' % module, *v_imports}
+            return "%s.%s(%s)" % (module, enum_class.__name__, v_string), imports
+        # For regular Enum members, use name-based approach to avoid issues with
+        # mutable values (e.g., translated strings)
+        imports = {'import %s' % module}
+        return "%s.%s['%s']" % (module, enum_class.__name__, self.value.name), imports
 
 
 class FloatSerializer(BaseSimpleSerializer):
