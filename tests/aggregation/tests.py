@@ -403,6 +403,68 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_avg_distinct(self):
+        """
+        Avg should support the distinct parameter.
+        """
+        # All ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0 => avg = 24.5 / 6 = 4.083
+        vals = Book.objects.aggregate(Avg("rating"))
+        self.assertAlmostEqual(vals['rating__avg'], Approximate(4.083, places=2))
+
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0 => avg = 16.5 / 4 = 4.125
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        self.assertAlmostEqual(vals['rating__avg'], 4.125, places=2)
+
+    def test_sum_distinct(self):
+        """
+        Sum should support the distinct parameter.
+        """
+        # All ratings: 4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0 = 24.5
+        vals = Book.objects.aggregate(Sum("rating"))
+        self.assertAlmostEqual(vals['rating__sum'], 24.5, places=1)
+
+        # Distinct ratings: 4.5 + 3.0 + 4.0 + 5.0 = 16.5
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        self.assertAlmostEqual(vals['rating__sum'], 16.5, places=1)
+
+    def test_min_distinct(self):
+        """
+        Min should support the distinct parameter (although pointless).
+        """
+        vals = Book.objects.aggregate(Min("rating"))
+        self.assertEqual(vals['rating__min'], 3.0)
+
+        # DISTINCT doesn't change MIN result, but should be allowed
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals['rating__min'], 3.0)
+
+    def test_max_distinct(self):
+        """
+        Max should support the distinct parameter (although pointless).
+        """
+        vals = Book.objects.aggregate(Max("rating"))
+        self.assertEqual(vals['rating__max'], 5.0)
+
+        # DISTINCT doesn't change MAX result, but should be allowed
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals['rating__max'], 5.0)
+
+    def test_distinct_aggregates_generate_correct_sql(self):
+        """
+        Verify that DISTINCT aggregates generate SQL with DISTINCT keyword.
+        """
+        with CaptureQueriesContext(connection) as ctx:
+            Book.objects.aggregate(
+                sum_distinct=Sum('rating', distinct=True),
+                avg_distinct=Avg('rating', distinct=True),
+            )
+        sql = ctx.captured_queries[0]['sql'].upper()
+        # Check that DISTINCT appears in the SQL
+        self.assertIn('DISTINCT', sql)
+        # Check for the aggregate functions
+        self.assertIn('SUM', sql)
+        self.assertIn('AVG', sql)
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
