@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from .models import (
     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDModel, UUIDTaggedItem,
+    ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,43 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class TestUUIDPrimaryKeyGFK(TestCase):
+    """Test prefetch_related with GenericForeignKey on models with UUID primary keys."""
+
+    def test_prefetch_related_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly when the target model
+        uses a UUID as its primary key and the GFK uses a CharField for object_id.
+        """
+        # Create UUIDModel instances
+        obj1 = UUIDModel.objects.create(name='Object 1')
+        obj2 = UUIDModel.objects.create(name='Object 2')
+
+        # Create UUIDTaggedItem instances pointing to the UUIDModel instances
+        tag1 = UUIDTaggedItem.objects.create(
+            tag='tag1',
+            content_object=obj1
+        )
+        tag2 = UUIDTaggedItem.objects.create(
+            tag='tag2',
+            content_object=obj2
+        )
+
+        # Fetch with prefetch_related
+        tags = list(UUIDTaggedItem.objects.all().prefetch_related('content_object'))
+
+        # Access the content_object to trigger prefetch
+        with self.assertNumQueries(0):
+            # These should not trigger additional queries since we prefetched
+            retrieved_obj1 = tags[0].content_object
+            retrieved_obj2 = tags[1].content_object
+
+        # Verify the objects are correctly retrieved
+        self.assertIsNotNone(retrieved_obj1)
+        self.assertIsNotNone(retrieved_obj2)
+        self.assertEqual(retrieved_obj1.id, obj1.id)
+        self.assertEqual(retrieved_obj2.id, obj2.id)
+        self.assertEqual(retrieved_obj1.name, 'Object 1')
+        self.assertEqual(retrieved_obj2.name, 'Object 2')
