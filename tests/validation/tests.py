@@ -5,7 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
+    Article, ArticleWithCustomManager, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
     ModelToValidate,
 )
 
@@ -194,3 +195,66 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyValidationWithCustomManagerTests(ValidationAssertions, TestCase):
+    """
+    Test that ForeignKey validation uses _base_manager instead of
+    _default_manager, allowing validation of objects filtered out by
+    custom managers.
+    """
+
+    def test_foreignkey_validation_uses_base_manager(self):
+        """
+        ForeignKey validation should use _base_manager instead of
+        _default_manager to validate that a related object exists,
+        even if it's excluded by the default manager.
+        """
+        # Create an archived article (excluded by default manager)
+        archived_article = ArticleWithCustomManager.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # The article should not be in the default manager's queryset
+        self.assertEqual(ArticleWithCustomManager.objects.count(), 0)
+
+        # But it should be in the base manager's queryset
+        self.assertEqual(ArticleWithCustomManager._base_manager.count(), 1)
+
+        # Create a FavoriteArticle pointing to the archived article
+        favorite = FavoriteArticle(article_id=archived_article.pk)
+
+        # Validation should pass because ForeignKey.validate() now uses
+        # _base_manager, which includes archived articles
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_active_article(self):
+        """
+        ForeignKey validation should still work for non-archived articles.
+        """
+        # Create a non-archived article (included by default manager)
+        active_article = ArticleWithCustomManager.objects.create(
+            title='Active Article',
+            archived=False
+        )
+
+        # The article should be in both managers
+        self.assertEqual(ArticleWithCustomManager.objects.count(), 1)
+        self.assertEqual(ArticleWithCustomManager._base_manager.count(), 1)
+
+        # Create a FavoriteArticle pointing to the active article
+        favorite = FavoriteArticle(article_id=active_article.pk)
+
+        # Validation should pass
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_nonexistent_article(self):
+        """
+        ForeignKey validation should still fail for non-existent objects.
+        """
+        # Create a FavoriteArticle pointing to a non-existent article
+        favorite = FavoriteArticle(article_id=99999)
+
+        # Validation should fail
+        self.assertFailsValidation(favorite.full_clean, ['article'])
