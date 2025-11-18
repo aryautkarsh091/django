@@ -354,6 +354,10 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
             (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^a/?$', '/a/'),
+            # Trailing named groups without following characters.
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
+            (r'prefix/(?P<last_group>\w+)', '/prefix/<last_group>'),
+            (r'^(?P<a>(x|y))$', '/<a>'),
         )
         for pattern, output in tests:
             with self.subTest(pattern=pattern):
