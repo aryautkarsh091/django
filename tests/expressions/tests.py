@@ -781,6 +781,27 @@ class BasicExpressionsTests(TestCase):
             [self.example_inc.ceo, self.max],
         )
 
+    def test_expressionwrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols() to wrapped
+        expression, so constant expressions like Value are excluded from
+        GROUP BY clause.
+        """
+        # Wrap a constant expression with ExpressionWrapper
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        result = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(
+            total=Sum('num_employees')
+        ).order_by('name')
+
+        expected = [
+            {'expr_res': 3, 'name': 'Example Inc.', 'total': 2300},
+            {'expr_res': 3, 'name': 'Foobar Ltd.', 'total': 3},
+            {'expr_res': 3, 'name': 'Test GmbH', 'total': 32},
+        ]
+        self.assertSequenceEqual(result, expected)
+
 
 class IterableLookupInnerExpressionsTests(TestCase):
     @classmethod
