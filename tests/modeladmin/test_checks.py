@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorFieldModel, DescriptorM2MFieldModel, Song, User,
+    ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +509,31 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_field_accessible_only_via_instance(self):
+        """
+        Fields that raise AttributeError when accessed on the model class
+        but are valid model fields should not raise admin.E108.
+        Regression test for #30392.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'order')
+
+        self.assertIsValid(TestModelAdmin, DescriptorFieldModel)
+
+    def test_m2m_field_accessible_only_via_instance(self):
+        """
+        ManyToManyFields that raise AttributeError when accessed on the
+        model class should still raise admin.E109.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'users')
+
+        self.assertIsInvalid(
+            TestModelAdmin, DescriptorM2MFieldModel,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

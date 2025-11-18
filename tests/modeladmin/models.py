@@ -52,3 +52,57 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A field that mimics django-positions PositionField behavior.
+    The descriptor's __get__ method raises an exception when accessed on
+    the model class rather than on an instance.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the standard descriptor with our custom one
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
+class InstanceOnlyDescriptor:
+    """Descriptor that can only be accessed via an instance."""
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError(f"{self.field.name} is only accessible via instance")
+        return instance.__dict__.get(self.field.attname, 0)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.attname] = value
+
+
+class DescriptorFieldModel(models.Model):
+    """
+    Model to test descriptors that are only accessible via instances.
+    This simulates the behavior of django-positions PositionField.
+    """
+    number = models.IntegerField(default=0)
+    order = DescriptorField(default=0)
+
+
+class DescriptorM2MField(models.ManyToManyField):
+    """
+    A ManyToManyField that mimics django-positions PositionField behavior
+    to test that M2M fields still raise E109 even when only accessible via instance.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the standard descriptor with our custom one
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
+class DescriptorM2MFieldModel(models.Model):
+    """
+    Model to test M2M descriptors that are only accessible via instances.
+    """
+    number = models.IntegerField(default=0)
+    users = DescriptorM2MField(User)
