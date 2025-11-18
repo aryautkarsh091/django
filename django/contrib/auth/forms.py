@@ -191,9 +191,12 @@ class AuthenticationForm(forms.Form):
 
         # Set the max length and label for the "username" field.
         self.username_field = UserModel._meta.get_field(UserModel.USERNAME_FIELD)
-        self.fields['username'].max_length = self.username_field.max_length or 254
-        if self.fields['username'].label is None:
-            self.fields['username'].label = capfirst(self.username_field.verbose_name)
+        username_field = self.fields['username']
+        username_max_length = self.username_field.max_length or 254
+        username_field.max_length = username_max_length
+        username_field.widget.attrs['maxlength'] = username_max_length
+        if username_field.label is None:
+            username_field.label = capfirst(self.username_field.verbose_name)
 
     def clean(self):
         username = self.cleaned_data.get('username')
