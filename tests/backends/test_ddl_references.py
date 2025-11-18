@@ -1,5 +1,5 @@
 from django.db.backends.ddl_references import (
-    Columns, ForeignKeyName, IndexName, Statement, Table,
+    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
 )
 from django.test import SimpleTestCase
 
@@ -55,6 +55,26 @@ class ColumnsTests(TableTests):
 
     def test_str(self):
         self.assertEqual(str(self.reference), 'FIRST_COLUMN, SECOND_COLUMN')
+
+    def test_str_with_col_suffixes(self):
+        # Test columns with suffixes (e.g., for ordering)
+        columns = Columns(
+            'table',
+            ['first_column', 'second_column'],
+            lambda x: f'"{x}"',
+            col_suffixes=['DESC', '']
+        )
+        self.assertEqual(str(columns), '"first_column" DESC, "second_column"')
+
+    def test_str_with_empty_col_suffix(self):
+        # Empty suffix should not add extra space
+        columns = Columns(
+            'table',
+            ['column'],
+            lambda x: f'"{x}"',
+            col_suffixes=['']
+        )
+        self.assertEqual(str(columns), '"column"')
 
 
 class IndexNameTests(ColumnsTests):
@@ -147,6 +167,70 @@ class MockReference:
 
     def __str__(self):
         return self.representation
+
+
+class IndexColumnsTests(SimpleTestCase):
+    def test_str_with_opclass_without_ordering(self):
+        # Index with opclass, ascending order (no suffix)
+        # Should produce: "name" text_pattern_ops (no trailing space)
+        columns = IndexColumns(
+            'table',
+            ['name'],
+            lambda x: f'"{x}"',
+            col_suffixes=[''],
+            opclasses=['text_pattern_ops'],
+        )
+        self.assertEqual(str(columns), '"name" text_pattern_ops')
+
+    def test_str_with_opclass_descending(self):
+        # Index with opclass, descending order
+        # Should produce: "name" text_pattern_ops DESC (proper spacing)
+        columns = IndexColumns(
+            'table',
+            ['name'],
+            lambda x: f'"{x}"',
+            col_suffixes=['DESC'],
+            opclasses=['text_pattern_ops'],
+        )
+        self.assertEqual(str(columns), '"name" text_pattern_ops DESC')
+
+    def test_str_without_opclass_descending(self):
+        # Index without opclass, descending order
+        # Should produce: "name" DESC (proper spacing)
+        columns = IndexColumns(
+            'table',
+            ['name'],
+            lambda x: f'"{x}"',
+            col_suffixes=['DESC'],
+            opclasses=[''],
+        )
+        self.assertEqual(str(columns), '"name" DESC')
+
+    def test_str_without_opclass_ascending(self):
+        # Index without opclass, ascending order (no suffix)
+        # Should produce: "name" (just the column name)
+        columns = IndexColumns(
+            'table',
+            ['name'],
+            lambda x: f'"{x}"',
+            col_suffixes=[''],
+            opclasses=[''],
+        )
+        self.assertEqual(str(columns), '"name"')
+
+    def test_str_multiple_columns_mixed(self):
+        # Multiple columns with mixed opclasses and orderings
+        columns = IndexColumns(
+            'table',
+            ['first', 'second', 'third'],
+            lambda x: f'"{x}"',
+            col_suffixes=['DESC', '', 'DESC'],
+            opclasses=['text_pattern_ops', '', 'varchar_pattern_ops'],
+        )
+        self.assertEqual(
+            str(columns),
+            '"first" text_pattern_ops DESC, "second", "third" varchar_pattern_ops DESC'
+        )
 
 
 class StatementTests(SimpleTestCase):
