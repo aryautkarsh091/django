@@ -84,7 +84,10 @@ class Columns(TableColumns):
     def __str__(self):
         def col_str(column, idx):
             try:
-                return self.quote_name(column) + self.col_suffixes[idx]
+                col_suffix = self.col_suffixes[idx]
+                if col_suffix:
+                    return '{} {}'.format(self.quote_name(column), col_suffix)
+                return self.quote_name(column)
             except IndexError:
                 return self.quote_name(column)
 
@@ -112,9 +115,13 @@ class IndexColumns(Columns):
         def col_str(column, idx):
             # Index.__init__() guarantees that self.opclasses is the same
             # length as self.columns.
-            col = '{} {}'.format(self.quote_name(column), self.opclasses[idx])
+            col = self.quote_name(column)
+            if self.opclasses[idx]:
+                col = '{} {}'.format(col, self.opclasses[idx])
             try:
-                col = '{} {}'.format(col, self.col_suffixes[idx])
+                col_suffix = self.col_suffixes[idx]
+                if col_suffix:
+                    col = '{} {}'.format(col, col_suffix)
             except IndexError:
                 pass
             return col
