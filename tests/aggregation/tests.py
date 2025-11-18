@@ -391,6 +391,39 @@ class AggregateTestCase(TestCase):
         vals = Book.objects.aggregate(Count("rating", distinct=True))
         self.assertEqual(vals, {"rating__count": 4})
 
+    def test_distinct_aggregates(self):
+        """Test DISTINCT support for Avg, Sum, Min, and Max aggregates."""
+        # Test Avg with distinct
+        avg_rating = Book.objects.aggregate(Avg("rating", distinct=True))
+        # There are 4 distinct ratings: 3.0, 4.0, 4.5, 5.0
+        # Average = (3.0 + 4.0 + 4.5 + 5.0) / 4 = 16.5 / 4 = 4.125
+        self.assertEqual(avg_rating, {"rating__avg": 4.125})
+
+        # Test Sum with distinct
+        sum_rating = Book.objects.aggregate(Sum("rating", distinct=True))
+        # Sum of distinct ratings: 3.0 + 4.0 + 4.5 + 5.0 = 16.5
+        self.assertEqual(sum_rating, {"rating__sum": 16.5})
+
+        # Test Min with distinct (should be same as without distinct)
+        min_rating = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(min_rating, {"rating__min": 3.0})
+
+        # Test Max with distinct (should be same as without distinct)
+        max_rating = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(max_rating, {"rating__max": 5.0})
+
+    def test_distinct_aggregates_sql(self):
+        """Test that DISTINCT keyword is generated correctly in SQL."""
+        with CaptureQueriesContext(connection) as ctx:
+            Book.objects.aggregate(sum=Sum("rating", distinct=True))
+        sql = ctx.captured_queries[0]['sql']
+        self.assertIn('DISTINCT', sql)
+
+        with CaptureQueriesContext(connection) as ctx:
+            Book.objects.aggregate(avg=Avg("rating", distinct=True))
+        sql = ctx.captured_queries[0]['sql']
+        self.assertIn('DISTINCT', sql)
+
     def test_count_star(self):
         with self.assertNumQueries(1) as ctx:
             Book.objects.aggregate(n=Count("*"))
