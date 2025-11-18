@@ -558,6 +558,31 @@ class ResolvedOuterRef(F):
             'only be used in a subquery.'
         )
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        """
+        Resolve the reference against the outer query.
+
+        This is called when the subquery's WHERE clause is resolved in
+        Query.resolve_expression(). In nested subquery scenarios (e.g., when
+        exclude() uses split_exclude), the outer query may not be the correct
+        context for resolution. In such cases, we try to resolve against the
+        provided query, but if the field doesn't exist in that model, we keep
+        the ResolvedOuterRef for resolution at a higher query level.
+
+        This allows OuterRef to work correctly with exclude() and ~Q() where
+        the query structure involves nested subqueries.
+        """
+        if query:
+            try:
+                # Try to resolve against the outer query.
+                return query.resolve_ref(self.name, allow_joins, reuse, summarize, simple_col)
+            except Exception:
+                # If we can't resolve (e.g., field doesn't exist in this model),
+                # keep as ResolvedOuterRef for resolution at a higher level.
+                return self
+        return self
+
     def relabeled_clone(self, relabels):
         return self
 

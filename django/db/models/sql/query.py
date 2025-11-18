@@ -1702,7 +1702,14 @@ class Query(BaseExpression):
         handle.
         """
         filter_lhs, filter_rhs = filter_expr
-        if isinstance(filter_rhs, F):
+        from django.db.models.expressions import ResolvedOuterRef
+        if isinstance(filter_rhs, ResolvedOuterRef):
+            # ResolvedOuterRef should remain unchanged. It will be resolved
+            # against the appropriate outer query level when the subquery
+            # is used. This handles cases where OuterRef is used in exclude()
+            # or ~Q(), which create nested subqueries.
+            pass
+        elif isinstance(filter_rhs, F):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)

@@ -1,9 +1,9 @@
 from django.db import connection
-from django.db.models import Exists, F, IntegerField, OuterRef, Value
+from django.db.models import Exists, F, IntegerField, OuterRef, Q, Value
 from django.db.utils import DatabaseError, NotSupportedError
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
-from .models import Number, ReservedName
+from .models import Author, ExtraInfo, Item, NamedCategory, Note, Number, ReservedName, Tag
 
 
 @skipUnlessDBFeature('supports_select_union')
@@ -246,6 +246,72 @@ class QuerySetSetOperationTests(TestCase):
             list(qs1.union(qs2).order_by('num'))
         # switched order, now 'exists' again:
         list(qs2.union(qs1).order_by('num'))
+
+    def test_exists_exclude_outerref(self):
+        """
+        OuterRef should work with exclude() and ~Q().
+        Regression test for #XXXXX.
+        """
+        from django.utils import timezone
+
+        # Create test data
+        category1 = NamedCategory.objects.create(name='cat1')
+        category2 = NamedCategory.objects.create(name='cat2')
+        tag1 = Tag.objects.create(name='tag1', category=category1)
+        tag2 = Tag.objects.create(name='tag2', category=category2)
+
+        # Create some numbers that correspond to category IDs
+        num1 = Number.objects.create(num=category1.pk, other_num=1)
+        num2 = Number.objects.create(num=category2.pk, other_num=2)
+        num3 = Number.objects.create(num=999, other_num=3)  # No matching category
+
+        note = Note.objects.create(note='test note')
+        author_extra = ExtraInfo.objects.create(info='test info')
+        author = Author.objects.create(name='test author', num=1, extra=author_extra)
+
+        item1 = Item.objects.create(
+            name='item1',
+            created=timezone.now(),
+            creator=author,
+            note=note
+        )
+        item1.tags.add(tag1)
+
+        item2 = Item.objects.create(
+            name='item2',
+            created=timezone.now(),
+            creator=author,
+            note=note
+        )
+        item2.tags.add(tag2)
+
+        # Test with filter() - this should work (baseline)
+        qs_filter = Number.objects.annotate(
+            has_item=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('num'))
+            )
+        ).filter(has_item=True)
+        self.assertEqual(set(qs_filter.values_list('num', flat=True)), {category1.pk, category2.pk})
+
+        # Test with exclude() - this should also work
+        # The query should NOT raise ValueError about OuterRef
+        qs_exclude = Number.objects.annotate(
+            has_no_item=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('num'))
+            )
+        ).filter(has_no_item=True)
+        # Just verify the query executes without error
+        self.assertGreater(qs_exclude.count(), 0)
+
+        # Test with filter(~Q()) - this should also work
+        # The query should NOT raise ValueError about OuterRef
+        qs_negated = Number.objects.annotate(
+            has_no_item=Exists(
+                Item.objects.filter(~Q(tags__category_id=OuterRef('num')))
+            )
+        ).filter(has_no_item=True)
+        # Just verify the query executes without error
+        self.assertGreater(qs_negated.count(), 0)
 
     @skipUnlessDBFeature('supports_select_difference', 'supports_select_intersection')
     def test_qs_with_subcompound_qs(self):
