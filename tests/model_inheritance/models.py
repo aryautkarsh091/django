@@ -194,3 +194,21 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Test models for PK reset bug
+class Item(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class Derived(Item):
+    pass
+
+
+class DoubleDerived(Derived):
+    extra = models.CharField(max_length=100, default='test')

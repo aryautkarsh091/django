@@ -6,9 +6,9 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, CommonInfo, Derived, DoubleDerived, GrandChild, GrandParent,
+    ItalianRestaurant, Item, MixinModel, ParkingLot, Place, Post, Restaurant,
+    Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,118 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PKResetInheritanceTests(TestCase):
+    def test_reset_pk_on_child_model(self):
+        """
+        Test that resetting primary key to None on a child model
+        creates a new instance instead of overwriting the existing one.
+        Regression test for bug where resetting PK on child models doesn't work
+        because the parent link field isn't reset.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object back as Item, then access as derived
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset and save - this should create a new object
+        obj1.reset()
+        obj1.save()
+
+        # The PK should be different (new object created)
+        self.assertNotEqual(obj1.pk, original_pk)
+
+        # Original object should still exist with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # New object should have f=False
+        new_obj = Item.objects.get(pk=obj1.pk)
+        self.assertFalse(new_obj.f)
+
+    def test_reset_pk_on_child_model_directly(self):
+        """
+        Test that directly setting the PK to None on a child model
+        works correctly without accessing through parent.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Reset directly
+        derived.uid = None
+        derived.f = False
+        derived.save()
+
+        # The PK should be different (new object created)
+        self.assertNotEqual(derived.pk, original_pk)
+
+        # Original object should still exist with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # New object should have f=False
+        new_obj = Item.objects.get(pk=derived.pk)
+        self.assertFalse(new_obj.f)
+
+    def test_reset_pk_multiple_times(self):
+        """
+        Test that resetting PK multiple times works correctly.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        pk1 = derived.pk
+
+        # Reset and save - create second object
+        derived.uid = None
+        derived.f = False
+        derived.save()
+        pk2 = derived.pk
+
+        # Reset and save again - create third object
+        derived.uid = None
+        derived.save()
+        pk3 = derived.pk
+
+        # All PKs should be different
+        self.assertNotEqual(pk1, pk2)
+        self.assertNotEqual(pk2, pk3)
+        self.assertNotEqual(pk1, pk3)
+
+        # All three objects should exist
+        self.assertEqual(Item.objects.count(), 3)
+        self.assertTrue(Item.objects.filter(pk=pk1).exists())
+        self.assertTrue(Item.objects.filter(pk=pk2).exists())
+        self.assertTrue(Item.objects.filter(pk=pk3).exists())
+
+    def test_reset_pk_on_multi_level_inheritance(self):
+        """
+        Test that resetting PK works with multi-level inheritance
+        (grandchild -> child -> parent).
+        """
+        # Create the first object
+        double_derived = DoubleDerived.objects.create(f=True, extra='first')
+        original_pk = double_derived.pk
+
+        # Reset and save - should create a new object
+        double_derived.uid = None
+        double_derived.f = False
+        double_derived.extra = 'second'
+        double_derived.save()
+
+        # The PK should be different (new object created)
+        self.assertNotEqual(double_derived.pk, original_pk)
+
+        # Original object should still exist with original values
+        original_obj = DoubleDerived.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+        self.assertEqual(original_obj.extra, 'first')
+
+        # New object should have new values
+        new_obj = DoubleDerived.objects.get(pk=double_derived.pk)
+        self.assertFalse(new_obj.f)
+        self.assertEqual(new_obj.extra, 'second')
