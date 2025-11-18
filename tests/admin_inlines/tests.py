@@ -472,6 +472,71 @@ class TestInline(TestDataMixin, TestCase):
             html=True
         )
 
+    def test_get_inlines_hook(self):
+        """
+        get_inlines() hook allows changing inlines based on request or obj.
+        """
+        class DynamicInlinesAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show InnerInline when adding (obj is None)
+                if obj is None:
+                    return [InnerInline]
+                return []
+
+        modeladmin = DynamicInlinesAdmin(Holder, admin_site)
+
+        # Test add view - should have inlines
+        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
+        request.user = self.superuser
+        inline_instances = modeladmin.get_inline_instances(request, obj=None)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], InnerInline)
+
+        # Test change view - should not have inlines
+        holder = Holder.objects.create(dummy=1)
+        request = self.factory.get(
+            reverse('admin:admin_inlines_holder_change', args=(holder.id,))
+        )
+        request.user = self.superuser
+        inline_instances = modeladmin.get_inline_instances(request, obj=holder)
+        self.assertEqual(len(inline_instances), 0)
+
+    def test_get_inlines_hook_with_request(self):
+        """
+        get_inlines() hook can use request to determine inlines.
+        """
+        # Create a user with limited permissions
+        limited_user = User.objects.create_user(
+            username='limited',
+            password='secret',
+            is_staff=True
+        )
+
+        class RequestBasedInlinesAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show inlines for superusers
+                if request.user.is_superuser:
+                    return [InnerInline]
+                return []
+
+        modeladmin = RequestBasedInlinesAdmin(Holder, admin_site)
+
+        # Test with superuser - should have inlines
+        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
+        request.user = self.superuser
+        inline_instances = modeladmin.get_inline_instances(request, obj=None)
+        self.assertEqual(len(inline_instances), 1)
+
+        # Test with limited user - should not have inlines
+        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
+        request.user = limited_user
+        inline_instances = modeladmin.get_inline_instances(request, obj=None)
+        self.assertEqual(len(inline_instances), 0)
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class TestInlineMedia(TestDataMixin, TestCase):
