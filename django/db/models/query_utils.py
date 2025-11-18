@@ -138,6 +138,17 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value on the instance. Extract the value from enum types.
+        """
+        # Extract the value from Choices/Enum types. We need to import enum here
+        # to avoid circular imports and to keep the import local to where it's used.
+        import enum
+        if isinstance(value, enum.Enum):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
