@@ -2942,3 +2942,85 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class ModelFormRadioSelectTests(TestCase):
+    """Test RadioSelect widget behavior with ModelForms and foreign keys."""
+
+    def test_radioselect_foreign_key_blank_false(self):
+        """
+        ModelForm with RadioSelect widget for a ForeignKey with blank=False
+        should not present a blank option.
+        """
+        # Create test data
+        writer = Writer.objects.create(name='Test Writer')
+
+        # Article model has a ForeignKey to Writer with blank=False (by default)
+        class ArticleForm(forms.ModelForm):
+            writer = forms.ModelChoiceField(
+                queryset=Writer.objects.all(),
+                widget=forms.RadioSelect
+            )
+
+            class Meta:
+                model = Article
+                fields = ['writer']
+
+        form = ArticleForm()
+        # The field should be required
+        self.assertTrue(form.fields['writer'].required)
+        # The empty_label should be None (no blank option)
+        self.assertIsNone(form.fields['writer'].empty_label)
+        # Check rendered choices don't include blank option
+        choices = list(form.fields['writer'].choices)
+        self.assertEqual(len(choices), 1)
+        self.assertEqual(choices[0][0], writer.pk)
+
+    def test_radioselect_foreign_key_blank_true(self):
+        """
+        ModelForm with RadioSelect widget for a ForeignKey with blank=True
+        should present a blank option.
+        """
+        # Category.objects in many-to-many can be blank
+        category = Category.objects.create(name='Test', slug='test', url='test')
+
+        class ArticleForm(forms.ModelForm):
+            categories = forms.ModelChoiceField(
+                queryset=Category.objects.all(),
+                required=False,
+                widget=forms.RadioSelect
+            )
+
+            class Meta:
+                model = Article
+                fields = ['categories']
+
+        form = ArticleForm()
+        # The field should not be required
+        self.assertFalse(form.fields['categories'].required)
+        # The empty_label should be present
+        self.assertEqual(form.fields['categories'].empty_label, '---------')
+        # Check rendered choices include blank option
+        choices = list(form.fields['categories'].choices)
+        self.assertEqual(len(choices), 2)
+        self.assertEqual(choices[0], ('', '---------'))
+
+    def test_modelform_factory_radioselect_widget(self):
+        """
+        ModelForm created via modelform_factory with RadioSelect widget
+        should not show blank option for required foreign keys.
+        """
+        writer = Writer.objects.create(name='Test Writer')
+
+        ArticleForm = modelform_factory(
+            Article,
+            fields=['writer'],
+            widgets={'writer': forms.RadioSelect}
+        )
+
+        form = ArticleForm()
+        self.assertTrue(form.fields['writer'].required)
+        self.assertIsNone(form.fields['writer'].empty_label)
+        choices = list(form.fields['writer'].choices)
+        self.assertEqual(len(choices), 1)
+        self.assertEqual(choices[0][0], writer.pk)
