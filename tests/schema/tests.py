@@ -1618,6 +1618,80 @@ class SchemaTests(TransactionTestCase):
             Author._meta.constraints = []
             editor.remove_constraint(Author, constraint)
 
+    @skipUnlessDBFeature('supports_column_check_constraints')
+    def test_check_constraint_nested_q_objects(self):
+        """
+        Tests that CHECK constraints with OR and AND combinations (nested Q objects)
+        don't include fully qualified table names in the SQL, which would cause
+        "malformed schema" errors on SQLite and Oracle when renaming tables.
+
+        Regression test for bug where CheckConstraint with Q(a=1, b=2) | Q(c=3)
+        would generate SQL like:
+            (("table"."a" = 1 AND "table"."b" = 2) OR "c" = 3)
+        instead of:
+            (("a" = 1 AND "b" = 2) OR "c" = 3)
+
+        The fully qualified names cause issues during SQLite table renames.
+        """
+        # Create the table
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        # Add a constraint with both OR and AND clauses (nested Q objects)
+        # This should NOT include fully qualified table names like "table"."column"
+        constraint = CheckConstraint(
+            check=Q(height__gte=0, weight__gte=0) | Q(height__isnull=True),
+            name='author_height_weight_check'
+        )
+        Author._meta.constraints = [constraint]
+        with connection.schema_editor() as editor:
+            editor.add_constraint(Author, constraint)
+        # Ensure the constraint was added
+        constraints = self.get_constraints(Author._meta.db_table)
+        self.assertIn(constraint.name, constraints)
+        # Get the SQL for the constraint to verify it doesn't contain table names
+        check_sql = constraint._get_check_sql(Author, editor)
+        # The SQL should not contain any fully qualified table references
+        # like "schema_author"."height" or similar
+        self.assertNotIn(f'"{Author._meta.db_table}".', check_sql.replace('`', '"'))
+        # Clean up
+        with connection.schema_editor() as editor:
+            Author._meta.constraints = []
+            editor.remove_constraint(Author, constraint)
+
+    @skipUnlessDBFeature('supports_column_check_constraints')
+    def test_check_constraint_complex_q_objects(self):
+        """
+        Additional test for CheckConstraint with the exact pattern from the bug report:
+        Q(flag=True, field__isnull=False) | Q(flag=False)
+
+        This pattern was generating inconsistent SQL where the AND clause had
+        table-qualified names but the OR clause did not.
+        """
+        # Create the table
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        # Test the exact pattern from the bug report
+        constraint = CheckConstraint(
+            check=Q(height__isnull=False, weight__gte=0) | Q(weight__isnull=True),
+            name='author_complex_check'
+        )
+        Author._meta.constraints = [constraint]
+        with connection.schema_editor() as editor:
+            editor.add_constraint(Author, constraint)
+        # Verify the constraint was added
+        constraints = self.get_constraints(Author._meta.db_table)
+        self.assertIn(constraint.name, constraints)
+        # Verify SQL doesn't have table-qualified column names
+        check_sql = constraint._get_check_sql(Author, editor)
+        # None of the columns should be prefixed with the table name
+        table_name = Author._meta.db_table
+        self.assertNotIn(f'"{table_name}".', check_sql.replace('`', '"'))
+        self.assertNotIn(f'{table_name}.', check_sql.replace('`', '').replace('"', ''))
+        # Clean up
+        with connection.schema_editor() as editor:
+            Author._meta.constraints = []
+            editor.remove_constraint(Author, constraint)
+
     def test_unique(self):
         """
         Tests removing and adding unique constraints to a single column.
