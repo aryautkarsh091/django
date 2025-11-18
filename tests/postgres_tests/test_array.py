@@ -1130,3 +1130,44 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_array_does_not_leak_checked_state(self):
+        """
+        Test that CheckboxInput widgets in SplitArrayWidget maintain correct
+        checked state and don't leak the 'checked' attribute across widgets.
+        Regression test for issue where all checkboxes after the first True
+        value were incorrectly checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Pattern: True, False, True, False, False
+        value = [True, False, True, False, False]
+        context = widget.get_context('checkbox_array', value, attrs={'id': 'test_id'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        self.assertEqual(len(subwidgets), 5)
+        self.assertIn('checked', subwidgets[0]['attrs'])  # Should be checked
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # Should NOT be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])  # Should be checked
+        self.assertNotIn('checked', subwidgets[3]['attrs'])  # Should NOT be checked
+        self.assertNotIn('checked', subwidgets[4]['attrs'])  # Should NOT be checked
+
+    def test_checkbox_array_without_id_does_not_leak_checked_state(self):
+        """
+        Test CheckboxInput widgets without ID attribute also maintain correct
+        checked state. This tests the code path where no ID is provided.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Pattern: True, False, True, False, False
+        value = [True, False, True, False, False]
+        # No attrs provided, so no ID
+        context = widget.get_context('checkbox_array', value)
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        self.assertEqual(len(subwidgets), 5)
+        self.assertIn('checked', subwidgets[0]['attrs'])  # Should be checked
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # Should NOT be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])  # Should be checked
+        self.assertNotIn('checked', subwidgets[3]['attrs'])  # Should NOT be checked
+        self.assertNotIn('checked', subwidgets[4]['attrs'])  # Should NOT be checked

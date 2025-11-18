@@ -2,9 +2,9 @@ import copy
 from datetime import datetime
 
 from django.forms import (
-    CharField, FileInput, MultipleChoiceField, MultiValueField, MultiWidget,
-    RadioSelect, SelectMultiple, SplitDateTimeField, SplitDateTimeWidget,
-    TextInput,
+    CharField, CheckboxInput, FileInput, MultipleChoiceField, MultiValueField,
+    MultiWidget, RadioSelect, SelectMultiple, SplitDateTimeField,
+    SplitDateTimeWidget, TextInput,
 )
 
 from .base import WidgetTest
@@ -183,3 +183,48 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_multiwidget_does_not_leak_checked_state(self):
+        """
+        Test that CheckboxInput widgets in MultiWidget maintain correct
+        checked state and don't leak the 'checked' attribute across widgets.
+        Regression test for issue where CheckboxInput.get_context() modifies
+        the attrs dict.
+        """
+        widget = MultiWidget(
+            widgets=[CheckboxInput(), CheckboxInput(), CheckboxInput()],
+        )
+        widget.decompress = lambda value: value or [None, None, None]
+
+        # Pattern: True, False, True
+        value = [True, False, True]
+        context = widget.get_context('checkbox_multi', value, attrs={'id': 'test_id'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        self.assertEqual(len(subwidgets), 3)
+        self.assertIn('checked', subwidgets[0]['attrs'])  # Should be checked
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # Should NOT be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])  # Should be checked
+
+    def test_checkbox_multiwidget_without_id_does_not_leak_checked_state(self):
+        """
+        Test CheckboxInput widgets without ID attribute also maintain correct
+        checked state. This tests the code path where no ID is provided.
+        """
+        widget = MultiWidget(
+            widgets=[CheckboxInput(), CheckboxInput(), CheckboxInput()],
+        )
+        widget.decompress = lambda value: value or [None, None, None]
+
+        # Pattern: True, False, True
+        value = [True, False, True]
+        # No attrs provided, so no ID
+        context = widget.get_context('checkbox_multi', value, attrs=None)
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        self.assertEqual(len(subwidgets), 3)
+        self.assertIn('checked', subwidgets[0]['attrs'])  # Should be checked
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # Should NOT be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])  # Should be checked
