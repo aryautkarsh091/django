@@ -408,6 +408,15 @@ class BaseDatabaseSchemaEditor:
             **constraint_kwargs
         )
         if len(constraint_names) != 1:
+            # When deleting an index, exclude unique constraints to avoid
+            # conflicts when the same fields are in both unique_together and
+            # index_together.
+            if constraint_kwargs.get('index') and not constraint_kwargs.get('unique'):
+                constraint_names = [
+                    name for name in constraint_names
+                    if not self._is_unique_constraint(model, name)
+                ]
+        if len(constraint_names) != 1:
             raise ValueError("Found wrong number (%s) of constraints for %s(%s)" % (
                 len(constraint_names),
                 model._meta.db_table,
@@ -1168,6 +1177,14 @@ class BaseDatabaseSchemaEditor:
                 if not exclude or name not in exclude:
                     result.append(name)
         return result
+
+    def _is_unique_constraint(self, model, constraint_name):
+        """
+        Check if the given constraint is a unique constraint (not just an index).
+        """
+        with self.connection.cursor() as cursor:
+            constraints = self.connection.introspection.get_constraints(cursor, model._meta.db_table)
+        return constraints.get(constraint_name, {}).get('unique', False)
 
     def _delete_primary_key(self, model, strict=False):
         constraint_names = self._constraint_names(model, primary_key=True)
