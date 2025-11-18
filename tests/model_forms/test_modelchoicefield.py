@@ -3,11 +3,11 @@ import datetime
 from django import forms
 from django.core.validators import ValidationError
 from django.forms.models import ModelChoiceIterator
-from django.forms.widgets import CheckboxSelectMultiple
+from django.forms.widgets import CheckboxSelectMultiple, RadioSelect
 from django.template import Context, Template
 from django.test import TestCase
 
-from .models import Article, Author, Book, Category, Writer
+from .models import Article, Author, Award, Book, Category, Character, Writer
 
 
 class ModelChoiceFieldTests(TestCase):
@@ -353,3 +353,106 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false(self):
+        """
+        RadioSelect widget should not present a blank option when the
+        field is required (blank=False).
+        """
+        # Test with ModelChoiceField directly
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=RadioSelect,
+            required=True,
+        )
+        choices = list(field.choices)
+        # Should not have the empty option
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][0], self.c1.pk)
+        self.assertEqual(choices[1][0], self.c2.pk)
+        self.assertEqual(choices[2][0], self.c3.pk)
+
+    def test_radioselect_blank_true(self):
+        """
+        RadioSelect widget should present a blank option when the
+        field is not required (blank=True).
+        """
+        # Test with optional field
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=RadioSelect,
+            required=False,
+        )
+        choices = list(field.choices)
+        # Should have the empty option
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
+        self.assertEqual(choices[1][0], self.c1.pk)
+
+    def test_radioselect_modelform_blank_false(self):
+        """
+        RadioSelect widget in a ModelForm should not present a blank option
+        when blank=False on the model field.
+        """
+        # Create test data - use datetime.datetime.now() for last_action
+        import datetime
+        char1 = Character.objects.create(username='char1', last_action=datetime.datetime.now())
+        char2 = Character.objects.create(username='char2', last_action=datetime.datetime.now())
+
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                widgets = {'character': RadioSelect}
+
+        form = AwardForm()
+        choices = list(form.fields['character'].choices)
+        # Should not have the empty option
+        self.assertEqual(len(choices), 2)
+        self.assertEqual(choices[0][0], char1.pk)
+        self.assertEqual(choices[1][0], char2.pk)
+
+    def test_radioselect_with_initial(self):
+        """
+        RadioSelect widget should not present a blank option when the
+        field is required and has an initial value.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=RadioSelect,
+            required=True,
+            initial=self.c1,
+        )
+        choices = list(field.choices)
+        # Should not have the empty option (same behavior as before)
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][0], self.c1.pk)
+
+    def test_checkboxselectmultiple_blank_false(self):
+        """
+        CheckboxSelectMultiple widget should not present a blank option
+        when the field is required.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=CheckboxSelectMultiple,
+            required=True,
+        )
+        choices = list(field.choices)
+        # Should not have the empty option
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][0], self.c1.pk)
+
+    def test_select_widget_blank_false(self):
+        """
+        Regular Select widget should still present a blank option when
+        the field is required (idiomatic behavior for select dropdowns).
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            required=True,
+        )
+        choices = list(field.choices)
+        # Should have the empty option for regular Select widget
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
