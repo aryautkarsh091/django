@@ -1689,7 +1689,7 @@ class Model(metaclass=ModelBase):
     def _check_ordering(cls):
         """
         Check "ordering" option -- is it a list of strings and do all fields
-        exist?
+        exist? Allow transforms (e.g. __lower) and lookups (e.g. __isnull).
         """
         if cls._meta._ordering_clash:
             return [
@@ -1747,7 +1747,7 @@ class Model(metaclass=ModelBase):
                     else:
                         _cls = None
                 except (FieldDoesNotExist, AttributeError):
-                    if fld is None or fld.get_transform(part) is None:
+                    if fld is None or (fld.get_transform(part) is None and fld.get_lookup(part) is None):
                         errors.append(
                             checks.Error(
                                 "'ordering' refers to the nonexistent field, "
