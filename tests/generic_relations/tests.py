@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from .models import (
     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDModel, UUIDTaggedItem,
+    ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,51 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class UUIDPrimaryKeyTest(TestCase):
+    """
+    Test that prefetch_related works correctly with GenericForeignKey when
+    the related model uses UUID as primary key.
+    """
+
+    def test_uuid_pk_gfk_prefetch_related(self):
+        """
+        Test prefetch_related with GenericForeignKey pointing to a model
+        with UUID primary key.
+        """
+        # Create instances of UUIDModel
+        uuid_obj1 = UUIDModel.objects.create(name="First UUID Object")
+        uuid_obj2 = UUIDModel.objects.create(name="Second UUID Object")
+
+        # Create UUIDTaggedItems pointing to these objects
+        tag1 = UUIDTaggedItem.objects.create(content_object=uuid_obj1, tag="tag1")
+        tag2 = UUIDTaggedItem.objects.create(content_object=uuid_obj2, tag="tag2")
+
+        # Prefetch the content_object
+        tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+
+        # Verify that content_object is properly fetched and not None
+        for tag in tags:
+            self.assertIsNotNone(tag.content_object,
+                               f"content_object should not be None for tag '{tag.tag}'")
+            self.assertIsInstance(tag.content_object, UUIDModel)
+
+        # Verify specific objects
+        self.assertEqual(tags[0].content_object, uuid_obj1)
+        self.assertEqual(tags[1].content_object, uuid_obj2)
+
+    def test_uuid_pk_gfk_without_prefetch(self):
+        """
+        Test that GenericForeignKey works without prefetch_related as well.
+        This ensures we didn't break the normal access pattern.
+        """
+        uuid_obj = UUIDModel.objects.create(name="Test UUID Object")
+        tag = UUIDTaggedItem.objects.create(content_object=uuid_obj, tag="test")
+
+        # Fetch again from database without prefetch_related
+        fetched_tag = UUIDTaggedItem.objects.get(pk=tag.pk)
+
+        # Verify content_object works without prefetch_related
+        self.assertEqual(fetched_tag.content_object, uuid_obj)
+        self.assertEqual(fetched_tag.content_object.name, "Test UUID Object")

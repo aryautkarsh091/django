@@ -202,8 +202,14 @@ class GenericForeignKey(FieldCacheMixin):
             else:
                 model = self.get_content_type(id=ct_id,
                                               using=obj._state.db).model_class()
-                return (model._meta.pk.get_prep_value(getattr(obj, self.fk_field)),
-                        model)
+                # We need to get the correct python value for the primary key.
+                # If fk_field is a CharField (or similar) but the related model's PK
+                # is a different type (e.g., UUID), we need to convert the value.
+                fk_val = getattr(obj, self.fk_field)
+                # Use to_python to convert the value to the correct Python type.
+                # This handles cases like UUID primary keys with CharField object_id.
+                fk_val = model._meta.pk.to_python(fk_val)
+                return (fk_val, model)
 
         return (
             ret_val,
