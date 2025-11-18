@@ -87,3 +87,14 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        # Test that Count with both distinct=True and a Case condition
+        # generates valid SQL (with proper spacing between DISTINCT and CASE).
+        agg = Count(
+            Case(When(friends__age__gte=60, then=F('friends__id'))),
+            distinct=True,
+        )
+        result = Author.objects.filter(name='test').aggregate(count=agg)
+        # The author 'test' has 2 friends (age 60 and 100), both match the condition
+        self.assertEqual(result['count'], 2)
