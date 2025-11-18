@@ -183,3 +183,34 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_input_attrs_not_mutated(self):
+        """
+        Test that CheckboxInput doesn't cause attrs mutation across widgets.
+        Regression test for a bug where CheckboxInput.get_context() modified
+        the attrs dict, causing all subsequent widgets to be checked.
+        """
+        from django.forms import CheckboxInput
+
+        class BoolMultiWidget(MultiWidget):
+            def __init__(self, attrs=None):
+                widgets = [CheckboxInput() for _ in range(5)]
+                super().__init__(widgets, attrs)
+
+            def decompress(self, value):
+                return value if value else [False] * 5
+
+        widget = BoolMultiWidget()
+        # Test with mixed True/False values
+        context = widget.get_context('bools', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each widget has the correct 'checked' attribute
+        expected_checked = [True, False, True, False, False]
+        for i, (expected, subwidget) in enumerate(zip(expected_checked, subwidgets)):
+            has_checked = subwidget['attrs'].get('checked', False)
+            self.assertEqual(
+                has_checked,
+                expected,
+                f"Widget {i}: expected checked={expected}, got checked={has_checked}"
+            )

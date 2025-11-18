@@ -1130,3 +1130,20 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_attrs_not_mutated(self):
+        """Test that CheckboxInput doesn't cause attrs mutation across widgets."""
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Test with mixed True/False values
+        context = widget.get_context('bools', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each widget has the correct 'checked' attribute
+        expected_checked = [True, False, True, False, False]
+        for i, (expected, subwidget) in enumerate(zip(expected_checked, subwidgets)):
+            has_checked = subwidget['attrs'].get('checked', False)
+            self.assertEqual(
+                has_checked,
+                expected,
+                f"Widget {i}: expected checked={expected}, got checked={has_checked}"
+            )
