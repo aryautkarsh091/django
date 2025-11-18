@@ -87,3 +87,22 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        # Regression test for missing space between DISTINCT and CASE
+        agg = Count(
+            Case(When(age__gte=40, then='id')),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(count=agg)
+        self.assertEqual(result['count'], 3)
+
+    def test_count_distinct_with_case_and_filter(self):
+        # Regression test for missing space with both filter and distinct + Case
+        agg = Count(
+            Case(When(age__gte=60, then='id')),
+            distinct=True,
+            filter=Q(name__startswith='test'),
+        )
+        result = Author.objects.aggregate(count=agg)
+        self.assertEqual(result['count'], 2)
