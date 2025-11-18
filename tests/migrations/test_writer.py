@@ -61,6 +61,11 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    class InnerClass:
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -731,7 +736,11 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests."
+            "test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +756,43 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes (inner classes).
+        Nested classes should use __qualname__ to include the outer class path.
+        """
+        # Test serialization of the nested class type
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.OuterClass.InnerClass",
+                {"import migrations.test_writer"}
+            )
+        )
+
+    def test_serialize_nested_class_as_field_argument(self):
+        """
+        Test serialization of nested class used as a field argument.
+        This simulates the real-world use case from the bug report where
+        an inner class (e.g., an Enum) is used as an argument to a field.
+        """
+        # Create a mock field that takes a class as an argument
+        # (similar to EnumField(enum=State))
+        class MockEnumField(models.Field):
+            def __init__(self, enum_class, *args, **kwargs):
+                self.enum_class = enum_class
+                super().__init__(*args, **kwargs)
+
+            def deconstruct(self):
+                name, path, args, kwargs = super().deconstruct()
+                kwargs['enum_class'] = self.enum_class
+                return name, path, args, kwargs
+
+        # Use the nested class as an argument
+        field = MockEnumField(enum_class=OuterClass.InnerClass)
+        string, imports = MigrationWriter.serialize(field)
+
+        # The serialized field should reference the full qualified name
+        self.assertIn("migrations.test_writer.OuterClass.InnerClass", string)
+        self.assertIn("import migrations.test_writer", imports)
