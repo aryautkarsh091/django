@@ -5,7 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
+    Article, ArticleWithCustomManager, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
     ModelToValidate,
 )
 
@@ -194,3 +195,50 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyWithCustomManagerTests(ValidationAssertions, TestCase):
+    """Test ForeignKey validation with custom managers."""
+
+    def test_foreignkey_validation_ignores_custom_manager(self):
+        """
+        ForeignKey.validate() should use _base_manager instead of the default
+        manager to allow validation of objects that would be filtered out by
+        a custom default manager.
+        """
+        # Create an archived article that is filtered out by the custom manager
+        article = ArticleWithCustomManager.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # Verify the article exists in the base manager but not in the default manager
+        self.assertEqual(ArticleWithCustomManager._base_manager.count(), 1)
+        self.assertEqual(ArticleWithCustomManager.objects.count(), 0)
+
+        # Validation should succeed with base_manager even though the article
+        # is filtered out by the custom default manager
+        favorite = FavoriteArticle(article_id=article.pk)
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_non_archived_article(self):
+        """Validation should work normally for non-archived articles."""
+        article = ArticleWithCustomManager.objects.create(
+            title='Active Article',
+            archived=False
+        )
+
+        # Both managers should see this article
+        self.assertEqual(ArticleWithCustomManager._base_manager.count(), 1)
+        self.assertEqual(ArticleWithCustomManager.objects.count(), 1)
+
+        favorite = FavoriteArticle(article_id=article.pk)
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_nonexistent_article(self):
+        """Validation should still fail for truly nonexistent articles."""
+        favorite = FavoriteArticle(article_id=999999)
+        self.assertFieldFailsValidationWithMessage(
+            favorite.full_clean, 'article',
+            ['article with custom manager instance with id 999999 does not exist.']
+        )
