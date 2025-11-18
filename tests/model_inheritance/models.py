@@ -194,3 +194,16 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Models for testing primary key reset on child models
+class PrimaryKeyResetParent(models.Model):
+    name = models.CharField(max_length=50, default='test')
+
+    def reset_pk(self):
+        """Reset the primary key to allow creating a copy"""
+        self.pk = None
+
+
+class PrimaryKeyResetChild(PrimaryKeyResetParent):
+    value = models.IntegerField(default=0)

@@ -804,9 +804,35 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            # If the parent's primary key is None, we need to check whether
+            # this is a deliberate reset (user wants to create a new object)
+            # or just uninitialized. We check this by looking at self._state.adding:
+            # - If adding=True and parent PK is None: normal new object creation
+            # - If adding=False and parent PK is None: deliberate reset for new object
+            # In the latter case, we should NOT restore the parent PK from the link field.
+            parent_pk = getattr(self, parent._meta.pk.attname)
+            if field:
+                link_field_value = getattr(self, field.attname)
+                # Sync parent PK and link field:
+                # Case 1: parent PK is None, link field is not None
+                #   - If adding=True: normal creation, sync parent PK from link field
+                #   - If adding=False: user reset parent PK, reset link field too
+                # Case 2: parent PK is not None, link field is None
+                #   - User reset link field (via obj.pk = None on child model)
+                #   - Reset parent PK too to ensure new object creation
+                if parent_pk is None and link_field_value is not None:
+                    if self._state.adding:
+                        # Normal case: new object creation, sync from link field
+                        setattr(self, parent._meta.pk.attname, link_field_value)
+                    else:
+                        # User explicitly reset the parent PK on an existing object
+                        # Reset the link field too to ensure a new object is created
+                        setattr(self, field.attname, None)
+                elif parent_pk is not None and link_field_value is None and not self._state.adding:
+                    # User reset the child's PK (link field) but parent PK is still set
+                    # This happens when user does obj.pk = None on a child model instance
+                    # Reset parent PK too to ensure a new object is created
+                    setattr(self, parent._meta.pk.attname, None)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

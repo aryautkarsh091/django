@@ -7,8 +7,9 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, ParkingLot, Place, Post, PrimaryKeyResetChild,
+    PrimaryKeyResetParent, Restaurant, Student, SubBase, Supplier, Title,
+    Worker,
 )
 
 
@@ -522,3 +523,68 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_primary_key_reset_on_child_model(self):
+        """
+        Test that resetting the primary key to None on a child model
+        creates a new object instead of updating the existing one.
+        This is a regression test for the issue where resetting the PK
+        on a child model in multi-table inheritance didn't work correctly.
+        """
+        # Create the first child object
+        child = PrimaryKeyResetChild.objects.create(name='original', value=1)
+        original_pk = child.pk
+
+        # Verify it was created
+        self.assertEqual(PrimaryKeyResetChild.objects.count(), 1)
+        self.assertEqual(PrimaryKeyResetParent.objects.count(), 1)
+
+        # Get it back and reset the primary key
+        obj = PrimaryKeyResetChild.objects.get(pk=original_pk)
+        obj.pk = None
+        obj.name = 'copy'
+        obj.value = 2
+        obj.save()
+
+        # After save, a NEW object should have been created
+        self.assertIsNotNone(obj.pk)
+        self.assertNotEqual(obj.pk, original_pk,
+                            "New object should have a different primary key")
+
+        # We should now have 2 child objects and 2 parent objects
+        self.assertEqual(PrimaryKeyResetChild.objects.count(), 2)
+        self.assertEqual(PrimaryKeyResetParent.objects.count(), 2)
+
+        # The original object should still exist with its original values
+        original_obj = PrimaryKeyResetChild.objects.get(pk=original_pk)
+        self.assertEqual(original_obj.name, 'original')
+        self.assertEqual(original_obj.value, 1)
+
+        # The new object should have the new values
+        new_obj = PrimaryKeyResetChild.objects.get(pk=obj.pk)
+        self.assertEqual(new_obj.name, 'copy')
+        self.assertEqual(new_obj.value, 2)
+
+    def test_primary_key_reset_via_parent_method(self):
+        """
+        Test that resetting the primary key via a parent model method works.
+        This matches the original bug report more closely.
+        """
+        # Create the first child object
+        child = PrimaryKeyResetChild.objects.create(name='original', value=1)
+        original_pk = child.pk
+
+        # Get it back and reset using parent's method
+        obj = PrimaryKeyResetChild.objects.get(pk=original_pk)
+        obj.reset_pk()  # This calls the parent's reset_pk() method
+        obj.name = 'copy'
+        obj.value = 2
+        obj.save()
+
+        # After save, a NEW object should have been created
+        self.assertIsNotNone(obj.pk)
+        self.assertNotEqual(obj.pk, original_pk,
+                            "New object should have a different primary key")
+
+        # We should now have 2 child objects
+        self.assertEqual(PrimaryKeyResetChild.objects.count(), 2)
