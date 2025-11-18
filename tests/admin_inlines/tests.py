@@ -804,6 +804,88 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_m2m_inline_permissions_with_view_only(self):
+        """
+        Test that auto-created ManyToMany inline models respect permissions.
+        Users with only view permission should not be able to add/change/delete
+        through the inline (regression test for bug where view permission was
+        incorrectly allowing edits).
+        """
+        # Create a user with only view permission on Book
+        view_user = User.objects.create_user(username='viewer', password='secret', is_staff=True)
+        book_content_type = ContentType.objects.get_for_model(Book)
+        view_permission = Permission.objects.get(
+            content_type=book_content_type,
+            codename='view_book'
+        )
+        view_user.user_permissions.add(view_permission)
+
+        # Also need view permission on Author to access the page
+        author_content_type = ContentType.objects.get_for_model(Author)
+        author_view_permission = Permission.objects.get(
+            content_type=author_content_type,
+            codename='view_author'
+        )
+        view_user.user_permissions.add(author_view_permission)
+
+        # Create an Author and Book
+        author = Author.objects.create(name='Test Author')
+        book = Book.objects.create(name='Test Book')
+        author.books.add(book)
+
+        # Login as view-only user
+        self.client.force_login(view_user)
+
+        # Get the change page
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(author.id,))
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset is not editable
+        inline_formsets = response.context['inline_admin_formsets']
+        book_inline = None
+        for formset in inline_formsets:
+            if formset.opts.model == Author.books.through:
+                book_inline = formset
+                break
+
+        self.assertIsNotNone(book_inline, "Book inline should be present")
+        # User should not have add/change/delete permissions on the inline
+        self.assertFalse(book_inline.has_add_permission)
+        self.assertFalse(book_inline.has_change_permission)
+        self.assertFalse(book_inline.has_delete_permission)
+        self.assertTrue(book_inline.has_view_permission)
+
+        # Now test with a user who has change permission on Book
+        change_user = User.objects.create_user(username='changer', password='secret', is_staff=True)
+        change_permission = Permission.objects.get(
+            content_type=book_content_type,
+            codename='change_book'
+        )
+        change_user.user_permissions.add(change_permission)
+        change_user.user_permissions.add(author_view_permission)
+
+        self.client.force_login(change_user)
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(author.id,))
+        )
+        self.assertEqual(response.status_code, 200)
+
+        inline_formsets = response.context['inline_admin_formsets']
+        book_inline = None
+        for formset in inline_formsets:
+            if formset.opts.model == Author.books.through:
+                book_inline = formset
+                break
+
+        self.assertIsNotNone(book_inline)
+        # User with change permission should be able to add/change/delete
+        self.assertTrue(book_inline.has_add_permission)
+        self.assertTrue(book_inline.has_change_permission)
+        self.assertTrue(book_inline.has_delete_permission)
+        self.assertTrue(book_inline.has_view_permission)
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
