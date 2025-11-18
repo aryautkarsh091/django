@@ -77,3 +77,27 @@ class Bookmark(models.Model):
 
     def __str__(self):
         return self.url
+
+
+class ImplicitOrdering(models.Model):
+    """Model with ordering defined in Meta but not in ModelAdmin."""
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('name',)
+
+    def __str__(self):
+        return self.name
+
+
+class ImplicitlyOrderedBook(models.Model):
+    """Book model that references ImplicitOrdering to test fallback to Model._meta.ordering."""
+    title = models.CharField(max_length=50)
+    implicit_ordering = models.ForeignKey(
+        ImplicitOrdering,
+        models.SET_NULL,
+        blank=True, null=True,
+    )
+
+    def __str__(self):
+        return self.title

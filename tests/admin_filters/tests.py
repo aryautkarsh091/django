@@ -1242,6 +1242,123 @@ class ListFiltersTests(TestCase):
         _test_choices(self.request_factory.get('/', {'publication-decade': 'the 90s'}),
                       ("All", "the 1980's"))
 
+    def test_relatedfieldlistfilter_foreignkey_ordering_fallback(self):
+        """
+        RelatedFieldListFilter ordering falls back to Model._meta.ordering
+        when ModelAdmin.ordering is not defined.
+        """
+        from .models import ImplicitOrdering, ImplicitlyOrderedBook
+
+        # Create test data with implicit ordering
+        obj1 = ImplicitOrdering.objects.create(name='Zebra')
+        obj2 = ImplicitOrdering.objects.create(name='Apple')
+        obj3 = ImplicitOrdering.objects.create(name='Mango')
+
+        # Create books referencing implicit ordering
+        ImplicitlyOrderedBook.objects.create(title='Book 1', implicit_ordering=obj1)
+        ImplicitlyOrderedBook.objects.create(title='Book 2', implicit_ordering=obj2)
+        ImplicitlyOrderedBook.objects.create(title='Book 3', implicit_ordering=obj3)
+
+        # Don't register ImplicitOrdering with any ModelAdmin
+        # so the filter falls back to Model._meta.ordering
+        class ImplicitlyOrderedBookAdmin(ModelAdmin):
+            list_filter = ('implicit_ordering',)
+
+        modeladmin = ImplicitlyOrderedBookAdmin(ImplicitlyOrderedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should be ordered by name (from Model._meta.ordering)
+        expected = [(obj2.pk, 'Apple'), (obj3.pk, 'Mango'), (obj1.pk, 'Zebra')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+        # Cleanup
+        ImplicitOrdering.objects.all().delete()
+        ImplicitlyOrderedBook.objects.all().delete()
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering(self):
+        """
+        RelatedOnlyFieldListFilter respects ModelAdmin.ordering.
+        """
+        from .models import ImplicitOrdering, ImplicitlyOrderedBook
+
+        # Create test data
+        obj1 = ImplicitOrdering.objects.create(name='Zebra')
+        obj2 = ImplicitOrdering.objects.create(name='Apple')
+        obj3 = ImplicitOrdering.objects.create(name='Mango')
+        obj4 = ImplicitOrdering.objects.create(name='Dragon')  # Not referenced
+
+        # Create books referencing only some implicit ordering objects
+        ImplicitlyOrderedBook.objects.create(title='Book 1', implicit_ordering=obj1)
+        ImplicitlyOrderedBook.objects.create(title='Book 2', implicit_ordering=obj2)
+        ImplicitlyOrderedBook.objects.create(title='Book 3', implicit_ordering=obj3)
+
+        # Register with explicit ordering
+        class ImplicitOrderingAdmin(ModelAdmin):
+            ordering = ('-name',)
+
+        class ImplicitlyOrderedBookAdmin(ModelAdmin):
+            list_filter = (('implicit_ordering', RelatedOnlyFieldListFilter),)
+
+        site.register(ImplicitOrdering, ImplicitOrderingAdmin)
+        self.addCleanup(lambda: site.unregister(ImplicitOrdering))
+
+        modeladmin = ImplicitlyOrderedBookAdmin(ImplicitlyOrderedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should show only objects that are referenced, ordered by -name
+        expected = [(obj1.pk, 'Zebra'), (obj3.pk, 'Mango'), (obj2.pk, 'Apple')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+        # Cleanup
+        ImplicitOrdering.objects.all().delete()
+        ImplicitlyOrderedBook.objects.all().delete()
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_fallback(self):
+        """
+        RelatedOnlyFieldListFilter falls back to Model._meta.ordering
+        when ModelAdmin.ordering is not defined.
+        """
+        from .models import ImplicitOrdering, ImplicitlyOrderedBook
+
+        # Create test data
+        obj1 = ImplicitOrdering.objects.create(name='Zebra')
+        obj2 = ImplicitOrdering.objects.create(name='Apple')
+        obj3 = ImplicitOrdering.objects.create(name='Mango')
+        obj4 = ImplicitOrdering.objects.create(name='Dragon')  # Not referenced
+
+        # Create books referencing only some implicit ordering objects
+        ImplicitlyOrderedBook.objects.create(title='Book 1', implicit_ordering=obj1)
+        ImplicitlyOrderedBook.objects.create(title='Book 2', implicit_ordering=obj2)
+        ImplicitlyOrderedBook.objects.create(title='Book 3', implicit_ordering=obj3)
+
+        # Don't register ImplicitOrdering with any ModelAdmin
+        # so the filter falls back to Model._meta.ordering
+        class ImplicitlyOrderedBookAdmin(ModelAdmin):
+            list_filter = (('implicit_ordering', RelatedOnlyFieldListFilter),)
+
+        modeladmin = ImplicitlyOrderedBookAdmin(ImplicitlyOrderedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should show only objects that are referenced, ordered by name (from Model._meta.ordering)
+        expected = [(obj2.pk, 'Apple'), (obj3.pk, 'Mango'), (obj1.pk, 'Zebra')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+        # Cleanup
+        ImplicitOrdering.objects.all().delete()
+        ImplicitlyOrderedBook.objects.all().delete()
+
     def test_list_filter_queryset_filtered_by_default(self):
         """
         A list filter that filters the queryset by default gives the correct
