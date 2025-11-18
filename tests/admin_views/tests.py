@@ -3421,6 +3421,43 @@ class AdminViewListEditable(TestCase):
         self.assertContains(response, '<th class="field-id"><a href="%s">%d</a></th>' % (link1, story1.id), 1)
         self.assertContains(response, '<th class="field-id"><a href="%s">%d</a></th>' % (link2, story2.id), 1)
 
+    def test_formset_prefix_with_regex_special_chars(self):
+        """
+        Formset prefixes containing regex special characters should be properly
+        escaped when matching primary key field names in _get_edited_object_pks.
+        Regression test for ticket #XXXXX.
+        """
+        per1 = Person.objects.create(name='John Mauchly', gender=1, alive=True)
+        per2 = Person.objects.create(name='Grace Hopper', gender=1, alive=False)
+        per3 = Person.objects.create(name='Guido van Rossum', gender=1, alive=True)
+
+        # Use a formset prefix containing regex special characters like '[' and ']'
+        # The custom admin uses prefix 'test[form]' which contains regex special chars
+        data = {
+            "test[form]-TOTAL_FORMS": "3",
+            "test[form]-INITIAL_FORMS": "3",
+            "test[form]-MAX_NUM_FORMS": "0",
+
+            "test[form]-0-gender": "1",
+            "test[form]-0-id": str(per1.pk),
+
+            "test[form]-1-gender": "2",
+            "test[form]-1-id": str(per2.pk),
+
+            "test[form]-2-alive": "checked",
+            "test[form]-2-gender": "1",
+            "test[form]-2-id": str(per3.pk),
+
+            "_save": "Save",
+        }
+        response = self.client.post('/test_admin/special_char_admin/admin_views/person/', data)
+        # Successful post will redirect
+        self.assertEqual(response.status_code, 302)
+
+        # Verify that the changes were properly saved
+        self.assertEqual(Person.objects.get(name="Grace Hopper").gender, 2)
+        self.assertIs(Person.objects.get(name="Guido van Rossum").alive, True)
+
 
 @override_settings(ROOT_URLCONF='admin_views.urls')
 class AdminSearchTest(TestCase):

@@ -242,6 +242,21 @@ class PersonAdmin(admin.ModelAdmin):
         return super().get_queryset(request).order_by('age')
 
 
+class SpecialCharFormSet(BaseModelFormSet):
+    @classmethod
+    def get_default_prefix(cls):
+        # Use a prefix with regex special characters to test escaping
+        return 'test[form]'
+
+
+class PersonAdminWithSpecialCharPrefix(admin.ModelAdmin):
+    list_display = ('name', 'gender', 'alive')
+    list_editable = ('gender', 'alive')
+
+    def get_changelist_formset(self, request, **kwargs):
+        return super().get_changelist_formset(request, formset=SpecialCharFormSet, **kwargs)
+
+
 class FooAccountAdmin(admin.StackedInline):
     model = FooAccount
     extra = 1
@@ -1123,6 +1138,9 @@ site2.register(
     raw_id_fields=['parent'],
 )
 site2.register(Person, save_as_continue=False)
+
+special_char_site = admin.AdminSite(name="special_char_admin")
+special_char_site.register(Person, PersonAdminWithSpecialCharPrefix)
 
 site7 = admin.AdminSite(name="admin7")
 site7.register(Article, ArticleAdmin2)
