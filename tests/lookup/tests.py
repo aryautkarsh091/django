@@ -11,7 +11,8 @@ from django.test import TestCase, skipUnlessDBFeature
 from django.utils.deprecation import RemovedInDjango40Warning
 
 from .models import (
-    Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
+    Article, ArticleWithConstraint, ArticleWithPartialConstraint, Author,
+    Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
 )
 
 
@@ -193,6 +194,57 @@ class LookupTests(TestCase):
         msg = "in_bulk()'s field_name must be a unique field but 'author' isn't."
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
+
+    def test_in_bulk_with_unique_constraint(self):
+        """Test in_bulk() with a field that has UniqueConstraint instead of unique=True."""
+        # Create test objects with UniqueConstraint on slug field
+        art1 = ArticleWithConstraint.objects.create(headline='Article 1', slug='slug-1')
+        art2 = ArticleWithConstraint.objects.create(headline='Article 2', slug='slug-2')
+        art3 = ArticleWithConstraint.objects.create(headline='Article 3', slug='slug-3')
+
+        # Test in_bulk with field that has UniqueConstraint
+        result = ArticleWithConstraint.objects.in_bulk(['slug-1', 'slug-2', 'slug-3'], field_name='slug')
+        self.assertEqual(
+            result,
+            {
+                'slug-1': art1,
+                'slug-2': art2,
+                'slug-3': art3,
+            }
+        )
+
+        # Test with subset of slugs
+        result = ArticleWithConstraint.objects.in_bulk(['slug-1'], field_name='slug')
+        self.assertEqual(result, {'slug-1': art1})
+
+        # Test with empty list
+        result = ArticleWithConstraint.objects.in_bulk([], field_name='slug')
+        self.assertEqual(result, {})
+
+        # Test with non-existent slugs
+        result = ArticleWithConstraint.objects.in_bulk(['non-existent'], field_name='slug')
+        self.assertEqual(result, {})
+
+        # Test without id_list (retrieve all)
+        result = ArticleWithConstraint.objects.in_bulk(field_name='slug')
+        self.assertEqual(
+            result,
+            {
+                'slug-1': art1,
+                'slug-2': art2,
+                'slug-3': art3,
+            }
+        )
+
+    def test_in_bulk_with_partial_unique_constraint(self):
+        """Test that in_bulk() rejects fields with partial UniqueConstraint (with condition)."""
+        # Partial unique constraints don't guarantee global uniqueness,
+        # so they should not be allowed with in_bulk()
+        ArticleWithPartialConstraint.objects.create(headline='Article 1', slug='slug-1', is_published=True)
+
+        msg = "in_bulk()'s field_name must be a unique field but 'slug' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithPartialConstraint.objects.in_bulk(['slug-1'], field_name='slug')
 
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --

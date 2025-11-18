@@ -108,3 +108,30 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithConstraint(models.Model):
+    """Test model for in_bulk() with UniqueConstraint instead of unique=True."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["slug"], name="lookup_articleconstraint_slug_unq")
+        ]
+
+
+class ArticleWithPartialConstraint(models.Model):
+    """Test model with partial UniqueConstraint (with condition)."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    is_published = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["slug"],
+                condition=models.Q(is_published=True),
+                name="lookup_articlepartialconstraint_slug_unq"
+            )
+        ]
