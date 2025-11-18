@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,91 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Tests for using Choices in Django templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_choices_in_template_not_called(self):
+        """
+        Test that Choices classes are not called in templates due to
+        do_not_call_in_templates attribute.
+        """
+        # Test with TextChoices
+        c = Context({'YearInSchool': YearInSchool})
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Test accessing the value
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.value }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Test accessing the label
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+    def test_integerchoices_in_template_not_called(self):
+        """Test IntegerChoices classes are not called in templates."""
+        c = Context({'Suit': Suit})
+        t = self.engine.from_string('{{ Suit.DIAMOND }}')
+        self.assertEqual(t.render(c), '1')
+
+        # Test accessing the value
+        t = self.engine.from_string('{{ Suit.DIAMOND.value }}')
+        self.assertEqual(t.render(c), '1')
+
+        # Test accessing the label
+        t = self.engine.from_string('{{ Suit.DIAMOND.label }}')
+        self.assertEqual(t.render(c), 'Diamond')
+
+    def test_choices_comparison_in_template(self):
+        """Test that Choices can be compared in templates."""
+        # Create a mock student object with year_in_school attribute
+        class Student:
+            def __init__(self, year):
+                self.year_in_school = year
+
+        student = Student(YearInSchool.FRESHMAN)
+        c = Context({
+            'student': student,
+            'YearInSchool': YearInSchool
+        })
+
+        # Test equality comparison
+        t = self.engine.from_string(
+            '{% if student.year_in_school == YearInSchool.FRESHMAN %}'
+            'Is Freshman'
+            '{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'Is Freshman')
+
+        # Test inequality comparison
+        t = self.engine.from_string(
+            '{% if student.year_in_school == YearInSchool.SENIOR %}'
+            'Is Senior'
+            '{% else %}'
+            'Not Senior'
+            '{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'Not Senior')
+
+    def test_choices_access_class_properties(self):
+        """Test that we can access Choices class properties in templates."""
+        c = Context({'YearInSchool': YearInSchool})
+
+        # Test accessing names property
+        t = self.engine.from_string('{{ YearInSchool.names.0 }}')
+        self.assertEqual(t.render(c), 'FRESHMAN')
+
+        # Test accessing values property
+        t = self.engine.from_string('{{ YearInSchool.values.0 }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Test accessing labels property
+        t = self.engine.from_string('{{ YearInSchool.labels.0 }}')
+        self.assertEqual(t.render(c), 'Freshman')
