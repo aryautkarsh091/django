@@ -41,6 +41,13 @@ class TestModel1:
     thing = models.FileField(upload_to=upload_to)
 
 
+class OuterModel:
+    """A model with a nested inner class for testing."""
+    class InnerField(models.CharField):
+        """An inner custom field class."""
+        pass
+
+
 class TextEnum(enum.Enum):
     A = 'a-value'
     B = 'value-b'
@@ -731,7 +738,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +757,24 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Tests serialization of nested/inner classes.
+        """
+        # Test with local nested class
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Serialize the nested class type
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        # Should include the outer class name using __qualname__
+        self.assertIn('OuterClass.InnerClass', string)
+        self.assertEqual(string, 'migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass')
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Test with module-level nested class
+        string, imports = MigrationWriter.serialize(OuterModel.InnerField)
+        self.assertEqual(string, 'migrations.test_writer.OuterModel.InnerField')
+        self.assertEqual(imports, {'import migrations.test_writer'})
