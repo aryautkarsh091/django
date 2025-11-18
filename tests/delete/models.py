@@ -147,3 +147,18 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+# Models for testing combined fast deletes (as described in the issue)
+class Person(models.Model):
+    friends = models.ManyToManyField('self')
+
+
+class AppUser(models.Model):
+    """Named AppUser to avoid conflict with User model above"""
+    pass
+
+
+class Entry(models.Model):
+    created_by = models.ForeignKey(AppUser, models.CASCADE, related_name='created_entries')
+    updated_by = models.ForeignKey(AppUser, models.CASCADE, related_name='updated_entries')

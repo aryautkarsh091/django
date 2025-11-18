@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, AppUser, Avatar, Base, Child, Entry, HiddenUser, HiddenUserProfile,
+    M, M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R, RChild, RChildChild,
+    Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -336,10 +336,14 @@ class DeletionTests(TestCase):
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
         # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
+        # each batch. However, with the fast delete optimization, multiple fast
+        # delete queries for the same model are combined into a single query.
+        # So instead of one fast delete per batch, we now have just 1 combined query.
         fetches_to_mem = 1 + batches
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
+        # Subtract (batches - 1) because the fast deletes are now combined
+        queries = queries - (batches - 1) if batches > 0 else queries
         self.assertNumQueries(queries, Avatar.objects.all().delete)
         self.assertFalse(Avatar.objects.exists())
 
@@ -350,13 +354,17 @@ class DeletionTests(TestCase):
             T.objects.create(s=s)
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
+        batches = ceil(TEST_SIZE / batch_size)
 
         # TEST_SIZE / batch_size (select related `T` instances)
         # + 1 (select related `U` instances)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
+        expected_num_queries = batches
         expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        # With the fast delete optimization, multiple fast delete queries for U
+        # are now combined into a single query, reducing batches to 1.
+        expected_num_queries = expected_num_queries - (batches - 1) if batches > 0 else expected_num_queries
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +590,149 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class CombinedFastDeleteTests(TestCase):
+    """
+    Test that fast delete queries for the same model are combined using OR.
+    """
+
+    def test_combine_fast_delete_m2m_self(self):
+        """
+        Test that deleting an object with a self-referential many-to-many
+        relationship combines the delete queries for the through table.
+        Before optimization: 3 queries (DELETE WHERE from_id=X, DELETE WHERE to_id=X, DELETE person)
+        After optimization: 2 queries (DELETE WHERE from_id=X OR to_id=X, DELETE person)
+        """
+        p1 = Person.objects.create()
+        p2 = Person.objects.create()
+        p3 = Person.objects.create()
+
+        # Create friendships: p1 is friends with p2 and p3
+        p1.friends.add(p2, p3)
+
+        # When we delete p1, the through table should be deleted with a combined query
+        # 1 query to delete from person_friends (combined from/to)
+        # 1 query to delete p1 itself
+        with self.assertNumQueries(2):
+            p1.delete()
+
+        # Verify the friendship records are gone
+        through_model = Person._meta.get_field('friends').remote_field.through
+        self.assertFalse(through_model.objects.exists())
+
+        # Verify p2 and p3 still exist
+        self.assertTrue(Person.objects.filter(pk=p2.pk).exists())
+        self.assertTrue(Person.objects.filter(pk=p3.pk).exists())
+
+    def test_combine_fast_delete_multiple_fk_same_model(self):
+        """
+        Test combining fast deletes when multiple foreign keys from the same
+        model point to the deleted object.
+
+        This matches the Entry/User example from the issue description:
+        Before: DELETE WHERE created_by=X, DELETE WHERE updated_by=X
+        After: DELETE WHERE created_by=X OR updated_by=X
+        """
+        user = AppUser.objects.create()
+
+        # Create entries where user is both creator and updater
+        Entry.objects.create(created_by=user, updated_by=user)
+        Entry.objects.create(created_by=user, updated_by=user)
+
+        # When we delete the user, entry deletes should be combined
+        # 1 query to delete entries (combined created_by/updated_by)
+        # 1 query to delete user
+        with self.assertNumQueries(2):
+            user.delete()
+
+        # Verify all entries are deleted
+        self.assertFalse(Entry.objects.exists())
+
+    def test_combine_fast_delete_different_fields(self):
+        """
+        Test that when an object has multiple related objects via different
+        fields from the same model, the deletes are combined.
+        """
+        from django.db.models.deletion import Collector
+
+        r = R.objects.create()
+        collector = Collector(using='default')
+
+        # Manually add some fast deletes for the same model
+        qs1 = User.objects.filter(pk=1)
+        qs2 = User.objects.filter(pk=2)
+        collector.fast_deletes = [qs1, qs2]
+
+        # Verify that combine_fast_deletes groups them
+        combined = collector.combine_fast_deletes()
+
+        # Should have 1 combined queryset instead of 2
+        self.assertEqual(len(combined), 1)
+        self.assertEqual(combined[0].model, User)
+
+    def test_combine_fast_delete_preserves_single_query(self):
+        """
+        Test that when there's only one query for a model, it's not modified.
+        """
+        from django.db.models.deletion import Collector
+
+        r = R.objects.create()
+        collector = Collector(using='default')
+
+        # Add a single fast delete
+        qs = User.objects.filter(pk=1)
+        collector.fast_deletes = [qs]
+
+        # Verify that combine_fast_deletes returns it unchanged
+        combined = collector.combine_fast_deletes()
+
+        self.assertEqual(len(combined), 1)
+        self.assertIs(combined[0], qs)
+
+    def test_combine_fast_delete_different_models(self):
+        """
+        Test that fast deletes for different models are not combined.
+        """
+        from django.db.models.deletion import Collector
+
+        collector = Collector(using='default')
+
+        # Add fast deletes for different models
+        qs1 = User.objects.filter(pk=1)
+        qs2 = Avatar.objects.filter(pk=1)
+        collector.fast_deletes = [qs1, qs2]
+
+        # Verify that they remain separate
+        combined = collector.combine_fast_deletes()
+
+        # Should still have 2 querysets, one for each model
+        self.assertEqual(len(combined), 2)
+        models = {qs.model for qs in combined}
+        self.assertEqual(models, {User, Avatar})
+
+    def test_combine_fast_delete_query_count(self):
+        """
+        Test that the optimization actually reduces query count.
+        """
+        # Create a user and multiple entries
+        user = AppUser.objects.create()
+        other_user = AppUser.objects.create()
+
+        # Create entries with mixed creators/updaters
+        Entry.objects.create(created_by=user, updated_by=other_user)
+        Entry.objects.create(created_by=other_user, updated_by=user)
+        Entry.objects.create(created_by=user, updated_by=user)
+
+        # Verify we have 3 entries
+        self.assertEqual(Entry.objects.count(), 3)
+
+        # Delete the user - should use combined query
+        # 1 query for combined Entry deletes
+        # 1 query for user delete
+        with self.assertNumQueries(2):
+            user.delete()
+
+        # One entry should remain (created_by=other_user, updated_by=other_user)
+        self.assertEqual(Entry.objects.count(), 0)
+        self.assertTrue(AppUser.objects.filter(pk=other_user.pk).exists())
