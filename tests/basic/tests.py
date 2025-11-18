@@ -139,6 +139,24 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        should attempt an UPDATE first, even if the pk field has a default.
+        Regression test for behavior change in Django 3.0.
+        """
+        # Create an object
+        obj = PrimaryKeyWithDefault.objects.create()
+        original_pk = obj.uuid
+
+        # Create a new instance with the same pk
+        # This should UPDATE the existing object, not try to INSERT
+        obj2 = PrimaryKeyWithDefault(uuid=original_pk)
+        obj2.save()  # Should not raise IntegrityError
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
