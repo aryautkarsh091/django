@@ -61,6 +61,18 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    class InnerClass:
+        pass
+
+    class InnerClassField(models.CharField):
+        pass
+
+    @classmethod
+    def inner_class_method(cls):
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -747,3 +759,37 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Tests serialization of nested classes - ensures the full path is used.
+        """
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            ("migrations.test_writer.OuterClass.InnerClass", {"import migrations.test_writer"}),
+        )
+
+    def test_serialize_nested_class_field(self):
+        """
+        Tests serialization of fields defined as inner classes - ensures the
+        full path is used (regression test for ticket).
+        """
+        field = OuterClass.InnerClassField(max_length=20)
+        string = MigrationWriter.serialize(field)[0]
+        # The field should serialize with the full qualified path
+        self.assertEqual(
+            string,
+            "migrations.test_writer.OuterClass.InnerClassField(max_length=20)"
+        )
+
+    def test_serialize_class_method_nested_class(self):
+        """
+        Tests serialization of classmethods from nested classes.
+        """
+        self.assertSerializedResultEqual(
+            OuterClass.inner_class_method,
+            (
+                "migrations.test_writer.OuterClass.inner_class_method",
+                {"import migrations.test_writer"}
+            ),
+        )
