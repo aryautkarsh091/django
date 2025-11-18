@@ -59,3 +59,16 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Models to test multi-table inheritance with expression-based ordering
+class ParentModel(models.Model):
+    name = models.CharField(max_length=100)
+    created = models.DateTimeField()
+
+    class Meta:
+        ordering = [models.F('created').desc()]
+
+
+class ChildModel(ParentModel):
+    child_field = models.CharField(max_length=100)

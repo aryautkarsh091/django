@@ -9,7 +9,7 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import Article, Author, ChildModel, OrderedByFArticle, ParentModel, Reference
 
 
 class OrderingTests(TestCase):
@@ -471,3 +471,45 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_multi_table_inheritance_with_orderby_expressions(self):
+        """
+        Test that multi-table inheritance works correctly when the parent model
+        has Meta.ordering with OrderBy expressions. This is a regression test for
+        the bug where get_order_dir() was called with OrderBy objects instead of
+        strings, causing TypeError.
+        """
+        # Create some test data
+        parent1 = ParentModel.objects.create(
+            name="Parent 1",
+            created=datetime(2021, 1, 1)
+        )
+        parent2 = ParentModel.objects.create(
+            name="Parent 2",
+            created=datetime(2021, 1, 2)
+        )
+        child1 = ChildModel.objects.create(
+            name="Child 1",
+            created=datetime(2021, 1, 3),
+            child_field="Field 1"
+        )
+        child2 = ChildModel.objects.create(
+            name="Child 2",
+            created=datetime(2021, 1, 4),
+            child_field="Field 2"
+        )
+
+        # This should not raise TypeError even though ParentModel.Meta.ordering
+        # contains OrderBy expressions
+        children = list(ChildModel.objects.all())
+        self.assertEqual(len(children), 2)
+        # Should be ordered by created descending (most recent first)
+        self.assertEqual(children[0], child2)
+        self.assertEqual(children[1], child1)
+
+        # Also test that the parent model still works correctly
+        parents = list(ParentModel.objects.all())
+        self.assertEqual(len(parents), 4)  # 2 parents + 2 children (multi-table inheritance)
+        # Most recent first
+        self.assertEqual(parents[0].name, "Child 2")
+        self.assertEqual(parents[1].name, "Child 1")
