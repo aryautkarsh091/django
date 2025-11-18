@@ -578,6 +578,50 @@ class ForcedTimeZoneDatabaseTests(TransactionTestCase):
         fake_dt = datetime.datetime(2011, 9, 1, 17, 20, 30, tzinfo=UTC)
         self.assertEqual(event.dt, fake_dt)
 
+    def test_date_lookup_with_database_timezone(self):
+        """
+        Test that __date lookups work correctly when the database has a
+        different TIME_ZONE setting than the Django TIME_ZONE setting.
+        Regression test for #28459.
+        """
+        # Create an event at 2011-09-01 20:50:00 in Europe/Paris timezone
+        paris_tz = pytz.timezone('Europe/Paris')
+        dt_paris = datetime.datetime(2011, 9, 1, 20, 50, 0, tzinfo=paris_tz)
+
+        # Store it with database timezone set to Europe/Paris
+        with self.override_database_connection_timezone('Europe/Paris'):
+            Event.objects.create(dt=dt_paris)
+
+            # Test that __date lookup works with the same timezone
+            # This should find the event
+            self.assertTrue(Event.objects.filter(dt__date=dt_paris.date()).exists())
+
+            # Test with a specific date object
+            target_date = datetime.date(2011, 9, 1)
+            self.assertTrue(Event.objects.filter(dt__date=target_date).exists())
+
+        # Now query with Django's default timezone (Africa/Nairobi) but database in Paris
+        with self.override_database_connection_timezone('Europe/Paris'):
+            # Should still work because the conversion is done properly
+            events = Event.objects.filter(dt__date=datetime.date(2011, 9, 1))
+            self.assertEqual(events.count(), 1)
+
+    def test_datetime_extract_with_database_timezone(self):
+        """
+        Test that datetime extracts (year, month, day, etc.) work correctly
+        when database timezone differs from Django timezone.
+        """
+        paris_tz = pytz.timezone('Europe/Paris')
+        # Create event at 23:30 in Paris (which is 21:30 UTC, 00:30 next day in Nairobi)
+        dt_paris = datetime.datetime(2011, 9, 1, 23, 30, 0, tzinfo=paris_tz)
+
+        with self.override_database_connection_timezone('Europe/Paris'):
+            Event.objects.create(dt=dt_paris)
+
+            # When querying with Paris timezone, it should extract September 1
+            events = Event.objects.filter(dt__day=1)
+            self.assertEqual(events.count(), 1)
+
 
 @skipUnlessDBFeature('supports_timezones')
 @override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
