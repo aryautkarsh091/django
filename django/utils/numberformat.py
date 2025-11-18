@@ -29,8 +29,16 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
     if isinstance(number, Decimal):
         # Format values with more than 200 digits (an arbitrary cutoff) using
         # scientific notation to avoid high memory usage in {:f}'.format().
-        _, digits, exponent = number.as_tuple()
+        sign_indicator, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
+            # When decimal_pos is specified and the number is smaller than
+            # what can be represented with the given decimal positions,
+            # return 0.00...0 instead of exponential notation.
+            if decimal_pos is not None and exponent < 0:
+                # Check if the absolute value is smaller than 10^(-decimal_pos)
+                if abs(exponent) > decimal_pos:
+                    return ('0' if decimal_pos == 0 else
+                            '0' + decimal_sep + ('0' * decimal_pos))
             number = '{:e}'.format(number)
             coefficient, exponent = number.split('e')
             # Format the coefficient.

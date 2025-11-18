@@ -100,6 +100,21 @@ class TestNumberFormat(SimpleTestCase):
             with self.subTest(value=value):
                 self.assertEqual(nformat(Decimal(value), '.', decimal_pos), expected_value)
 
+    def test_extremely_small_decimals(self):
+        # Test that extremely small decimals with decimal_pos specified
+        # return '0.00...0' instead of exponential notation.
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-500'), '.', decimal_pos=5), '0.00000')
+        self.assertEqual(nformat(Decimal('1e-1000'), '.', decimal_pos=10), '0.0000000000')
+        # Test with different decimal separators
+        self.assertEqual(nformat(Decimal('1e-200'), ',', decimal_pos=2), '0,00')
+        # Test with decimal_pos=0
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
+        # Test that large numbers still use exponential notation even with decimal_pos
+        self.assertEqual(nformat(Decimal('9e9999'), '.', decimal_pos=3), '9.000e+9999')
+
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):
             """
