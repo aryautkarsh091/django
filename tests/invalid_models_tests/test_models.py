@@ -824,6 +824,48 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_pointing_to_related_model_pk(self):
+        """Test that ordering by related model's pk is allowed."""
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__pk',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_pointing_to_two_related_model_pk(self):
+        """Test that ordering by nested related model's pk is allowed."""
+        class Grandparent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grandparent = models.ForeignKey(Grandparent, models.CASCADE)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grandparent__pk',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_pointing_to_related_model_pk_descending(self):
+        """Test that descending ordering by related model's pk is allowed."""
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('-parent__pk',)
+
+        self.assertEqual(Child.check(), [])
+
     def test_ordering_pointing_to_foreignkey_field(self):
         class Parent(models.Model):
             pass
