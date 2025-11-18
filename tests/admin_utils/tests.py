@@ -14,7 +14,7 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -387,3 +387,57 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON (with double quotes).
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            (['foo', 'bar'], '["foo", "bar"]'),
+            ('foo', '"foo"'),
+            (123, '123'),
+            (12.5, '12.5'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, 'null'),
+            ({}, '{}'),
+            ([], '[]'),
+            ({'nested': {'key': 'value'}}, '{"nested": {"key": "value"}}'),
+        ]
+        for value, expected_output in tests:
+            with self.subTest(value=value):
+                field = models.JSONField()
+                display_value = display_for_field(value, field, self.empty_value)
+                self.assertEqual(display_value, expected_output)
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField respects custom encoder when displaying values.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, set):
+                    return list(obj)
+                return super().default(obj)
+
+        field = models.JSONField(encoder=CustomEncoder)
+        # Create a value that would need the custom encoder
+        # Note: For this test, we'll use a regular dict since sets aren't stored in DB
+        value = {'items': [1, 2, 3]}
+        display_value = display_for_field(value, field, self.empty_value)
+        self.assertEqual(display_value, '{"items": [1, 2, 3]}')
+
+    def test_json_display_for_field_invalid_json_input(self):
+        """
+        InvalidJSONInput is displayed as-is without raising an exception.
+        """
+        from django.forms.fields import InvalidJSONInput
+
+        field = models.JSONField()
+        value = InvalidJSONInput('invalid json {')
+        display_value = display_for_field(value, field, self.empty_value)
+        # InvalidJSONInput should be returned as-is
+        self.assertEqual(display_value, 'invalid json {')

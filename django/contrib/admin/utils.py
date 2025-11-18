@@ -386,6 +386,13 @@ def display_for_field(value, field, empty_value_display):
     # general null test.
     elif isinstance(field, models.BooleanField):
         return _boolean_icon(value)
+    # JSONField needs special-case null-handling, so it comes before the
+    # general null test. None should be displayed as valid JSON "null".
+    elif isinstance(field, models.JSONField):
+        try:
+            return field.formfield().prepare_value(value)
+        except Exception:
+            return display_for_value(value, empty_value_display)
     elif value is None:
         return empty_value_display
     elif isinstance(field, models.DateTimeField):
