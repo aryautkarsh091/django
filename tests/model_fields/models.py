@@ -76,6 +76,14 @@ class Choiceful(models.Model):
     empty_choices_text = models.TextField(choices=())
 
 
+class CustomGetDisplayMethod(models.Model):
+    """Model that overrides the get_FIELD_display() method."""
+    foo = models.CharField(max_length=10, choices=[('foo', 'Foo'), ('bar', 'Bar')])
+
+    def get_foo_display(self):
+        return 'Custom Display'
+
+
 class BigD(models.Model):
     d = models.DecimalField(max_digits=32, decimal_places=30)
 
