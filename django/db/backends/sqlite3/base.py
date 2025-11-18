@@ -549,16 +549,26 @@ def _sqlite_format_dtdelta(conn, lhs, rhs):
     LHS and RHS can be either:
     - An integer number of microseconds
     - A string representing a datetime
+
+    Returns:
+    - An integer (microseconds) when both operands are durations
+    - A string (formatted datetime/date) when at least one operand is a datetime
     """
     try:
-        real_lhs = datetime.timedelta(0, 0, lhs) if isinstance(lhs, int) else backend_utils.typecast_timestamp(lhs)
-        real_rhs = datetime.timedelta(0, 0, rhs) if isinstance(rhs, int) else backend_utils.typecast_timestamp(rhs)
+        lhs_is_integer = isinstance(lhs, int)
+        rhs_is_integer = isinstance(rhs, int)
+        real_lhs = datetime.timedelta(0, 0, lhs) if lhs_is_integer else backend_utils.typecast_timestamp(lhs)
+        real_rhs = datetime.timedelta(0, 0, rhs) if rhs_is_integer else backend_utils.typecast_timestamp(rhs)
         if conn.strip() == '+':
             out = real_lhs + real_rhs
         else:
             out = real_lhs - real_rhs
     except (ValueError, TypeError):
         return None
+    # If both operands are integers (durations), return an integer (microseconds)
+    # for consistent handling by convert_durationfield_value()
+    if lhs_is_integer and rhs_is_integer:
+        return duration_microseconds(out)
     # typecast_timestamp returns a date or a datetime without timezone.
     # It will be formatted as "%Y-%m-%d" or "%Y-%m-%d %H:%M:%S[.%f]"
     return str(out)

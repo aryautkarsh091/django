@@ -1468,6 +1468,25 @@ class FTimeDeltaTests(TestCase):
         ))
         self.assertIsNone(queryset.first().shifted)
 
+    def test_duration_expressions(self):
+        # Test for duration-only expressions (without datetime fields)
+        # Regression test for #29643
+        delta = datetime.timedelta(days=1)
+        experiments = Experiment.objects.annotate(
+            duration=F('estimated_time') + delta
+        )
+        results = list(experiments.values_list('name', 'duration', 'estimated_time'))
+        for name, duration, estimated_time in results:
+            self.assertEqual(duration, estimated_time + delta)
+
+        # Test subtraction
+        experiments = Experiment.objects.annotate(
+            duration=F('estimated_time') - datetime.timedelta(hours=1)
+        )
+        results = list(experiments.values_list('name', 'duration', 'estimated_time'))
+        for name, duration, estimated_time in results:
+            self.assertEqual(duration, estimated_time - datetime.timedelta(hours=1))
+
     @skipUnlessDBFeature('supports_temporal_subtraction')
     def test_date_subtraction(self):
         queryset = Experiment.objects.annotate(

@@ -487,8 +487,14 @@ class DurationExpression(CombinedExpression):
                 pass
             else:
                 if output.get_internal_type() == 'DurationField':
-                    sql, params = compiler.compile(side)
-                    return connection.ops.format_for_duration_arithmetic(sql), params
+                    # On databases without native duration support (MySQL, SQLite),
+                    # duration fields are stored as integers (microseconds) and can be
+                    # used directly in arithmetic operations. We should not format them.
+                    # On databases with native duration support (PostgreSQL, Oracle),
+                    # format_for_duration_arithmetic may be needed.
+                    if connection.features.has_native_duration_field:
+                        sql, params = compiler.compile(side)
+                        return connection.ops.format_for_duration_arithmetic(sql), params
         return compiler.compile(side)
 
     def as_sql(self, compiler, connection):
