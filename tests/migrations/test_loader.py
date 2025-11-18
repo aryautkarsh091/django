@@ -190,12 +190,35 @@ class LoaderTests(TestCase):
             )
 
     def test_load_empty_dir(self):
+        """
+        An empty namespace package (directory without __init__.py) is treated
+        as a valid migrations package but has no migrations loaded.
+        """
         with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
             )
+            # The namespace package has no migration files, so no migrations are loaded
+            migrations_from_app = [
+                key for key in loader.disk_migrations if key[0] == 'migrations'
+            ]
+            self.assertEqual(migrations_from_app, [])
+
+    @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_namespace_package"})
+    def test_loading_namespace_package(self):
+        """
+        Tests loading migrations from a namespace package (directory without __init__.py).
+        Namespace packages are supported in Python 3 and should be treated as valid
+        migration packages since pkgutil.iter_modules() works with them.
+        """
+        migration_loader = MigrationLoader(connection)
+        self.assertIn('migrations', migration_loader.migrated_apps)
+        self.assertNotIn('migrations', migration_loader.unmigrated_apps)
+        self.assertIn(
+            ('migrations', '0001_initial'),
+            migration_loader.disk_migrations,
+        )
 
     @override_settings(
         INSTALLED_APPS=['migrations.migrations_test_apps.migrated_app'],
