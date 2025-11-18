@@ -118,3 +118,60 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() should handle docstrings where the first line
+        is not empty (PEP 257 one-line docstrings and multi-line docstrings
+        with summary on the first line).
+        """
+        # Test one-line docstring
+        docstring = """Single line docstring."""
+        self.assertEqual(trim_docstring(docstring), 'Single line docstring.')
+
+        # Test multi-line docstring with text on first line (common style)
+        docstring = """First line summary.
+
+        Additional details here.
+        More details on this line.
+        """
+        expected = (
+            'First line summary.\n\n'
+            'Additional details here.\n'
+            'More details on this line.'
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+        # Test the exact example from the bug report
+        docstring = """test tests something.
+        """
+        self.assertEqual(trim_docstring(docstring), 'test tests something.')
+
+        # Test with indented code block in docstring
+        docstring = """Summary line.
+
+        Example:
+            code_block()
+            indented()
+        """
+        expected = (
+            'Summary line.\n\n'
+            'Example:\n'
+            '    code_block()\n'
+            '    indented()'
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_parse_rst_with_first_line_docstring(self):
+        """
+        parse_rst() should work correctly with docstrings that have text
+        on the first line without causing docutils errors.
+        """
+        # This should not raise an error about "no content permitted"
+        docstring = """test tests something.
+        More details here.
+        """
+        title, body, metadata = parse_docstring(docstring)
+        # Should be able to parse without errors
+        output = parse_rst(title, 'view')
+        self.assertIn('test tests something', output)
