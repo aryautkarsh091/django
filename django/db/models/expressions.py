@@ -869,6 +869,9 @@ class ExpressionWrapper(Expression):
     def __repr__(self):
         return "{}({})".format(self.__class__.__name__, self.expression)
 
+    def get_group_by_cols(self, alias=None):
+        return self.expression.get_group_by_cols(alias)
+
 
 class When(Expression):
     template = 'WHEN %(condition)s THEN %(result)s'
