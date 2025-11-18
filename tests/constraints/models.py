@@ -77,3 +77,13 @@ class AbstractModel(models.Model):
 
 class ChildModel(AbstractModel):
     pass
+
+
+class Article(models.Model):
+    """Model with a single-field UniqueConstraint for testing in_bulk()."""
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["slug"], name="constraints_article_slug_unq")
+        ]
