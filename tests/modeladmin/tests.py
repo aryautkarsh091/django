@@ -459,6 +459,48 @@ class ModelAdminTests(TestCase):
         # Without the override this would be ForeignKeyRawIdWidget.
         self.assertIsInstance(band_widget, Select)
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget for a ManyToManyField can be overridden by passing a widget
+        parameter to formfield_for_manytomany().
+        """
+        from django.contrib.admin.widgets import RelatedFieldWidgetWrapper
+
+        class SongAdmin(ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'featuring':
+                    kwargs['widget'] = Select
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        form = ma.get_form(request)()
+        # The widget is wrapped in RelatedFieldWidgetWrapper, so we need to check the inner widget.
+        # Without the override, the inner widget would be SelectMultiple.
+        self.assertIsInstance(form.fields['featuring'].widget, RelatedFieldWidgetWrapper)
+        self.assertIsInstance(form.fields['featuring'].widget.widget, Select)
+
+    def test_formfield_for_manytomany_raw_id_widget_override(self):
+        """
+        The raw_id_fields widget for a ManyToManyField can be overridden by
+        passing a widget parameter to formfield_for_manytomany().
+        """
+        from django.contrib.admin.widgets import ManyToManyRawIdWidget
+
+        class SongAdmin(ModelAdmin):
+            raw_id_fields = ['featuring']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'featuring':
+                    kwargs['widget'] = Select
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        form = ma.get_form(request)()
+        # Even with raw_id_fields specified, the widget should be Select.
+        # Without the override this would be ManyToManyRawIdWidget.
+        # Note: raw_id_fields are not wrapped in RelatedFieldWidgetWrapper.
+        self.assertIsInstance(form.fields['featuring'].widget, Select)
+
     def test_queryset_override(self):
         # If the queryset of a ModelChoiceField in a custom form is overridden,
         # RelatedFieldWidgetWrapper doesn't mess that up.
