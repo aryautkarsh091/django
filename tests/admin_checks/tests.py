@@ -10,7 +10,8 @@ from django.core import checks
 from django.test import SimpleTestCase, override_settings
 
 from .models import (
-    Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    Album, Author, Book, City, Influence, ModelWithFieldAccessibleOnlyViaInstance,
+    Song, State, TwoAlbumFKAndAnE,
 )
 
 
@@ -913,3 +914,76 @@ class SystemChecksTestCase(SimpleTestCase):
             self.assertEqual(errors, [])
         finally:
             Book._meta.apps.ready = True
+
+    def test_list_display_field_accessible_only_via_instance(self):
+        """
+        Fields that are accessible only via instances (not via the model class)
+        should not raise admin.E108 when included in list_display.
+        This is a regression test for the bug where PositionField from
+        django-positions library caused incorrect E108 errors.
+        """
+        class TestAdmin(admin.ModelAdmin):
+            list_display = ['name', 'order']
+
+        errors = TestAdmin(ModelWithFieldAccessibleOnlyViaInstance, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_missing_field(self):
+        """
+        Fields that don't exist should still raise admin.E108.
+        """
+        class TestAdmin(admin.ModelAdmin):
+            list_display = ['name', 'nonexistent']
+
+        errors = TestAdmin(ModelWithFieldAccessibleOnlyViaInstance, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' refers to 'nonexistent', which is not a callable, "
+                "an attribute of 'TestAdmin', or an attribute or method on 'admin_checks.ModelWithFieldAccessibleOnlyViaInstance'.",
+                obj=TestAdmin,
+                id='admin.E108',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_many_to_many_field(self):
+        """
+        ManyToManyField should raise admin.E109 when included in list_display.
+        """
+        class TestAdmin(admin.ModelAdmin):
+            list_display = ['name', 'authors']
+
+        errors = TestAdmin(Book, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' must not be a ManyToManyField.",
+                obj=TestAdmin,
+                id='admin.E109',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_valid_cases(self):
+        """
+        Various valid list_display configurations should not raise errors.
+        """
+        # Test with regular field
+        class TestAdmin1(admin.ModelAdmin):
+            list_display = ['name']
+
+        errors = TestAdmin1(ModelWithFieldAccessibleOnlyViaInstance, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+        # Test with method on model
+        class TestAdmin2(admin.ModelAdmin):
+            list_display = ['readonly_method_on_model']
+
+        errors = TestAdmin2(Song, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+        # Test with callable
+        class TestAdmin3(admin.ModelAdmin):
+            list_display = [lambda x: x.name]
+
+        errors = TestAdmin3(ModelWithFieldAccessibleOnlyViaInstance, AdminSite()).check()
+        self.assertEqual(errors, [])
