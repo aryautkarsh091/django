@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Article, Avatar, Base, Book, Child, HiddenUser, HiddenUserProfile,
+    M, M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R, RChild, RChildChild,
+    Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -582,3 +582,45 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_combined_fast_delete_m2m_self(self):
+        """
+        Fast delete queries for ManyToMany self-referential relationships
+        should be combined into a single query using OR.
+        """
+        person = Person.objects.create(name='Alice')
+        person2 = Person.objects.create(name='Bob')
+        person.friends.add(person2)
+
+        # Deleting person should result in:
+        # 1 query to delete from person_friends (combined with OR)
+        # 1 query to delete from person
+        # Previously this would be 3 queries (2 for person_friends, 1 for person)
+        with self.assertNumQueries(2):
+            person.delete()
+
+        self.assertFalse(Person.objects.filter(pk=person.pk).exists())
+        # person2 should still exist
+        self.assertTrue(Person.objects.filter(pk=person2.pk).exists())
+
+    def test_combined_fast_delete_multiple_fks(self):
+        """
+        Fast delete queries for multiple ForeignKeys pointing to the same model
+        should be combined into a single query using OR.
+        """
+        book = Book.objects.create(title='Django Guide')
+        Article.objects.create(
+            title='Article 1',
+            created_by=book,
+            updated_by=book
+        )
+
+        # Deleting book should result in:
+        # 1 query to delete from article (combined with OR for both FKs)
+        # 1 query to delete from book
+        # Previously this would be 3 queries (2 for article, 1 for book)
+        with self.assertNumQueries(2):
+            book.delete()
+
+        self.assertFalse(Book.objects.filter(pk=book.pk).exists())
+        self.assertFalse(Article.objects.exists())

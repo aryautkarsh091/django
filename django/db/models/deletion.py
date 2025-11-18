@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -280,6 +280,83 @@ class Collector:
                 return
         self.data = {model: self.data[model] for model in sorted_models}
 
+    def _get_field_from_where(self, where_node):
+        """
+        Extract the field name from a simple WHERE clause.
+        Returns None if the where clause is too complex to analyze.
+        """
+        if not where_node or not hasattr(where_node, 'children'):
+            return None
+        # For simple IN clauses, we should have one child
+        if len(where_node.children) == 1:
+            child = where_node.children[0]
+            if hasattr(child, 'lhs') and hasattr(child.lhs, 'target'):
+                # Extract the field name from the lookup
+                return child.lhs.target.column
+        return None
+
+    def get_combined_fast_deletes(self):
+        """
+        Group fast delete querysets by table and combine them to reduce
+        the number of DELETE queries. Multiple fast deletes targeting the
+        same table with DIFFERENT field conditions can be combined into a
+        single query using OR.
+
+        Querysets from the same field (batched for performance) are NOT
+        combined to avoid hitting database parameter limits.
+
+        Returns a list of querysets to delete.
+        """
+        # Group querysets by (model, field_column) to distinguish between
+        # different relationships vs batches of the same relationship
+        table_field_queries = defaultdict(list)
+        for qs in self.fast_deletes:
+            model = qs.model
+            field_column = self._get_field_from_where(qs.query.where)
+            # Group by model and field - same field queries are batches
+            key = (model, field_column)
+            table_field_queries[key].append(qs)
+
+        # Group by model only to find which models have multiple fields
+        model_groups = defaultdict(list)
+        for (model, field_column), querysets in table_field_queries.items():
+            model_groups[model].append((field_column, querysets))
+
+        # For each table, combine queries from different fields using OR
+        combined_deletes = []
+        for model, field_groups in model_groups.items():
+            if len(field_groups) == 1:
+                # Only one field for this model - just add all its querysets
+                # (don't combine batches)
+                field_column, querysets = field_groups[0]
+                combined_deletes.extend(querysets)
+            else:
+                # Multiple fields for this model - combine them with OR
+                # But keep each field's batches separate
+                from django.db.models.sql.where import WhereNode, OR
+
+                # For each set of batches, combine the first batch from each field
+                # This ensures we're combining different fields, not batches
+                max_batches = max(len(querysets) for _, querysets in field_groups)
+
+                for batch_idx in range(max_batches):
+                    combined_qs = model._base_manager.using(self.using).all()
+                    where_node = WhereNode(connector=OR)
+                    has_conditions = False
+
+                    for field_column, querysets in field_groups:
+                        if batch_idx < len(querysets):
+                            qs = querysets[batch_idx]
+                            if qs.query.where:
+                                where_node.add(qs.query.where, OR)
+                                has_conditions = True
+
+                    if has_conditions:
+                        combined_qs.query.where = where_node
+                        combined_deletes.append(combined_qs)
+
+        return combined_deletes
+
     def delete(self):
         # sort instance collections
         for model, instances in self.data.items():
@@ -309,8 +386,8 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
+            # fast deletes - combine queries by table to reduce roundtrips
+            for qs in self.get_combined_fast_deletes():
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 
