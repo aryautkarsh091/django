@@ -106,6 +106,69 @@ class TestUtils(AdminDocsSimpleTestCase):
         self.assertEqual(parse_rst('`title`', 'filter'), markup % 'filters/#title')
         self.assertEqual(parse_rst('`title`', 'tag'), markup % 'tags/#title')
 
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() should handle docstrings where the first line
+        contains text (standard Python docstring format).
+        """
+        docstring = '''test tests something.
+    More details about the test.
+    '''
+        result = trim_docstring(docstring)
+        expected = 'test tests something.\nMore details about the test.'
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_single_line(self):
+        """
+        trim_docstring() should handle single-line docstrings.
+        """
+        docstring = 'Single line docstring.'
+        result = trim_docstring(docstring)
+        expected = 'Single line docstring.'
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_varying_indentation(self):
+        """
+        trim_docstring() should properly handle varying indentation levels
+        in multi-line docstrings with text on the first line.
+        """
+        docstring = '''Summary line.
+
+    First paragraph with some details.
+    More details on the same paragraph.
+
+        Code block or nested content.
+        Another line of code.
+
+    Final paragraph.
+    '''
+        result = trim_docstring(docstring)
+        expected = (
+            'Summary line.\n\n'
+            'First paragraph with some details.\n'
+            'More details on the same paragraph.\n\n'
+            '    Code block or nested content.\n'
+            '    Another line of code.\n\n'
+            'Final paragraph.'
+        )
+        self.assertEqual(result, expected)
+
+    def test_parse_rst_with_docstring_text_on_first_line(self):
+        """
+        parse_rst() should not raise an error when rendering docstrings
+        with text on the first line (the issue described in the ticket).
+        """
+        # This is the problematic docstring format that was causing:
+        # Error in "default-role" directive: no content permitted.
+        docstring = '''test tests something.
+    More details here.
+    '''
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        result = parse_rst(trimmed, 'view', 'test_view')
+        self.assertIn('test tests something', result)
+        self.assertIn('More details here', result)
+
     def test_publish_parts(self):
         """
         Django shouldn't break the default role for interpreted text
