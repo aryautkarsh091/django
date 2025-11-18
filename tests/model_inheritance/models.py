@@ -194,3 +194,15 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+class PrimaryKeyResetItem(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+
+class PrimaryKeyResetDerived(PrimaryKeyResetItem):
+    def reset_pk(self):
+        self.pk = None  # Reset child's pk (the link field)
+        self.uid = None  # Reset parent's pk
+        self.f = False

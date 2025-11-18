@@ -7,8 +7,8 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, ParkingLot, Place, Post, PrimaryKeyResetDerived,
+    PrimaryKeyResetItem, Restaurant, Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,42 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTest(TestCase):
+    """
+    Test that resetting a primary key on a child model creates a new object
+    instead of overwriting the existing one.
+
+    Regression test for ticket #30706.
+    """
+    def test_reset_pk_on_child_model(self):
+        # Create the first object
+        derived = PrimaryKeyResetDerived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object as the parent type and cast to child
+        item = PrimaryKeyResetItem.objects.get(pk=derived.pk)
+        obj1 = item.primarykeyresetderived
+
+        # Reset the object (this should prepare it to be saved as a new object)
+        obj1.reset_pk()
+        self.assertIsNone(obj1.pk)
+        self.assertFalse(obj1.f)
+
+        # Save should create a NEW object, not overwrite the existing one
+        obj1.save()
+        new_pk = obj1.pk
+        self.assertIsNotNone(new_pk)
+
+        # The original object should still exist with f=True
+        original_obj = PrimaryKeyResetItem.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # The new object should have f=False
+        new_obj = PrimaryKeyResetItem.objects.get(pk=new_pk)
+        self.assertFalse(new_obj.f)
+
+        # There should be 2 objects total
+        self.assertEqual(PrimaryKeyResetItem.objects.count(), 2)
+        self.assertEqual(PrimaryKeyResetDerived.objects.count(), 2)
