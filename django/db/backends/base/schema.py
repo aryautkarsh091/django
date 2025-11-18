@@ -403,6 +403,16 @@ class BaseDatabaseSchemaEditor:
         meta_constraint_names = {constraint.name for constraint in model._meta.constraints}
         meta_index_names = {constraint.name for constraint in model._meta.indexes}
         columns = [model._meta.get_field(field).column for field in fields]
+        # When deleting an index, exclude unique constraints to avoid ambiguity
+        # when both index_together and unique_together exist on the same fields
+        if constraint_kwargs.get('index'):
+            constraint_kwargs = constraint_kwargs.copy()
+            constraint_kwargs['unique'] = False
+        # When deleting a unique constraint, be explicit that we want unique=True
+        # and not just any index
+        elif constraint_kwargs.get('unique'):
+            constraint_kwargs = constraint_kwargs.copy()
+            constraint_kwargs['index'] = None
         constraint_names = self._constraint_names(
             model, columns, exclude=meta_constraint_names | meta_index_names,
             **constraint_kwargs
