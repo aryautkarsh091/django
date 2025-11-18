@@ -21,6 +21,26 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute.
+        """
+        engine_autoescape_off = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        self.assertEqual(
+            engine_autoescape_off.render_to_string('test_context.html', {'obj': '<h1>Test</h1>'}),
+            'obj:<h1>Test</h1>\n',
+        )
+
+    def test_autoescape_on(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute.
+        """
+        engine_autoescape_on = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        self.assertEqual(
+            engine_autoescape_on.render_to_string('test_context.html', {'obj': '<h1>Test</h1>'}),
+            'obj:&lt;h1&gt;Test&lt;/h1&gt;\n',
+        )
+
 
 class GetDefaultTests(SimpleTestCase):
 
