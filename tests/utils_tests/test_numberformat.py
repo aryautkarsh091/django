@@ -94,7 +94,18 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # Extremely small numbers with decimal_pos should format as zero
+            # instead of exponential notation (issue fixed).
+            ('1e-199', 2, '0.00'),
+            ('1e-200', 2, '0.00'),
+            ('1e-201', 2, '0.00'),
+            ('1e-500', 5, '0.00000'),
+            ('-1e-200', 2, '-0.00'),
+            ('-1e-201', 3, '-0.000'),
+            # Edge case: exactly at the cutoff
+            ('1e-202', 2, '0.00'),
+            # Numbers with multiple significant digits that are still too small
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
