@@ -251,3 +251,58 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class FieldTests(SimpleTestCase):
+    """Test that TextChoices and IntegerChoices work correctly with model fields."""
+
+    def test_textchoices_value_type_consistency(self):
+        """Test that TextChoices values are converted to str."""
+        class MyTextModel(models.Model):
+            my_field = models.CharField(max_length=10, choices=YearInSchool.choices)
+
+            class Meta:
+                app_label = 'test'
+
+        # Test with constructor
+        obj = MyTextModel(my_field=YearInSchool.FRESHMAN)
+        self.assertIsInstance(obj.my_field, str)
+        self.assertEqual(obj.my_field, 'FR')
+        self.assertNotEqual(str(obj.my_field), 'YearInSchool.FRESHMAN')
+
+        # Test with assignment
+        obj.my_field = YearInSchool.SENIOR
+        self.assertIsInstance(obj.my_field, str)
+        self.assertEqual(obj.my_field, 'SR')
+
+    def test_integerchoices_value_type_consistency(self):
+        """Test that IntegerChoices values are converted to int."""
+        class MyIntModel(models.Model):
+            my_field = models.IntegerField(choices=Suit.choices)
+
+            class Meta:
+                app_label = 'test'
+
+        # Test with constructor
+        obj = MyIntModel(my_field=Suit.DIAMOND)
+        self.assertIsInstance(obj.my_field, int)
+        self.assertEqual(obj.my_field, 1)
+        self.assertNotIsInstance(obj.my_field, Suit)
+
+        # Test with assignment
+        obj.my_field = Suit.HEART
+        self.assertIsInstance(obj.my_field, int)
+        self.assertEqual(obj.my_field, 3)
+        self.assertNotIsInstance(obj.my_field, Suit)
+
+    def test_textfield_with_textchoices(self):
+        """Test that TextField also handles TextChoices correctly."""
+        class MyTextFieldModel(models.Model):
+            my_field = models.TextField(choices=YearInSchool.choices)
+
+            class Meta:
+                app_label = 'test'
+
+        obj = MyTextFieldModel(my_field=YearInSchool.JUNIOR)
+        self.assertIsInstance(obj.my_field, str)
+        self.assertEqual(obj.my_field, 'JR')
