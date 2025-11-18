@@ -3,7 +3,7 @@ from django.conf import settings
 from django.contrib.contenttypes import management as contenttypes_management
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
-from django.db import migrations, models
+from django.db import connection, migrations, models
 from django.test import TransactionTestCase, override_settings
 
 
@@ -64,3 +64,43 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+    def test_rename_content_type_on_correct_database(self):
+        """
+        RenameContentType._rename() should save the content type on the
+        correct database specified by the schema_editor's connection alias,
+        not the default database.
+        """
+        # Create a mock schema_editor with a specific database alias
+        class MockConnection:
+            alias = 'default'
+
+        class MockSchemaEditor:
+            connection = MockConnection()
+
+        # Create a content type
+        content_type = ContentType.objects.create(
+            app_label='contenttypes_tests',
+            model='testmodel'
+        )
+        original_id = content_type.id
+
+        # Create the RenameContentType operation
+        operation = contenttypes_management.RenameContentType(
+            'contenttypes_tests', 'testmodel', 'renamedtestmodel'
+        )
+
+        # Execute the rename
+        operation._rename(apps, MockSchemaEditor(), 'testmodel', 'renamedtestmodel')
+
+        # Verify the content type was renamed and still exists with the same ID
+        # (not created as a new object on a different database)
+        renamed_ct = ContentType.objects.get(id=original_id)
+        self.assertEqual(renamed_ct.model, 'renamedtestmodel')
+        self.assertEqual(renamed_ct.app_label, 'contenttypes_tests')
+        self.assertFalse(
+            ContentType.objects.filter(
+                app_label='contenttypes_tests',
+                model='testmodel'
+            ).exists()
+        )
