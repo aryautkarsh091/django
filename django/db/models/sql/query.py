@@ -1666,6 +1666,7 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations.copy()
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2120,9 +2121,18 @@ class Query(BaseExpression):
             if t in self._lookup_joins or t == self.base_table
         ]
         for trimmed_paths, path in enumerate(all_paths):
+            # Check if the join has a FilteredRelation and preserve its condition
+            join = self.alias_map[lookup_tables[trimmed_paths + 1]]
+            if hasattr(join, 'filtered_relation') and join.filtered_relation:
+                # Add the FilteredRelation condition to the WHERE clause before trimming
+                condition = self.build_filtered_relation_q(
+                    join.filtered_relation.condition,
+                    reuse=set(lookup_tables[:trimmed_paths + 2])
+                )
+                self.where.add(condition, AND)
             if path.m2m:
                 break
-            if self.alias_map[lookup_tables[trimmed_paths + 1]].join_type == LOUTER:
+            if join.join_type == LOUTER:
                 contains_louter = True
             alias = lookup_tables[trimmed_paths]
             self.unref_alias(alias)
