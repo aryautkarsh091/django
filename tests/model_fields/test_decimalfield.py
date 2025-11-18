@@ -82,6 +82,18 @@ class DecimalFieldTests(TestCase):
         with self.assertRaisesMessage(ValidationError, expected_message):
             field.clean(Decimal('999'), None)
 
+    def test_to_python_with_invalid_types(self):
+        """
+        DecimalField.to_python() should raise ValidationError (not TypeError)
+        for invalid types like dict or list.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number.'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'key': 'value'})
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python([1, 2, 3])
+
     def test_roundtrip_with_trailing_zeros(self):
         """Trailing zeros in the fractional part aren't truncated."""
         obj = Foo.objects.create(a='bar', d=Decimal('8.320'))
