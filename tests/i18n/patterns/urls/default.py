@@ -10,6 +10,8 @@ urlpatterns = [
     path('not-prefixed-include/', include('i18n.patterns.urls.included')),
     re_path(_(r'^translated/$'), view, name='no-prefix-translated'),
     re_path(_(r'^translated/(?P<slug>[\w-]+)/$'), view, name='no-prefix-translated-slug'),
+    # URL pattern with optional named groups
+    re_path(_(r'^news/(?P<year>\d{4})/(?:(?P<month>\d{2})/)?$'), view, name='news-with-optional-group'),
 ]
 
 urlpatterns += i18n_patterns(

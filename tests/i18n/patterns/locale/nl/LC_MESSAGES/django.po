@@ -25,6 +25,10 @@ msgstr "^vertaald/$"
 msgid "^translated/(?P<slug>[\\w-]+)/$"
 msgstr "^vertaald/(?P<slug>[\\w-]+)/$"
 
+#: urls/default.py:14
+msgid "^news/(?P<year>\\d{4})/(?:(?P<month>\\d{2})/)?$"
+msgstr "^nieuws/(?P<year>\\d{4})/(?:(?P<month>\\d{2})/)?$"
+
 #: urls/default.py:17
 msgid "^users/$"
 msgstr "^gebruikers/$"
