@@ -9,7 +9,7 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import Article, ArticleReference, Author, OrderedByFArticle, Reference
 
 
 class OrderingTests(TestCase):
@@ -451,6 +451,44 @@ class OrderingTests(TestCase):
         r1 = Reference.objects.create(article_id=self.a1.pk)
         r2 = Reference.objects.create(article_id=self.a2.pk)
         self.assertSequenceEqual(Reference.objects.all(), [r2, r1])
+
+    def test_related_ordering_with_expression_in_parent(self):
+        """
+        Ordering by a foreign key to a model with expressions in Meta.ordering
+        should work correctly without crashing. Expressions in the related
+        model's ordering are skipped, and only field name strings are used.
+        This is a regression test for the bug where get_order_dir was called
+        on expression objects instead of strings when following related model
+        ordering.
+        """
+        author1 = Author.objects.create(name="Author Z")
+        author2 = Author.objects.create(name="Author A")
+
+        # Article has Meta.ordering with both string fields ('-pub_date', 'headline')
+        # and expressions (F('author__name').asc(), OrderBy(F('second_author__name')))
+        # Create articles with different pub_dates and headlines for testing
+        article1 = Article.objects.create(
+            headline="Article B",
+            pub_date=datetime(2005, 7, 26),
+            author=author1
+        )
+        article2 = Article.objects.create(
+            headline="Article A",
+            pub_date=datetime(2005, 7, 27),
+            author=author2
+        )
+
+        # Create article references that order by article
+        # This should use only the string fields from Article's ordering
+        ref1 = ArticleReference.objects.create(article=article1)
+        ref2 = ArticleReference.objects.create(article=article2)
+
+        # Query should work without crashing
+        refs = list(ArticleReference.objects.all())
+        self.assertEqual(len(refs), 2)
+        # Article 2 should come first due to later pub_date (descending order)
+        self.assertEqual(refs[0].article, article2)
+        self.assertEqual(refs[1].article, article1)
 
     def test_default_ordering_by_f_expression(self):
         """F expressions can be used in Meta.ordering."""

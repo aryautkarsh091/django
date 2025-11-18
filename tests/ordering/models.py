@@ -59,3 +59,15 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ArticleReference(models.Model):
+    """
+    Model that orders by a foreign key to Article, which has expressions
+    in its Meta.ordering. This tests the fix for the bug where ordering
+    by a related model with expressions in ordering would crash.
+    """
+    article = models.ForeignKey(Article, models.CASCADE)
+
+    class Meta:
+        ordering = ('article',)

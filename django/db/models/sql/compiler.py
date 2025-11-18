@@ -722,6 +722,12 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # Skip expression objects (e.g., F() expressions, OrderBy objects)
+                # from related model ordering as they can't be properly resolved
+                # in the context of the parent query. Only field name strings
+                # can be used when following foreign key ordering.
+                if hasattr(item, 'resolve_expression'):
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results
