@@ -226,6 +226,24 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_with_none_username(self):
+        """
+        Authentication returns None when username is None without making
+        database queries or running the password hasher.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_with_none_password(self):
+        """
+        Authentication returns None when password is None without making
+        database queries or running the password hasher.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username='test', password=None))
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
@@ -629,6 +647,21 @@ class SkippedBackend:
         pass
 
 
+class CustomCredentialsBackend:
+    """
+    A backend that uses custom credentials (not username/password).
+    This simulates a scenario where ModelBackend.authenticate() would
+    be called with username=None and password=None.
+    """
+    def authenticate(self, request, token=None):
+        if token == 'valid_token':
+            try:
+                return User.objects.get(username='test')
+            except User.DoesNotExist:
+                return None
+        return None
+
+
 class AuthenticateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -650,6 +683,21 @@ class AuthenticateTests(TestCase):
         credentials as arguments.
         """
         self.assertEqual(authenticate(username='test', password='test'), self.user1)
+
+    @override_settings(AUTHENTICATION_BACKENDS=(
+        'django.contrib.auth.backends.ModelBackend',
+        'auth_tests.test_auth_backends.CustomCredentialsBackend',
+    ))
+    def test_no_query_with_custom_backend_credentials(self):
+        """
+        ModelBackend shouldn't make database queries when credentials
+        intended for another backend are provided (username=None, password=None).
+        """
+        # When using custom credentials (token), ModelBackend should not
+        # make any database queries since username and password will be None
+        with self.assertNumQueries(1):  # Only one query from CustomCredentialsBackend
+            user = authenticate(token='valid_token')
+        self.assertEqual(user, self.user1)
 
 
 class ImproperlyConfiguredUserModelTest(TestCase):
