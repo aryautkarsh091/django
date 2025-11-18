@@ -868,6 +868,43 @@ class ChangeListTests(TestCase):
             # Check only the first few characters since the UUID may have dashes.
             self.assertIn(str(a.pk)[:8], context.captured_queries[4]['sql'])
 
+    def test_get_edited_object_pks_with_regex_chars_in_prefix(self):
+        """
+        _get_edited_object_pks() shouldn't crash when the formset prefix
+        contains regex special characters (#31660).
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        # Test various regex special characters that could appear in a prefix
+        prefixes_to_test = [
+            'form.test',  # dot
+            'form[0]',    # brackets
+            'form(1)',    # parentheses
+            'form+',      # plus
+            'form*',      # asterisk
+            'form?',      # question mark
+            'form$',      # dollar sign
+            'form^',      # caret
+            'form|test',  # pipe
+        ]
+
+        for prefix in prefixes_to_test:
+            with self.subTest(prefix=prefix):
+                data = {
+                    f'{prefix}-TOTAL_FORMS': '2',
+                    f'{prefix}-INITIAL_FORMS': '2',
+                    f'{prefix}-0-uuid': str(a.pk),
+                    f'{prefix}-1-uuid': str(b.pk),
+                }
+                changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+                m = SwallowAdmin(Swallow, custom_site)
+                request = self.factory.post(changelist_url, data=data)
+                # This should not raise an error even with regex special chars
+                pks = m._get_edited_object_pks(request, prefix)
+                self.assertEqual(len(pks), 2)
+                self.assertIn(str(a.pk), pks)
+                self.assertIn(str(b.pk), pks)
+
     def test_deterministic_order_for_unordered_model(self):
         """
         The primary key is used in the ordering of the changelist's results to
