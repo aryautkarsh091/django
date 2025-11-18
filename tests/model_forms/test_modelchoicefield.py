@@ -353,3 +353,95 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false(self):
+        """
+        RadioSelect widget with required=True should not show a blank option.
+        Unlike Select widget where blank option is idiomatic, RadioSelect has
+        an inherent unfilled state that makes the "-------" option look
+        suspiciously like a valid choice.
+        """
+        # Test with ModelChoiceField directly
+        field = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        # Should not have an empty choice
+        self.assertNotIn(('', '---------'), choices)
+
+        # Test with RadioSelect instance
+        field_instance = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=True
+        )
+        self.assertIsNone(field_instance.empty_label)
+        choices_instance = list(field_instance.choices)
+        self.assertNotIn(('', '---------'), choices_instance)
+
+        # Test with required=False should still show blank option
+        field_not_required = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=False
+        )
+        self.assertEqual(field_not_required.empty_label, '---------')
+        choices_not_required = list(field_not_required.choices)
+        self.assertIn(('', '---------'), choices_not_required)
+
+    def test_radioselect_blank_false_modelform(self):
+        """
+        Test that ModelForm with RadioSelect widget for a required ForeignKey
+        (blank=False) does not show a blank option.
+        """
+        from .models import Article
+
+        class ArticleForm(forms.ModelForm):
+            class Meta:
+                model = Article
+                fields = ['writer']
+                widgets = {'writer': forms.RadioSelect()}
+
+        form = ArticleForm()
+        # The writer field should not have empty_label since blank=False on the model
+        self.assertIsNone(form.fields['writer'].empty_label)
+
+        # Verify the rendered HTML doesn't contain a blank option
+        html = str(form['writer'])
+        # Should not have value="" with ---------
+        self.assertNotIn('value=""', html)
+
+    def test_select_widget_still_shows_blank_option(self):
+        """
+        Test that Select widget (not RadioSelect) still shows blank option
+        when required=True. This is the expected behavior for Select widgets.
+        """
+        # With default Select widget, blank option should still be shown
+        field_select = forms.ModelChoiceField(
+            Category.objects.all(),
+            required=True
+        )
+        # Select widget should have empty_label even when required
+        # (when initial is None)
+        self.assertEqual(field_select.empty_label, '---------')
+        choices_select = list(field_select.choices)
+        self.assertIn(('', '---------'), choices_select)
+
+    def test_radioselect_with_initial(self):
+        """
+        Test RadioSelect with initial value set. Should not show blank option
+        when required=True even with initial value.
+        """
+        field = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True,
+            initial=self.c1.pk
+        )
+        # Should not have empty_label
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        self.assertNotIn(('', '---------'), choices)
