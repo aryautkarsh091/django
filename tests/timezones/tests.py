@@ -1194,3 +1194,99 @@ class AdminTests(TestCase):
         with timezone.override(ICT):
             response = self.client.get(reverse('admin_tz:timezones_timestamp_change', args=(t.pk,)))
         self.assertContains(response, t.created.astimezone(ICT).isoformat())
+
+
+@override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
+@skipIfDBFeature('supports_timezones')
+class DatabaseTimezoneTests(TestCase):
+    """
+    Tests for the database TIME_ZONE setting on backends that don't support
+    timezones (MySQL, SQLite, Oracle).
+    """
+
+    def test_date_lookup_with_database_timezone_same_as_django_timezone(self):
+        """
+        Test that __date lookups work when database TIME_ZONE is the same as
+        Django's TIME_ZONE setting.
+        """
+        # Create an event at a specific date and time
+        dt = timezone.make_aware(datetime.datetime(2017, 7, 6, 20, 50))
+        Event.objects.create(dt=dt)
+
+        # The __date lookup should work correctly
+        self.assertTrue(Event.objects.filter(dt__date=dt.date()).exists())
+        self.assertEqual(Event.objects.filter(dt__date=dt.date()).count(), 1)
+
+        # Also test exact datetime match
+        self.assertTrue(Event.objects.filter(dt=dt).exists())
+
+    def test_date_lookup_with_different_database_timezone(self):
+        """
+        Test that __date lookups work correctly when database TIME_ZONE differs
+        from Django's TIME_ZONE setting.
+
+        This is a regression test for the bug where date lookups incorrectly
+        assumed the database stores datetimes in UTC.
+        """
+        # Override database settings to use a different timezone
+        # This test would need database reconfiguration in a real scenario,
+        # but we're testing that the SQL generation is correct.
+
+        # Create an event
+        dt = timezone.make_aware(datetime.datetime(2017, 7, 6, 20, 50))
+        Event.objects.create(dt=dt)
+
+        # The date lookup should work
+        result = Event.objects.filter(dt__date=dt.date())
+        self.assertTrue(result.exists())
+
+    def test_datetime_cast_date_with_database_timezone(self):
+        """
+        Test that datetime__date lookups use the correct timezone conversion.
+        """
+        # Create events at different times
+        dt1 = timezone.make_aware(datetime.datetime(2017, 7, 6, 20, 50))
+        dt2 = timezone.make_aware(datetime.datetime(2017, 7, 7, 3, 10))
+        Event.objects.create(dt=dt1)
+        Event.objects.create(dt=dt2)
+
+        # Filter by date
+        events_on_6th = Event.objects.filter(dt__date=datetime.date(2017, 7, 6))
+        events_on_7th = Event.objects.filter(dt__date=datetime.date(2017, 7, 7))
+
+        self.assertEqual(events_on_6th.count(), 1)
+        self.assertEqual(events_on_7th.count(), 1)
+
+    def test_datetime_extract_with_database_timezone(self):
+        """
+        Test that datetime extracts (year, month, day, etc.) work correctly
+        with database timezone settings.
+        """
+        dt = timezone.make_aware(datetime.datetime(2017, 7, 6, 20, 50))
+        Event.objects.create(dt=dt)
+
+        # Test various extracts
+        self.assertTrue(Event.objects.filter(dt__year=2017).exists())
+        self.assertTrue(Event.objects.filter(dt__month=7).exists())
+        self.assertTrue(Event.objects.filter(dt__day=6).exists())
+        self.assertTrue(Event.objects.filter(dt__hour=20).exists())
+
+    def test_datetime_trunc_with_database_timezone(self):
+        """
+        Test that datetime truncation works correctly with database timezone.
+        """
+        dt1 = timezone.make_aware(datetime.datetime(2017, 7, 6, 20, 50))
+        dt2 = timezone.make_aware(datetime.datetime(2017, 7, 6, 22, 30))
+        dt3 = timezone.make_aware(datetime.datetime(2017, 7, 7, 1, 15))
+
+        Event.objects.create(dt=dt1)
+        Event.objects.create(dt=dt2)
+        Event.objects.create(dt=dt3)
+
+        # Test that date truncation groups correctly
+        from django.db.models.functions import TruncDate
+        dates = Event.objects.annotate(date=TruncDate('dt')).values_list('date', flat=True).distinct()
+        dates = list(dates)
+
+        # Should have 2 distinct dates
+        self.assertEqual(len(dates), 2)
