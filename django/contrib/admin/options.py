@@ -2111,42 +2111,60 @@ class InlineModelAdmin(BaseModelAdmin):
             queryset = queryset.none()
         return queryset
 
+    def _get_related_model_opts_for_auto_created(self):
+        """
+        Return the model options for the related model in an auto-created
+        many-to-many intermediate model.
+        """
+        opts = self.opts
+        # The model was auto-created as intermediary for a many-to-many
+        # relationship; find the target model (not the parent model).
+        for field in opts.fields:
+            if field.remote_field and field.remote_field.model != self.parent_model:
+                return field.remote_field.model._meta
+        # This shouldn't happen, but fallback to self.opts for safety
+        return opts
+
     def has_add_permission(self, request, obj):
         if self.opts.auto_created:
             # We're checking the rights to an auto-created intermediate model,
             # which doesn't have its own individual permissions. The user needs
-            # to have the view permission for the related model in order to
-            # be able to do anything with the intermediate model.
-            return self.has_view_permission(request, obj)
+            # to have the change permission for the related model in order to
+            # be able to add to the M2M relationship.
+            opts = self._get_related_model_opts_for_auto_created()
+            codename = get_permission_codename('change', opts)
+            return request.user.has_perm('%s.%s' % (opts.app_label, codename))
         return super().has_add_permission(request)
 
     def has_change_permission(self, request, obj=None):
         if self.opts.auto_created:
             # We're checking the rights to an auto-created intermediate model,
             # which doesn't have its own individual permissions. The user needs
-            # to have the view permission for the related model in order to
-            # be able to do anything with the intermediate model.
-            return self.has_view_permission(request, obj)
+            # to have the change permission for the related model in order to
+            # be able to change the M2M relationship.
+            opts = self._get_related_model_opts_for_auto_created()
+            codename = get_permission_codename('change', opts)
+            return request.user.has_perm('%s.%s' % (opts.app_label, codename))
         return super().has_change_permission(request)
 
     def has_delete_permission(self, request, obj=None):
         if self.opts.auto_created:
             # We're checking the rights to an auto-created intermediate model,
             # which doesn't have its own individual permissions. The user needs
-            # to have the view permission for the related model in order to
-            # be able to do anything with the intermediate model.
-            return self.has_view_permission(request, obj)
+            # to have the change permission for the related model in order to
+            # be able to delete from the M2M relationship.
+            opts = self._get_related_model_opts_for_auto_created()
+            codename = get_permission_codename('change', opts)
+            return request.user.has_perm('%s.%s' % (opts.app_label, codename))
         return super().has_delete_permission(request, obj)
 
     def has_view_permission(self, request, obj=None):
         if self.opts.auto_created:
-            opts = self.opts
-            # The model was auto-created as intermediary for a many-to-many
-            # Many-relationship; find the target model.
-            for field in opts.fields:
-                if field.remote_field and field.remote_field.model != self.parent_model:
-                    opts = field.remote_field.model._meta
-                    break
+            # We're checking the rights to an auto-created intermediate model,
+            # which doesn't have its own individual permissions. The user needs
+            # to have the view or change permission for the related model in
+            # order to view the M2M relationship.
+            opts = self._get_related_model_opts_for_auto_created()
             return (
                 request.user.has_perm('%s.%s' % (opts.app_label, get_permission_codename('view', opts))) or
                 request.user.has_perm('%s.%s' % (opts.app_label, get_permission_codename('change', opts)))
