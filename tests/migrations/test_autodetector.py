@@ -821,6 +821,36 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
 
+    def test_alter_field_to_fk_dependency(self):
+        """
+        #23938 - Tests that changing a UUIDField (or any non-relation field) to
+        a ForeignKey properly adds dependencies on the related model.
+        """
+        before = [
+            ModelState("testapp1", "App1", [
+                ("id", models.UUIDField(primary_key=True)),
+                ("another_app", models.UUIDField(null=True, blank=True)),
+            ]),
+            ModelState("testapp2", "App2", [
+                ("id", models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState("testapp1", "App1", [
+                ("id", models.UUIDField(primary_key=True)),
+                ("another_app", models.ForeignKey("testapp2.App2", models.SET_NULL, null=True, blank=True)),
+            ]),
+            ModelState("testapp2", "App2", [
+                ("id", models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp1', 1)
+        self.assertOperationTypes(changes, 'testapp1', 0, ["AlterField"])
+        # The alteration should have a dependency on testapp2
+        self.assertMigrationDependencies(changes, 'testapp1', 0, [('testapp2', '__first__')])
+
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
         changes = self.get_changes(
