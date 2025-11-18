@@ -113,3 +113,39 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        Test that resolve_lookup_value preserves the input iterable type.
+        Regression test for ticket where lists were being coerced to tuples,
+        breaking exact value queries for fields like PickledField.
+        """
+        query = Query(Author)
+
+        # Test with list - should remain a list
+        input_list = [1, 2, 3]
+        result_list = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result_list, list)
+        self.assertEqual(result_list, [1, 2, 3])
+
+        # Test with tuple - should remain a tuple
+        input_tuple = (4, 5, 6)
+        result_tuple = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result_tuple, tuple)
+        self.assertEqual(result_tuple, (4, 5, 6))
+
+        # Test with list containing expressions
+        input_with_expr = [F('num'), 2, 3]
+        result_with_expr = query.resolve_lookup_value(
+            input_with_expr, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result_with_expr, list)
+        self.assertEqual(len(result_with_expr), 3)
+        # The F expression gets resolved, check that it's been processed
+        self.assertTrue(hasattr(result_with_expr[0], 'alias'))
+        self.assertEqual(result_with_expr[1], 2)
+        self.assertEqual(result_with_expr[2], 3)
