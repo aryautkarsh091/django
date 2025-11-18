@@ -254,6 +254,45 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        """
+        call_command() should handle required mutually exclusive group options
+        passed as keyword arguments.
+        """
+        out = StringIO()
+        # Test passing shop_id as a keyword argument
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test passing shop_name as a keyword argument
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_positional_args(self):
+        """
+        call_command() should handle required mutually exclusive group options
+        passed as positional arguments (the old way that works).
+        """
+        out = StringIO()
+        # Test passing shop-id as a positional argument
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test passing shop as a positional argument
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_no_options(self):
+        """
+        call_command() should raise an error when no option from a required
+        mutually exclusive group is provided.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive')
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
