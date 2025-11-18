@@ -1071,6 +1071,26 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_query_result(self):
+        """
+        Regression test for #31367. _cull should not crash when
+        cache_key_culling_sql returns no rows (e.g., due to race conditions
+        or when the table becomes empty during culling).
+        """
+        cull_cache = caches['cull']
+
+        # Mock the culling SQL to return no rows
+        with mock.patch.object(
+            connection.ops, 'cache_key_culling_sql',
+            return_value="SELECT cache_key FROM %s WHERE 1=0"  # Query that returns no rows
+        ):
+            # Populate cache to trigger culling
+            for i in range(35):  # MAX_ENTRIES is 30, so this will trigger _cull
+                cull_cache.set('cull%d' % i, 'value', 1000)
+
+            # The test passes if no exception is raised
+            # Previously this would raise: TypeError: 'NoneType' object is not subscriptable
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
