@@ -1194,3 +1194,95 @@ class AdminTests(TestCase):
         with timezone.override(ICT):
             response = self.client.get(reverse('admin_tz:timezones_timestamp_change', args=(t.pk,)))
         self.assertContains(response, t.created.astimezone(ICT).isoformat())
+
+
+@skipIfDBFeature('supports_timezones')
+@override_settings(USE_TZ=True, TIME_ZONE='Europe/Paris')
+class DatabaseTimezoneTests(TestCase):
+    """
+    Tests for the database-specific TIME_ZONE setting.
+    
+    This is relevant for backends that don't support timezones (MySQL, SQLite, Oracle).
+    When USE_TZ=True, datetimes are stored in the database as naive values in the
+    timezone specified by the database's TIME_ZONE setting. When querying with
+    datetime lookups, Django needs to convert from the database timezone to the
+    app timezone for filtering.
+    """
+    
+    databases = {'default'}
+    
+    def test_date_lookup_with_database_timezone(self):
+        """
+        Test that __date lookups work correctly when the database TIME_ZONE
+        differs from the app TIME_ZONE.
+        
+        This is a regression test for #28187.
+        """
+        # Create a datetime that's 2017-07-06 20:50:00 in Paris time
+        dt = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 20, 50),
+            timezone=pytz.timezone('Europe/Paris')
+        )
+        Event.objects.create(dt=dt)
+        
+        # Query by date should work
+        result = Event.objects.filter(dt__date=dt.date())
+        self.assertEqual(result.count(), 1)
+        
+        # The returned object should match
+        event = result.first()
+        self.assertEqual(event.dt, dt)
+    
+    def test_date_lookup_with_same_database_and_app_timezone(self):
+        """
+        Test that __date lookups work when database and app timezones are the same.
+        """
+        # Temporarily set the database timezone to match the app timezone
+        with self.settings(DATABASES={
+            'default': {
+                **connection.settings_dict,
+                'TIME_ZONE': 'Europe/Paris',
+            }
+        }):
+            # Create a datetime that's 2017-07-06 20:50:00 in Paris time
+            dt = timezone.make_aware(
+                datetime.datetime(2017, 7, 6, 20, 50),
+                timezone=pytz.timezone('Europe/Paris')
+            )
+            Event.objects.create(dt=dt)
+            
+            # Query by date should work
+            result = Event.objects.filter(dt__date=dt.date())
+            self.assertEqual(result.count(), 1)
+            
+            # The returned object should match
+            event = result.first()
+            self.assertEqual(event.dt, dt)
+    
+    def test_date_lookup_near_midnight(self):
+        """
+        Test __date lookups near midnight when timezones differ.
+        
+        This tests the edge case where a datetime might be on different
+        dates in different timezones.
+        """
+        # Create a datetime that's 2017-07-06 23:30:00 in Paris time
+        # This is 2017-07-06 21:30:00 UTC
+        dt_paris = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 23, 30),
+            timezone=pytz.timezone('Europe/Paris')
+        )
+        Event.objects.create(dt=dt_paris)
+        
+        # In Paris, this should match July 6th
+        result = Event.objects.filter(dt__date=datetime.date(2017, 7, 6))
+        self.assertEqual(result.count(), 1)
+        
+        # In UTC, this should also match July 6th (since it's 21:30 UTC)
+        with timezone.override(pytz.UTC):
+            result = Event.objects.filter(dt__date=datetime.date(2017, 7, 6))
+            self.assertEqual(result.count(), 1)
+        
+        # But it shouldn't match July 7th in Paris
+        result = Event.objects.filter(dt__date=datetime.date(2017, 7, 7))
+        self.assertEqual(result.count(), 0)
