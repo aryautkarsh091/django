@@ -175,6 +175,51 @@ class ModelInheritanceTests(TestCase):
         self.assertIs(C._meta.parents[A], C._meta.get_field('a'))
 
     @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_o2o_fields(self):
+        """
+        Test that when a child model has multiple OneToOneFields to the same
+        parent model, the one with parent_link=True is correctly identified
+        as the parent link, regardless of field declaration order.
+
+        Regression test for a bug where the order of field declaration would
+        cause an ImproperlyConfigured error when the parent_link field was
+        declared after a regular OneToOneField to the same parent.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test case 1: parent_link field declared AFTER regular OneToOneField
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking1', on_delete=models.PROTECT
+            )
+
+        # Test case 2: parent_link field declared BEFORE regular OneToOneField
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking2', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # Both should work and use the field with parent_link=True as the parent link
+        self.assertIs(
+            Picking1._meta.parents[Document],
+            Picking1._meta.get_field('document_ptr')
+        )
+        self.assertIs(
+            Picking2._meta.parents[Document],
+            Picking2._meta.get_field('document_ptr')
+        )
+        # The parent link should be the primary key
+        self.assertEqual(Picking1._meta.pk.name, 'document_ptr')
+        self.assertEqual(Picking2._meta.pk.name, 'document_ptr')
+
+    @isolate_apps('model_inheritance')
     def test_init_subclass(self):
         saved_kwargs = {}
 
