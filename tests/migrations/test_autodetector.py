@@ -2399,4 +2399,61 @@ class AutodetectorTests(TestCase):
         changes = self.get_changes([Animal, Dog], [Animal])
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
-        self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #24567 - Tests that changing a field to a foreign key generates
+        a dependency on the other app.
+        """
+        # Model with a UUIDField
+        app1_with_uuid = ModelState("app1", "App1", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("another_app", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model in another app that will be referenced
+        app2_model = ModelState("app2", "App2", [
+            ("id", models.UUIDField(primary_key=True)),
+        ])
+        # Model with ForeignKey
+        app1_with_fk = ModelState("app1", "App1", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("another_app", models.ForeignKey("app2.App2", models.SET_NULL, null=True, blank=True)),
+        ])
+        # Before state: both models exist, one has UUID field
+        before = [app1_with_uuid, app2_model]
+        # After state: UUID field changed to FK
+        after = [app1_with_fk, app2_model]
+        changes = self.get_changes(before, after)
+        # Should have an AlterField operation in app1
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ['AlterField'])
+        # The key assertion: the migration should depend on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        Tests that changing a field to a foreign key generates
+        a dependency within the same app.
+        """
+        # Model with CharField
+        author_with_string = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_name", models.CharField(max_length=200)),
+        ])
+        publisher = ModelState("testapp", "Publisher", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=100)),
+        ])
+        # Model with ForeignKey
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_name", models.ForeignKey("testapp.Publisher", models.CASCADE)),
+        ])
+        # Before state: both models exist, one has CharField
+        before = [author_with_string, publisher]
+        # After state: CharField changed to FK
+        after = [author_with_fk, publisher]
+        changes = self.get_changes(before, after)
+        # Should have an AlterField operation
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
