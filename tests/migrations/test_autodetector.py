@@ -2454,3 +2454,37 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_mti_inheritance_field_move_to_subclass(self):
+        """
+        Test that when a field is moved from a parent model to a child model,
+        the RemoveField operation is generated before the CreateModel operation
+        to avoid field name clashes during migration.
+        Regression test for moving fields to subclasses.
+        """
+        # Initial state: Readable model with 'title' field
+        before_readable = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # New state: Readable without 'title', and Book (subclass) with 'title'
+        after_readable = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        after_book = ModelState('app', 'Book', [
+            ("readable_ptr", models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                auto_created=True,
+                parent_link=True,
+                primary_key=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([before_readable], [after_readable, after_book])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
