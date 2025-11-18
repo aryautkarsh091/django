@@ -2400,3 +2400,69 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency(self):
+        """
+        #24243 - Tests autodetector correct adds dependencies when changing
+        a UUIDField or any non-relational field to a foreign key.
+        """
+        # Model with a UUIDField
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model with a ForeignKey instead of UUIDField
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_id", models.ForeignKey("testapp.Publisher", models.SET_NULL, null=True, blank=True)),
+        ])
+        # The related Publisher model
+        publisher = ModelState("testapp", "Publisher", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("name", models.CharField(max_length=100)),
+        ])
+        # Generate changes: alter the field from UUID to FK
+        changes = self.get_changes([author_with_uuid, publisher], [author_with_fk, publisher])
+        # Should generate one migration for testapp
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        # Should have an AlterField operation
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name='publisher_id')
+        # Verify the AlterField operation has the dependency on Publisher model in its _auto_deps
+        alter_field_op = changes['testapp'][0].operations[0]
+        self.assertEqual(alter_field_op._auto_deps, [('testapp', 'Publisher', None, True)])
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #24243 - Tests autodetector adds cross-app dependencies when changing
+        a non-relational field to a foreign key that points to another app.
+        """
+        # Model with an IntegerField
+        author_with_int = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.IntegerField(null=True)),
+        ])
+        # Model with a ForeignKey to another app instead of IntegerField
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True)),
+        ])
+        # The related Book model in another app
+        book = ModelState("otherapp", "Book", [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=100)),
+        ])
+        # Generate changes: alter the field from IntegerField to FK
+        changes = self.get_changes([author_with_int, book], [author_with_fk, book])
+        # Should generate one migration for testapp
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        # Should have an AlterField operation
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name='book_id')
+        # Verify the AlterField operation has the cross-app dependency
+        alter_field_op = changes['testapp'][0].operations[0]
+        self.assertEqual(alter_field_op._auto_deps, [('otherapp', 'Book', None, True)])
