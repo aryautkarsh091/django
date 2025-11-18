@@ -689,7 +689,7 @@ class QuerySet:
         """
         assert not self.query.is_sliced, \
             "Cannot use 'limit' or 'offset' with in_bulk"
-        if field_name != 'pk' and not self.model._meta.get_field(field_name).unique:
+        if field_name != 'pk' and not self._is_unique_field(field_name):
             raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
         if id_list is not None:
             if not id_list:
@@ -1238,6 +1238,26 @@ class QuerySet:
         return query.get_compiler(using=using).execute_sql(returning_fields)
     _insert.alters_data = True
     _insert.queryset_only = False
+
+    def _is_unique_field(self, field_name):
+        """
+        Check if a field is unique, either via field's unique=True or via a
+        UniqueConstraint with a single field and no condition.
+        """
+        field = self.model._meta.get_field(field_name)
+        if field.unique:
+            return True
+        # Check for UniqueConstraint on this single field without condition
+        for constraint in self.model._meta.constraints:
+            from django.db.models import UniqueConstraint
+            if (
+                isinstance(constraint, UniqueConstraint) and
+                len(constraint.fields) == 1 and
+                constraint.fields[0] == field_name and
+                constraint.condition is None
+            ):
+                return True
+        return False
 
     def _batched_insert(self, objs, fields, batch_size, ignore_conflicts=False):
         """
