@@ -456,6 +456,17 @@ class AutodetectorTests(TestCase):
         "unique_together": {("parent", "knight")},
         "indexes": [models.Index(fields=["parent", "knight"], name='rabbit_circular_fk_index')],
     })
+    # Model states for testing UUID to FK conversion
+    author_with_uuid_field = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("book_id", models.UUIDField(null=True, blank=True)),
+    ])
+    author_with_book_fk = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+    ])
 
     def repr_changes(self, changes, include_dependencies=False):
         output = ""
@@ -2250,6 +2261,43 @@ class AutodetectorTests(TestCase):
         self.assertOperationTypes(changes, 'testapp', 0, ["AddField"])
         self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book")
         self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        AlterField from non-FK to FK should create dependencies on other app
+        models. Changing a UUIDField to a ForeignKey should add a dependency.
+        """
+        changes = self.get_changes(
+            [self.author_with_uuid_field, self.book],
+            [self.author_with_book_fk, self.book]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        AlterField from non-FK to FK should create dependencies when both
+        models are in the same app.
+        """
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.UUIDField(null=True)),
+        ])
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.ForeignKey("testapp.Publisher", models.SET_NULL, null=True)),
+        ])
+        changes = self.get_changes(
+            [author_with_uuid, self.publisher],
+            [author_with_fk, self.publisher]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id")
 
     def test_circular_dependency_mixed_addcreate(self):
         """
