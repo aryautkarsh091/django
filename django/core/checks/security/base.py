@@ -102,13 +102,6 @@ W021 = Warning(
     id='security.W021',
 )
 
-W022 = Warning(
-    'You have not set the SECURE_REFERRER_POLICY setting. Without this, your '
-    'site will not send a Referrer-Policy header. You should consider '
-    'enabling this header to protect user privacy.',
-    id='security.W022',
-)
-
 E023 = Error(
     'You have set the SECURE_REFERRER_POLICY setting to an invalid value.',
     hint='Valid values are: {}.'.format(', '.join(sorted(REFERRER_POLICY_VALUES))),
@@ -213,13 +206,12 @@ def check_allowed_hosts(app_configs, **kwargs):
 @register(Tags.security, deploy=True)
 def check_referrer_policy(app_configs, **kwargs):
     if _security_middleware():
-        if settings.SECURE_REFERRER_POLICY is None:
-            return [W022]
-        # Support a comma-separated string or iterable of values to allow fallback.
-        if isinstance(settings.SECURE_REFERRER_POLICY, str):
-            values = {v.strip() for v in settings.SECURE_REFERRER_POLICY.split(',')}
-        else:
-            values = set(settings.SECURE_REFERRER_POLICY)
-        if not values <= REFERRER_POLICY_VALUES:
-            return [E023]
+        if settings.SECURE_REFERRER_POLICY is not None:
+            # Support a comma-separated string or iterable of values to allow fallback.
+            if isinstance(settings.SECURE_REFERRER_POLICY, str):
+                values = {v.strip() for v in settings.SECURE_REFERRER_POLICY.split(',')}
+            else:
+                values = set(settings.SECURE_REFERRER_POLICY)
+            if not values <= REFERRER_POLICY_VALUES:
+                return [E023]
     return []

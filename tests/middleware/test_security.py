@@ -255,3 +255,10 @@ class SecurityMiddlewareTest(SimpleTestCase):
         """
         response = self.process_response(headers={'Referrer-Policy': 'unsafe-url'})
         self.assertEqual(response['Referrer-Policy'], 'unsafe-url')
+
+    def test_referrer_policy_default(self):
+        """
+        With the default SECURE_REFERRER_POLICY setting ('same-origin'),
+        the middleware adds "Referrer-Policy: same-origin" to the response.
+        """
+        self.assertEqual(self.process_response()['Referrer-Policy'], 'same-origin')
