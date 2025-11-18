@@ -600,6 +600,56 @@ class ModelFormBaseTest(TestCase):
         self.assertIsInstance(mf1.fields['active'].widget, forms.CheckboxInput)
         self.assertIs(m1._meta.get_field('active').get_default(), True)
 
+    def test_cleaned_data_overrides_default_for_missing_field(self):
+        """
+        Test that cleaned_data can override model field defaults even when
+        the field wasn't in the POST data.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=255, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('mode',)
+
+            def clean(self):
+                # Set a value in cleaned_data for a field that wasn't in POST data
+                # Use 'de' which is a valid choice ('di' is the default)
+                self.cleaned_data['mode'] = 'de'
+                return self.cleaned_data
+
+        # Field not in POST data, but clean() sets it in cleaned_data
+        mf1 = PubForm({})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # Should use the value from cleaned_data, not the model default
+        self.assertEqual(m1.mode, 'de')
+        self.assertNotEqual(m1.mode, 'di')  # 'di' is the model default
+
+    def test_cleaned_data_overrides_default_in_clean_method(self):
+        """
+        Test that modifying cleaned_data in clean_<field>() overrides defaults.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=255, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('mode',)
+
+            def clean_mode(self):
+                # Derive mode from some other logic
+                # Use 'de' which is a valid choice (different from default 'di')
+                return 'de'
+
+        # Field not in POST data
+        mf1 = PubForm({})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # Should use the value from clean_mode(), not the model default
+        self.assertEqual(m1.mode, 'de')
+        self.assertNotEqual(m1.mode, 'di')  # 'di' is the model default
+
     def test_default_not_populated_on_checkboxselectmultiple(self):
         class PubForm(forms.ModelForm):
             mode = forms.CharField(required=False, widget=forms.CheckboxSelectMultiple)
