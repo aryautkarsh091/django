@@ -87,3 +87,14 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_filter(self):
+        """
+        Test that Count with both distinct=True and filter produces valid SQL.
+        Regression test for the missing space between DISTINCT and CASE.
+        """
+        # This should produce: COUNT(DISTINCT CASE WHEN ...)
+        # not: COUNT(DISTINCTCASE WHEN ...)
+        agg = Count('friends', filter=Q(friends__age__gte=40), distinct=True)
+        result = Author.objects.filter(name='test').aggregate(count=agg)
+        self.assertEqual(result['count'], 2)
