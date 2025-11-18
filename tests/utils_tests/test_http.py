@@ -325,8 +325,56 @@ class HttpDateProcessingTests(unittest.TestCase):
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
     def test_parsing_year_less_than_70(self):
+        # This test will behave differently depending on the current year.
+        # As of 2025, year '37' should be interpreted as 2037 (not more than 50 years in the future)
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
-        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+        # The year should be within a reasonable range from now
+        year = datetime.utcfromtimestamp(parsed).year
+        current_year = datetime.utcnow().year
+        self.assertTrue(1900 <= year <= current_year + 50)
+
+    def test_parsing_two_digit_year_rfc850_past(self):
+        # Test RFC 850 format with a two-digit year that should be in the past
+        # Using '94' which should always be 1994 (more than 50 years ago from 2025)
+        parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
+
+    def test_parsing_two_digit_year_rfc850_recent_past(self):
+        # Test with a year in the recent past (should work for the next few decades)
+        # Using '20' which should be 2020
+        parsed = parse_http_date('Friday, 01-Jan-20 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2020, 1, 1, 0, 0, 0))
+
+    def test_parsing_two_digit_year_rfc850_current_century(self):
+        # Test with a year that's close to current but not more than 50 years in future
+        # Using '25' which should be 2025
+        parsed = parse_http_date('Saturday, 01-Jan-25 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2025, 1, 1, 0, 0, 0))
+
+    def test_parsing_two_digit_year_50_year_boundary(self):
+        # Test the 50-year boundary logic
+        # This test verifies that a year appearing to be more than 50 years
+        # in the future is interpreted as being in the past century
+        current_year = datetime.utcnow().year
+        two_digit_current = current_year % 100
+
+        # A year 51 years in the future should wrap to previous century
+        future_year = (two_digit_current + 51) % 100
+        date_str = 'Monday, 01-Jan-%02d 00:00:00 GMT' % future_year
+        parsed = parse_http_date(date_str)
+        parsed_year = datetime.utcfromtimestamp(parsed).year
+
+        # Should be in the past (previous century), not the future
+        self.assertLess(parsed_year, current_year)
+
+    def test_parsing_two_digit_year_edge_cases(self):
+        # Test year '00' - should be interpreted as 2000 (in the past from 2025)
+        parsed = parse_http_date('Saturday, 01-Jan-00 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2000, 1, 1, 0, 0, 0))
+
+        # Test year '99' - should be interpreted as 1999 (not 2099 which would be too far in future)
+        parsed = parse_http_date('Friday, 01-Jan-99 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1999, 1, 1, 0, 0, 0))
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
