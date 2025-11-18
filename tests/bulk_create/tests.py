@@ -1,4 +1,5 @@
 from operator import attrgetter
+from unittest import mock
 
 from django.db import IntegrityError, NotSupportedError, connection
 from django.db.models import FileField, Value
@@ -305,3 +306,29 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        batch_size parameter should not override the maximum batch size
+        supported by the database backend, similar to bulk_update behavior.
+        """
+        # Mock bulk_batch_size to return a small max batch size
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(10)]
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=2,
+        ) as mock_bulk_batch_size:
+            # User requests batch_size of 5, but max is 2, so it should use 2
+            with override_settings(DEBUG=True):
+                connection.queries_log.clear()
+                TwoFields.objects.bulk_create(objs, batch_size=5)
+                # Should create 5 batches of 2 objects each (10 / 2 = 5)
+                self.assertEqual(len(connection.queries), 5)
+
+            # Verify bulk_batch_size was called
+            self.assertTrue(mock_bulk_batch_size.called)
+
+        # Verify all objects were created
+        self.assertEqual(TwoFields.objects.count(), 10)
