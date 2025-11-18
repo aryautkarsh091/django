@@ -235,6 +235,20 @@ class SomeChildModelInline(admin.TabularInline):
     readonly_fields = ('readonly_field',)
 
 
+# Test for get_inlines() hook
+class Holder2AdminWithGetInlines(admin.ModelAdmin):
+    inlines = [InnerInline2]
+
+    def get_inlines(self, request, obj=None):
+        # Return different inlines based on whether obj exists (add vs change)
+        if obj is None:
+            # On add, return only InnerInline2
+            return [InnerInline2]
+        else:
+            # On change, return both InnerInline2 and InnerInline2Tabular
+            return [InnerInline2, InnerInline2Tabular]
+
+
 site.register(TitleCollection, inlines=[TitleInline])
 # Test bug #12561 and #12778
 # only ModelAdmin media

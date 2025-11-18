@@ -6,7 +6,10 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from .admin import InnerInline, site as admin_site
+from .admin import (
+    Holder2AdminWithGetInlines, InnerInline, InnerInline2,
+    InnerInline2Tabular, site as admin_site,
+)
 from .models import (
     Author, BinaryTree, Book, Chapter, Child, ChildModel1, ChildModel2,
     Fashionista, FootNote, Holder, Holder2, Holder3, Holder4, Inner, Inner2,
@@ -1024,3 +1027,81 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class GetInlinesTest(TestDataMixin, TestCase):
+    """
+    Test the get_inlines() hook functionality.
+    """
+    factory = RequestFactory()
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.holder2 = Holder2.objects.create(dummy=42)
+
+    def test_get_inlines_returns_inlines_by_default(self):
+        """
+        get_inlines() returns the inlines attribute by default.
+        """
+        model_admin = Holder2AdminWithGetInlines(Holder2, admin_site)
+        request = self.factory.get('/admin/')
+        request.user = self.superuser
+
+        # Test on add view (obj=None)
+        inlines = model_admin.get_inlines(request, obj=None)
+        self.assertEqual(inlines, [InnerInline2])
+
+    def test_get_inlines_with_obj(self):
+        """
+        get_inlines() can return different inlines based on obj.
+        """
+        model_admin = Holder2AdminWithGetInlines(Holder2, admin_site)
+        request = self.factory.get('/admin/')
+        request.user = self.superuser
+
+        # Test on change view (obj exists)
+        inlines = model_admin.get_inlines(request, obj=self.holder2)
+        self.assertEqual(inlines, [InnerInline2, InnerInline2Tabular])
+
+    def test_get_inline_instances_uses_get_inlines(self):
+        """
+        get_inline_instances() uses get_inlines() hook.
+        """
+        model_admin = Holder2AdminWithGetInlines(Holder2, admin_site)
+        request = self.factory.get('/admin/')
+        request.user = self.superuser
+
+        # Test on add view - should have 1 inline
+        inline_instances = model_admin.get_inline_instances(request, obj=None)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], InnerInline2)
+
+        # Test on change view - should have 2 inlines
+        inline_instances = model_admin.get_inline_instances(request, obj=self.holder2)
+        self.assertEqual(len(inline_instances), 2)
+        self.assertIsInstance(inline_instances[0], InnerInline2)
+        self.assertIsInstance(inline_instances[1], InnerInline2Tabular)
+
+    def test_get_inlines_with_request_based_logic(self):
+        """
+        get_inlines() can customize inlines based on request.
+        """
+        class CustomAdmin(ModelAdmin):
+            inlines = [InnerInline2, InnerInline2Tabular]
+
+            def get_inlines(self, request, obj=None):
+                # Return different inlines based on user
+                if request.user.is_superuser:
+                    return [InnerInline2, InnerInline2Tabular]
+                else:
+                    return [InnerInline2]
+
+        model_admin = CustomAdmin(Holder2, admin_site)
+        request = self.factory.get('/admin/')
+        request.user = self.superuser
+
+        # Superuser should get both inlines
+        inlines = model_admin.get_inlines(request, obj=None)
+        self.assertEqual(len(inlines), 2)
