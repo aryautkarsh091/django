@@ -94,11 +94,46 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # When decimal_pos is specified, extremely small numbers return zeros
+            # instead of exponential notation
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
                 self.assertEqual(nformat(Decimal(value), '.', decimal_pos), expected_value)
+
+    def test_extremely_small_decimals_with_decimal_pos(self):
+        """
+        Test that extremely small numbers are formatted as zeros when decimal_pos
+        is specified, instead of exponential notation.
+        """
+        # Numbers at the boundary (1e-199 should work, 1e-200 should return zeros)
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=5), '0.00000')
+
+        # Test with different decimal positions
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=1), '0.0')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=10), '0.0000000000')
+
+        # Test with negative numbers
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('-1e-300'), '.', decimal_pos=5), '-0.00000')
+
+        # Test with numbers that have multiple significant digits
+        self.assertEqual(nformat(Decimal('1.23e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('9.99e-201'), '.', decimal_pos=3), '0.000')
+
+        # Large exponent numbers should still use exponential notation when
+        # decimal_pos is not specified
+        self.assertEqual(nformat(Decimal('9e-999'), '.', decimal_pos=None), '9e-999')
+
+        # Test boundary cases where the number can be represented
+        self.assertEqual(nformat(Decimal('1e-2'), '.', decimal_pos=2), '0.01')
+        self.assertEqual(nformat(Decimal('1.23e-2'), '.', decimal_pos=2), '0.01')
+        self.assertEqual(nformat(Decimal('1.23e-3'), '.', decimal_pos=2), '0.00')
 
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):
