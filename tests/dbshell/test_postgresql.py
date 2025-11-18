@@ -94,3 +94,93 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db({})
         # dbshell restores the original handler.
         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+
+    def test_ssl_certificate(self):
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': 'root.crt',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
+                None,
+            )
+        )
+        # Verify that SSL environment variables are set
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.sslmode = env.get('PGSSLMODE')
+            self.sslrootcert = env.get('PGSSLROOTCERT')
+            self.sslcert = env.get('PGSSLCERT')
+            self.sslkey = env.get('PGSSLKEY')
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': 'root.crt',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            })
+        self.assertEqual(self.sslmode, 'verify-ca')
+        self.assertEqual(self.sslrootcert, 'root.crt')
+        self.assertEqual(self.sslcert, 'client.crt')
+        self.assertEqual(self.sslkey, 'client.key')
+
+    def test_ssl_certificate_with_password(self):
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.pgpassword = env.get('PGPASSWORD')
+            self.sslmode = env.get('PGSSLMODE')
+            self.sslrootcert = env.get('PGSSLROOTCERT')
+            self.sslcert = env.get('PGSSLCERT')
+            self.sslkey = env.get('PGSSLKEY')
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'password': 'somepassword',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': 'root.crt',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            })
+        self.assertEqual(self.subprocess_args, ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'])
+        self.assertEqual(self.pgpassword, 'somepassword')
+        self.assertEqual(self.sslmode, 'verify-ca')
+        self.assertEqual(self.sslrootcert, 'root.crt')
+        self.assertEqual(self.sslcert, 'client.crt')
+        self.assertEqual(self.sslkey, 'client.key')
+
+    def test_ssl_mode_only(self):
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.sslmode = env.get('PGSSLMODE')
+            self.sslrootcert = env.get('PGSSLROOTCERT')
+            self.sslcert = env.get('PGSSLCERT')
+            self.sslkey = env.get('PGSSLKEY')
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'require',
+            })
+        self.assertEqual(self.subprocess_args, ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'])
+        self.assertEqual(self.sslmode, 'require')
+        self.assertIsNone(self.sslrootcert)
+        self.assertIsNone(self.sslcert)
+        self.assertIsNone(self.sslkey)
