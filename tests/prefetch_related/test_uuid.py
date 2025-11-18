@@ -1,6 +1,6 @@
 from django.test import TestCase
 
-from .models import Flea, House, Person, Pet, Room
+from .models import Article, Flea, House, Person, Pet, Room, UUIDTaggedItem
 
 
 class UUIDPrefetchRelated(TestCase):
@@ -102,3 +102,55 @@ class UUIDPrefetchRelatedLookups(TestCase):
             redwood = House.objects.prefetch_related('rooms__fleas__pets_visited').get(name='Redwood')
         with self.assertNumQueries(0):
             self.assertEqual('Spooky', redwood.rooms.all()[0].fleas.all()[0].pets_visited.all()[0].name)
+
+
+class UUIDGenericForeignKeyTests(TestCase):
+    """Test prefetch_related with GenericForeignKey pointing to UUID-pk models."""
+
+    def test_prefetch_related_gfk_with_uuid_pk(self):
+        """Test that prefetch_related works with GenericForeignKey to UUID models."""
+        # Create an Article with UUID pk
+        article = Article.objects.create(name='Django is awesome')
+
+        # Create UUIDTaggedItem pointing to the article via GFK
+        tag1 = UUIDTaggedItem.objects.create(tag='python', content_object=article)
+        tag2 = UUIDTaggedItem.objects.create(tag='django', content_object=article)
+
+        # Prefetch the content_object (which is a GenericForeignKey)
+        with self.assertNumQueries(2):
+            # First query fetches UUIDTaggedItems, second fetches related Articles
+            tags = list(UUIDTaggedItem.objects.prefetch_related('content_object'))
+
+        # Verify that we can access content_object without additional queries
+        with self.assertNumQueries(0):
+            # These should not trigger additional queries
+            self.assertEqual(tags[0].content_object.name, 'Django is awesome')
+            self.assertEqual(tags[1].content_object.name, 'Django is awesome')
+            # Verify the content_object is the same Article instance
+            self.assertEqual(tags[0].content_object.id, article.id)
+            self.assertEqual(tags[1].content_object.id, article.id)
+
+    def test_prefetch_related_gfk_with_multiple_uuid_objects(self):
+        """Test prefetch_related with GFK pointing to multiple UUID-pk objects."""
+        # Create multiple Articles
+        article1 = Article.objects.create(name='First Article')
+        article2 = Article.objects.create(name='Second Article')
+
+        # Create tags for both articles
+        tag1 = UUIDTaggedItem.objects.create(tag='first', content_object=article1)
+        tag2 = UUIDTaggedItem.objects.create(tag='second', content_object=article2)
+        tag3 = UUIDTaggedItem.objects.create(tag='also-first', content_object=article1)
+
+        # Prefetch with multiple related objects
+        with self.assertNumQueries(2):
+            tags = list(UUIDTaggedItem.objects.prefetch_related('content_object').order_by('id'))
+
+        # Verify correct mapping without additional queries
+        with self.assertNumQueries(0):
+            self.assertEqual(tags[0].content_object.name, 'First Article')
+            self.assertEqual(tags[1].content_object.name, 'Second Article')
+            self.assertEqual(tags[2].content_object.name, 'First Article')
+            # Verify UUIDs match
+            self.assertEqual(tags[0].content_object.id, article1.id)
+            self.assertEqual(tags[1].content_object.id, article2.id)
+            self.assertEqual(tags[2].content_object.id, article1.id)
