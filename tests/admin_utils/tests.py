@@ -14,7 +14,7 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -387,3 +387,64 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        import json
+        json_field = models.JSONField()
+
+        # Test with a dictionary
+        display_value = display_for_field({"foo": "bar"}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test with a list
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test with a nested structure
+        display_value = display_for_field(
+            {"foo": "bar", "nested": {"key": "value"}},
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '{"foo": "bar", "nested": {"key": "value"}}')
+
+        # Test with a string
+        display_value = display_for_field("test", json_field, self.empty_value)
+        self.assertEqual(display_value, '"test"')
+
+        # Test with an integer
+        display_value = display_for_field(42, json_field, self.empty_value)
+        self.assertEqual(display_value, '42')
+
+        # Test with a boolean
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
+
+        # Test with None
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder still produces valid JSON.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, set):
+                    return list(obj)
+                return super().default(obj)
+
+        json_field = models.JSONField(encoder=CustomEncoder)
+
+        # Test with a dict - should work with custom encoder
+        display_value = display_for_field({"foo": "bar"}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Verify it's valid JSON
+        parsed = json.loads(display_value)
+        self.assertEqual(parsed, {"foo": "bar"})
