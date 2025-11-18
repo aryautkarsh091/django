@@ -704,6 +704,38 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        Test that values set in cleaned_data can override field defaults,
+        even when the field isn't included in the form.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Programmatically set mode based on some logic
+                # mode is not in the form fields but has a default value
+                if cleaned_data.get('title') == 'important':
+                    cleaned_data['mode'] = 'de'  # Override the default 'di'
+                return cleaned_data
+
+        # Test that cleaned_data overrides the default
+        mf1 = PubForm({'title': 'important'})
+        self.assertTrue(mf1.is_valid())
+        m1 = mf1.save(commit=False)
+        self.assertEqual(m1.mode, 'de')  # Should be 'de', not the default 'di'
+        self.assertEqual(m1.title, 'important')
+
+        # Test that default is still used when not in cleaned_data
+        mf2 = PubForm({'title': 'regular'})
+        self.assertTrue(mf2.is_valid())
+        m2 = mf2.save(commit=False)
+        self.assertEqual(m2.mode, 'di')  # Should be the default 'di'
+        self.assertEqual(m2.title, 'regular')
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
