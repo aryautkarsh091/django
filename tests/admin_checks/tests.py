@@ -10,7 +10,7 @@ from django.core import checks
 from django.test import SimpleTestCase, override_settings
 
 from .models import (
-    Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    Album, Author, Book, City, Influence, Song, State, Thing, TwoAlbumFKAndAnE,
 )
 
 
@@ -913,3 +913,23 @@ class SystemChecksTestCase(SimpleTestCase):
             self.assertEqual(errors, [])
         finally:
             Book._meta.apps.ready = True
+
+    def test_list_display_with_inaccessible_field_descriptor(self):
+        """
+        Test for ticket #30618 - list_display should work with fields that
+        have descriptors raising AttributeError on class access (like
+        django-positions PositionField).
+        """
+        class ThingAdmin(admin.ModelAdmin):
+            list_display = ['number', 'order']
+
+        # Verify that hasattr returns False for the descriptor field
+        self.assertFalse(hasattr(Thing, 'order'))
+
+        # But the field should still be accessible via _meta.get_field
+        field = Thing._meta.get_field('order')
+        self.assertIsNotNone(field)
+
+        # The check should not raise E108 error
+        errors = ThingAdmin(Thing, AdminSite()).check()
+        self.assertEqual(errors, [])

@@ -64,3 +64,42 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+class FieldDescriptor:
+    """
+    Simulates a descriptor like PositionField from django-positions library.
+    Raises AttributeError when accessed on the model class (not instance).
+    This is used to test the fix for ticket #30618.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Raises exception when accessed on class, not instance
+            raise AttributeError(
+                "Cannot access field on class, only on instances"
+            )
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class PositionField(models.IntegerField):
+    """
+    Simulates django-positions PositionField that uses a descriptor.
+    This field is accessible via _meta.get_field() but hasattr() returns False.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        setattr(cls, name, FieldDescriptor(self))
+
+
+class Thing(models.Model):
+    """
+    Model with a PositionField-like descriptor to test ticket #30618.
+    """
+    number = models.IntegerField(default=0)
+    order = PositionField()
