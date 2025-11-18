@@ -190,12 +190,46 @@ class LoaderTests(TestCase):
             )
 
     def test_load_empty_dir(self):
+        """
+        Tests loading an empty migrations directory without __init__.py
+        (an implicit namespace package). This should now be treated as a valid
+        migrations module with no migrations.
+        """
         with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
+                "App with namespace package migrations should be in migrated apps."
             )
+            self.assertEqual(
+                [name for app, name in loader.disk_migrations if app == "migrations"],
+                [],
+                "Namespace package with no migrations should have empty migration list."
+            )
+
+    @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_namespace_package"})
+    def test_load_namespace_package(self):
+        """
+        Tests loading a migrations directory that is a namespace package
+        (without __init__.py) but contains migration files.
+        """
+        loader = MigrationLoader(connection)
+        self.assertIn(
+            "migrations", loader.migrated_apps,
+            "App with namespace package migrations should be in migrated apps."
+        )
+        # Verify that migrations are loaded from the namespace package
+        migration_names = [name for app, name in loader.disk_migrations if app == "migrations"]
+        self.assertIn("0001_initial", migration_names)
+        self.assertIn("0002_second", migration_names)
+        # Verify the migration graph is built correctly
+        self.assertEqual(
+            loader.graph.forwards_plan(("migrations", "0002_second")),
+            [
+                ("migrations", "0001_initial"),
+                ("migrations", "0002_second"),
+            ],
+        )
 
     @override_settings(
         INSTALLED_APPS=['migrations.migrations_test_apps.migrated_app'],
