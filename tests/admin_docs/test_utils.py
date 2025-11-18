@@ -118,3 +118,51 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Docstrings where the first line is not empty should be trimmed
+        correctly (the indentation of the first line should not affect
+        the calculation of the minimum indentation).
+        """
+        docstring = """test tests something.
+
+        More details here.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\n\nMore details here."
+        self.assertEqual(trimmed, expected)
+
+    def test_trim_docstring_one_line(self):
+        """Single line docstrings should be trimmed correctly."""
+        docstring = """Single line docstring."""
+        trimmed = trim_docstring(docstring)
+        expected = "Single line docstring."
+        self.assertEqual(trimmed, expected)
+
+    def test_trim_docstring_first_line_with_continuation(self):
+        """
+        Docstrings with text starting on the first line and continuing
+        on subsequent lines should preserve indentation correctly.
+        """
+        docstring = """First line text.
+        Second line with indentation.
+        Third line with indentation.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "First line text.\nSecond line with indentation.\nThird line with indentation."
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_with_first_line_docstring(self):
+        """
+        parse_rst should work correctly with docstrings that have text
+        on the first line (no "Error in default-role directive").
+        """
+        docstring = """Test function.
+
+        This tests something important.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        result = parse_rst(trimmed, 'view', 'test_view')
+        self.assertIn('Test function', result)
