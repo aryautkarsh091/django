@@ -100,6 +100,22 @@ class TestNumberFormat(SimpleTestCase):
             with self.subTest(value=value):
                 self.assertEqual(nformat(Decimal(value), '.', decimal_pos), expected_value)
 
+    def test_small_decimal_with_decimal_pos(self):
+        # Test that very small decimals return zeros when decimal_pos is provided
+        # instead of exponential notation.
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-999'), '.', decimal_pos=5), '0.00000')
+        # Test that numbers within the decimal_pos range are still formatted correctly
+        self.assertEqual(nformat(Decimal('1e-2'), '.', decimal_pos=2), '0.01')
+        self.assertEqual(nformat(Decimal('1e-3'), '.', decimal_pos=3), '0.001')
+        # Test without decimal_pos still uses exponential notation
+        self.assertEqual(nformat(Decimal('1e-300'), '.'), '1e-300')
+        # Test negative small numbers round to positive zero
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('-1e-300'), '.', decimal_pos=2), '0.00')
+
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):
             """
