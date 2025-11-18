@@ -173,6 +173,14 @@ class RenamedField(models.Model):
     modelname = models.IntegerField(name="fieldname", choices=((1, 'One'),))
 
 
+class CustomGetDisplayModel(models.Model):
+    """Model that overrides get_FIELD_display() method."""
+    foo_bar = models.CharField(max_length=10, choices=[(1, 'foo'), (2, 'bar')])
+
+    def get_foo_bar_display(self):
+        return "something custom"
+
+
 class VerboseNameField(models.Model):
     id = models.AutoField("verbose pk", primary_key=True)
     field1 = models.BigIntegerField("verbose field1")

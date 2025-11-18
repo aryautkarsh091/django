@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, CustomGetDisplayModel, Foo, RenamedField, VerboseNameField,
+    Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -185,6 +185,16 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_get_FIELD_display(self):
+        """
+        Custom get_FIELD_display() methods are not overridden by Django's
+        automatic method generation.
+        """
+        instance = CustomGetDisplayModel(foo_bar='1')
+        # The custom implementation should return "something custom" not "foo"
+        self.assertEqual(instance.get_foo_bar_display(), "something custom")
+        self.assertEqual(str(instance.foo_bar), '1')  # The field value should still be '1'
 
 
 class GetChoicesTests(SimpleTestCase):
