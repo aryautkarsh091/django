@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy
 
 from .models import (
     Article, ArticleSelectOnSave, FeaturedArticle, PrimaryKeyWithDefault,
-    SelfRef,
+    PrimaryKeyWithDefaultAndFields, SelfRef,
 )
 
 
@@ -135,9 +135,60 @@ class ModelInstanceCreationTests(TestCase):
         self.assertTrue(Article.objects.filter(id=a.id).exists())
 
     def test_save_primary_with_default(self):
-        # An UPDATE attempt is skipped when a primary key has default.
+        # When no explicit pk is provided and the pk has a default, Django
+        # can skip the UPDATE attempt and go straight to INSERT, since we know
+        # the generated value (e.g., UUID) is new. This is an optimization.
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
+
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        When an explicit pk value is provided for a model with a primary key
+        that has a default, save() should attempt an UPDATE first (not force
+        an INSERT). This is the behavior from Django 2.2 and earlier.
+
+        Regression test for issue where Django 3.0+ would incorrectly force
+        an INSERT for models with pk defaults even when the pk was explicitly
+        set, causing IntegrityError when trying to save over existing records.
+        """
+        # Create an object
+        obj1 = PrimaryKeyWithDefault()
+        obj1.save()
+        pk_value = obj1.pk
+
+        # Create a new instance with the same explicit pk - should UPDATE
+        obj2 = PrimaryKeyWithDefault(uuid=pk_value)
+        # This should do an UPDATE (1 query for a model with only pk field),
+        # not try to INSERT which would fail with IntegrityError
+        with self.assertNumQueries(1):
+            obj2.save()
+
+        # Verify it's still the same object in the database
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, pk_value)
+
+    def test_save_with_explicit_pk_and_additional_fields(self):
+        """
+        Test saving a model with explicit pk and additional fields.
+        The model has a pk with a default, but when pk is explicitly set,
+        it should UPDATE existing records instead of trying to INSERT.
+        """
+        # Create an object
+        obj1 = PrimaryKeyWithDefaultAndFields(name='Original')
+        obj1.save()
+        pk_value = obj1.pk
+
+        # Create a new instance with explicit pk and modified field
+        obj2 = PrimaryKeyWithDefaultAndFields(uuid=pk_value, name='Updated')
+        # Should try UPDATE (1 query when row exists)
+        with self.assertNumQueries(1):
+            obj2.save()
+
+        # Verify the record was updated, not inserted
+        self.assertEqual(PrimaryKeyWithDefaultAndFields.objects.count(), 1)
+        updated_obj = PrimaryKeyWithDefaultAndFields.objects.get()
+        self.assertEqual(updated_obj.uuid, pk_value)
+        self.assertEqual(updated_obj.name, 'Updated')
 
 
 class ModelTest(TestCase):

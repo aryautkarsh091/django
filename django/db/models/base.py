@@ -414,6 +414,26 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+        # Track whether the pk was explicitly set (via args or kwargs)
+        # vs being set from the default value.
+        # This is checked later during save() to determine if an UPDATE should
+        # be attempted for models with a pk field that has a default.
+        pk_explicitly_set = (
+            opts.pk.attname in kwargs or
+            opts.pk.name in kwargs or
+            'pk' in kwargs  # pk is an alias for the primary key field
+        )
+        # Also check if the pk was passed as a positional argument
+        if not pk_explicitly_set and len(args) > 0:
+            # Find the position of the pk field in concrete_fields
+            pk_index = None
+            for i, field in enumerate(opts.concrete_fields):
+                if field == opts.pk:
+                    pk_index = i
+                    break
+            if pk_index is not None and len(args) > pk_index:
+                pk_explicitly_set = args[pk_index] is not _DEFERRED
+        self._state.pk_explicitly_set = pk_explicitly_set
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -847,12 +867,14 @@ class Model(metaclass=ModelBase):
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default,
+        # but only if the pk wasn't explicitly set by the user.
         if (
             not force_insert and
             self._state.adding and
             self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            self._meta.pk.default is not NOT_PROVIDED and
+            not self._state.pk_explicitly_set
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
