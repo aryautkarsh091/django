@@ -324,9 +324,38 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 1994')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
-    def test_parsing_year_less_than_70(self):
-        parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
-        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+    def test_parsing_two_digit_year_rfc7231(self):
+        """
+        RFC 7231 compliance: two-digit years more than 50 years in the future
+        should be interpreted as the most recent year in the past with the same
+        last two digits.
+        """
+        # Get current year to calculate expected behavior
+        from datetime import datetime as dt
+        current_year = dt.utcnow().year
+        current_century = current_year - (current_year % 100)
+
+        # Test year that should be in current century (not > 50 years future)
+        # Use a year that's definitely within 50 years
+        test_year_near = (current_year + 10) % 100
+        parsed = parse_http_date('Sunday, 06-Nov-%02d 08:49:37 GMT' % test_year_near)
+        expected_year = current_century + test_year_near
+        if expected_year - current_year > 50:
+            expected_year -= 100
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
+
+        # Test year that's > 50 years in the future (should be previous century)
+        test_year_far = (current_year + 51) % 100
+        parsed = parse_http_date('Sunday, 06-Nov-%02d 08:49:37 GMT' % test_year_far)
+        expected_year = current_century + test_year_far
+        if expected_year - current_year > 50:
+            expected_year -= 100
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
+
+        # Test specific cases
+        # Year 94 should typically be 1994 (if current year is 2024, 2094 is 70 years away)
+        parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
