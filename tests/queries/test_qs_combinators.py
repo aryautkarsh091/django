@@ -228,3 +228,51 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_values_list(self):
+        """
+        Test that creating a derived queryset with order_by().values_list()
+        doesn't break the original union queryset with ordering.
+        Regression test for #29692.
+        """
+        qs = (
+            Number.objects.filter(num__lte=1)
+            .union(Number.objects.filter(num__gte=8))
+            .order_by('num')
+        )
+        # Evaluate the original queryset
+        list(qs)
+
+        # Create a derived queryset that clears ordering and uses values_list
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        list(derived_qs)
+
+        # The original queryset should still work
+        # This would previously fail with:
+        # "ORDER BY position X is not in select list"
+        result = list(qs)
+        self.assertEqual(len(result), 4)
+
+    def test_union_with_ordering_and_values_list_without_initial_evaluation(self):
+        """
+        Test that creating a derived queryset with order_by().values_list()
+        doesn't break the original union queryset with ordering, even if
+        the original queryset has not been evaluated yet.
+        Regression test for #29692.
+        """
+        qs = (
+            Number.objects.filter(num__lte=1)
+            .union(Number.objects.filter(num__gte=8))
+            .order_by('num')
+        )
+
+        # Create a derived queryset that clears ordering and uses values_list
+        # WITHOUT evaluating the original queryset first
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        list(derived_qs)
+
+        # The original queryset should still work
+        # This would previously fail with:
+        # "ORDER BY position X is not in select list"
+        result = list(qs)
+        self.assertEqual(len(result), 4)
