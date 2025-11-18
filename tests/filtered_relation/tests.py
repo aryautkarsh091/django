@@ -98,6 +98,24 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        # Test using exclude() with FilteredRelation
+        # This should return authors who don't have a book matching the FilteredRelation condition
+        # author2 (Jane) doesn't have a book titled "Poem by Alice", so should be returned
+        qs = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__isnull=False)
+        self.assertSequenceEqual(qs, [self.author2])
+
+    def test_with_exclude_using_negated_q(self):
+        # Test using ~Q() as an alternative to exclude()
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).filter(~Q(book_alice__isnull=False)).distinct(),
+            [self.author2]
+        )
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(

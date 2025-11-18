@@ -1666,6 +1666,10 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        # Copy filtered relations, but clone them to reset their path
+        query._filtered_relations = {
+            key: filtered_rel.clone() for key, filtered_rel in self._filtered_relations.items()
+        }
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2146,6 +2150,10 @@ class Query(BaseExpression):
             select_fields = [r[0] for r in join_field.related_fields]
             select_alias = lookup_tables[trimmed_paths + 1]
             self.unref_alias(lookup_tables[trimmed_paths])
+            # Remove the trimmed table from alias_map if its refcount is 0
+            if self.alias_refcount.get(lookup_tables[trimmed_paths], 0) == 0:
+                del self.alias_map[lookup_tables[trimmed_paths]]
+                del self.alias_refcount[lookup_tables[trimmed_paths]]
             extra_restriction = join_field.get_extra_restriction(
                 self.where_class, None, lookup_tables[trimmed_paths + 1])
             if extra_restriction:
@@ -2160,6 +2168,17 @@ class Query(BaseExpression):
         # But the first entry in the query's FROM clause must not be a JOIN.
         for table in self.alias_map:
             if self.alias_refcount[table] > 0:
+                # Before converting Join to BaseTable, preserve any FilteredRelation condition
+                # in the WHERE clause
+                join_obj = self.alias_map[table]
+                if hasattr(join_obj, 'filtered_relation') and join_obj.filtered_relation:
+                    # The FilteredRelation condition needs to be added as a WHERE clause
+                    # since we're converting the JOIN to a BaseTable
+                    filtered_condition = self.build_filtered_relation_q(
+                        join_obj.filtered_relation.condition,
+                        reuse=set([table])
+                    )
+                    self.where.add(filtered_condition, AND)
                 self.alias_map[table] = BaseTable(self.alias_map[table].table_name, table)
                 break
         self.set_select([f.get_col(select_alias) for f in select_fields])
