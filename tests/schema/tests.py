@@ -2201,6 +2201,82 @@ class SchemaTests(TransactionTestCase):
             True,
         )
 
+    def test_remove_index_together_with_unique_together_on_same_fields(self):
+        """
+        Test that removing index_together doesn't crash when unique_together
+        exists on the same fields (unique constraints have index=True).
+        Regression test for #29193.
+        """
+        from .models import AuthorWithUniqueAndIndexTogether
+        # Create the table
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUniqueAndIndexTogether)
+        try:
+            # Ensure both constraints exist
+            constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+            index_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['index']
+            ]
+            # Should have at least one index (could be 1 or 2 depending on DB)
+            self.assertGreater(len(index_constraints), 0)
+            # Remove index_together (should not crash)
+            with connection.schema_editor() as editor:
+                editor.alter_index_together(
+                    AuthorWithUniqueAndIndexTogether,
+                    [['name', 'birthday']],
+                    []
+                )
+            # Verify the unique constraint still exists
+            constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+            unique_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['unique']
+            ]
+            self.assertEqual(len(unique_constraints), 1)
+        finally:
+            # Clean up
+            with connection.schema_editor() as editor:
+                editor.delete_model(AuthorWithUniqueAndIndexTogether)
+
+    def test_remove_unique_together_with_index_together_on_same_fields(self):
+        """
+        Test that removing unique_together doesn't crash when index_together
+        exists on the same fields.
+        Regression test for #29193.
+        """
+        from .models import AuthorWithUniqueAndIndexTogether
+        # Create the table
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUniqueAndIndexTogether)
+        try:
+            # Ensure the unique constraint exists
+            constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+            unique_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['unique']
+            ]
+            self.assertEqual(len(unique_constraints), 1)
+            # Remove unique_together (should not crash)
+            with connection.schema_editor() as editor:
+                editor.alter_unique_together(
+                    AuthorWithUniqueAndIndexTogether,
+                    [['name', 'birthday']],
+                    []
+                )
+            # Verify the index still exists
+            constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+            # After removing unique, we should still have at least the index_together
+            index_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['index'] and not details['unique']
+            ]
+            self.assertGreater(len(index_constraints), 0)
+        finally:
+            # Clean up
+            with connection.schema_editor() as editor:
+                editor.delete_model(AuthorWithUniqueAndIndexTogether)
+
     @skipUnlessDBFeature('allows_multiple_constraints_on_same_fields')
     def test_remove_index_together_does_not_remove_meta_indexes(self):
         with connection.schema_editor() as editor:
