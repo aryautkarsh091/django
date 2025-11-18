@@ -977,3 +977,138 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestManyToManyInlinePermissions(TestCase):
+    """
+    Test that ManyToMany inlines respect permissions correctly.
+    Regression test for issue where users with only view permission
+    could add/change/delete items in auto-created ManyToMany inlines.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            username='super', email='super@example.com', password='secret'
+        )
+        # Create a user with only view permission for Book model
+        cls.view_only_user = User.objects.create_user(
+            username='viewer', email='viewer@example.com', password='secret', is_staff=True
+        )
+        # Add view and change permissions for Author, plus module permissions
+        author_ct = ContentType.objects.get_for_model(Author)
+        for perm_name in ['view_author', 'change_author', 'add_author', 'delete_author']:
+            perm = Permission.objects.get(codename=perm_name, content_type=author_ct)
+            cls.view_only_user.user_permissions.add(perm)
+
+        # Add only view permission for Book (not change)
+        book_ct = ContentType.objects.get_for_model(Book)
+        view_book_perm = Permission.objects.get(
+            codename='view_book', content_type=book_ct
+        )
+        cls.view_only_user.user_permissions.add(view_book_perm)
+
+        # Create test data
+        cls.author = Author.objects.create(name='Test Author')
+        cls.book = Book.objects.create(name='Test Book')
+
+    def test_view_only_permission_on_m2m_inline(self):
+        """
+        Users with only view permission on the related model should not
+        be able to add/change/delete items in the auto-created ManyToMany inline.
+        """
+        self.client.force_login(self.view_only_user)
+
+        # Get the change view for Author
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(self.author.id,))
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset has no add/change/delete permissions
+        inline_admin_formsets = response.context['inline_admin_formsets']
+
+        # Find the Author-Book inline (auto-created M2M through model)
+        m2m_inline = None
+        for inline in inline_admin_formsets:
+            if 'Author_books' in str(inline.formset.prefix):
+                m2m_inline = inline
+                break
+
+        self.assertIsNotNone(m2m_inline, "Should have Author-Book M2M inline")
+
+        # User should not have add/change/delete permissions on the inline
+        self.assertFalse(
+            m2m_inline.has_add_permission,
+            "User with only view permission on Book should not have add permission on M2M inline"
+        )
+        self.assertFalse(
+            m2m_inline.has_change_permission,
+            "User with only view permission on Book should not have change permission on M2M inline"
+        )
+        self.assertFalse(
+            m2m_inline.has_delete_permission,
+            "User with only view permission on Book should not have delete permission on M2M inline"
+        )
+
+        # Should have view permission though
+        self.assertTrue(
+            m2m_inline.has_view_permission,
+            "User with view permission on Book should have view permission on M2M inline"
+        )
+
+    def test_change_permission_on_m2m_inline(self):
+        """
+        Users with change permission on the related model should be able to
+        add/change/delete items in the auto-created ManyToMany inline.
+        """
+        # Create a user with change permission for both Author and Book
+        change_user = User.objects.create_user(
+            username='changer', email='changer@example.com', password='secret', is_staff=True
+        )
+
+        author_ct = ContentType.objects.get_for_model(Author)
+        book_ct = ContentType.objects.get_for_model(Book)
+
+        for perm_name in ['view_author', 'change_author', 'add_author', 'delete_author']:
+            perm = Permission.objects.get(codename=perm_name, content_type=author_ct)
+            change_user.user_permissions.add(perm)
+
+        for perm_name in ['view_book', 'change_book', 'add_book', 'delete_book']:
+            perm = Permission.objects.get(codename=perm_name, content_type=book_ct)
+            change_user.user_permissions.add(perm)
+
+        self.client.force_login(change_user)
+
+        # Get the change view for Author
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(self.author.id,))
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset has add/change/delete permissions
+        inline_admin_formsets = response.context['inline_admin_formsets']
+
+        # Find the Author-Book inline (auto-created M2M through model)
+        m2m_inline = None
+        for inline in inline_admin_formsets:
+            if 'Author_books' in str(inline.formset.prefix):
+                m2m_inline = inline
+                break
+
+        self.assertIsNotNone(m2m_inline, "Should have Author-Book M2M inline")
+
+        # User should have add/change/delete permissions on the inline
+        self.assertTrue(
+            m2m_inline.has_add_permission,
+            "User with change permission on Book should have add permission on M2M inline"
+        )
+        self.assertTrue(
+            m2m_inline.has_change_permission,
+            "User with change permission on Book should have change permission on M2M inline"
+        )
+        self.assertTrue(
+            m2m_inline.has_delete_permission,
+            "User with change permission on Book should have delete permission on M2M inline"
+        )
