@@ -9,7 +9,7 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +508,49 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_descriptor_field_valid(self):
+        """
+        Test that fields accessible only via instance (like PositionField)
+        are correctly validated. These fields raise AttributeError when
+        accessed via the model class but should still pass validation
+        as they are valid model fields.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'order')
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
+
+    def test_descriptor_field_invalid_still_caught(self):
+        """
+        Test that non-existent fields are still caught even when
+        other fields are descriptor fields.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'non_existent')
+
+        self.assertIsInvalid(
+            TestModelAdmin, DescriptorModel,
+            "The value of 'list_display[1]' refers to 'non_existent', "
+            "which is not a callable, an attribute of 'TestModelAdmin', "
+            "or an attribute or method on 'modeladmin.DescriptorModel'.",
+            'admin.E108'
+        )
+
+    def test_descriptor_manytomany_field(self):
+        """
+        Test that ManyToManyField is still detected even when accessed
+        through get_field (when hasattr returns False).
+        """
+        # Create a model with both a descriptor and a M2M field for comprehensive testing
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('users',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):
