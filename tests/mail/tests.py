@@ -14,6 +14,7 @@ from email.utils import parseaddr
 from io import StringIO
 from smtplib import SMTP, SMTPAuthenticationError, SMTPException
 from ssl import SSLError
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.mail import (
@@ -402,6 +403,49 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
         self.assertTrue(
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
+
+    def test_unicode_dns(self):
+        """
+        Regression test for non-ASCII domain names.
+        When the hostname is set to a non-ASCII value (e.g., "正宗" or "漢字"),
+        and email encoding is non-unicode (e.g., iso-8859-1),
+        the domain name should be converted to punycode to prevent encoding errors.
+        """
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with Chinese characters
+        with patch.object(CachedDnsName, 'get_fqdn', return_value='xn--p8s937b'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The domain should be converted to punycode (xn--p8s937b)
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test actual conversion of unicode domain to punycode
+        # Temporarily create a new CachedDnsName to test the conversion
+        test_dns = CachedDnsName()
+        with patch('socket.getfqdn', return_value='漢字'):
+            # Clear the cache if it exists
+            if hasattr(test_dns, '_fqdn'):
+                delattr(test_dns, '_fqdn')
+            result = test_dns.get_fqdn()
+            self.assertEqual(result, 'xn--p8s937b')
+
+        # Test with another Unicode domain
+        test_dns2 = CachedDnsName()
+        with patch('socket.getfqdn', return_value='正宗'):
+            if hasattr(test_dns2, '_fqdn'):
+                delattr(test_dns2, '_fqdn')
+            result = test_dns2.get_fqdn()
+            self.assertEqual(result, 'xn--jbt908a')
+
+        # Test that ASCII domains remain unchanged
+        test_dns3 = CachedDnsName()
+        with patch('socket.getfqdn', return_value='example.com'):
+            if hasattr(test_dns3, '_fqdn'):
+                delattr(test_dns3, '_fqdn')
+            result = test_dns3.get_fqdn()
+            self.assertEqual(result, 'example.com')
 
     def test_attachments(self):
         """Regression test for #9367"""
