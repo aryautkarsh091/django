@@ -804,6 +804,14 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        # Evaluate SimpleLazyObject and other LazyObject instances
+        if hasattr(value, '_wrapped') and hasattr(value, '_setup'):
+            # This is a LazyObject (like SimpleLazyObject), access any attribute
+            # to trigger evaluation and then get the actual wrapped value
+            from django.utils.functional import empty
+            if value._wrapped is empty:
+                value._setup()
+            value = value._wrapped
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
@@ -1768,6 +1776,10 @@ class IntegerField(Field):
         value = super().get_prep_value(value)
         if value is None:
             return None
+        # If value is a model instance, extract its PK
+        if hasattr(value, '_meta'):
+            # This is a model instance, get its pk
+            value = value.pk
         try:
             return int(value)
         except (TypeError, ValueError) as e:
