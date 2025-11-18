@@ -99,6 +99,29 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expression_wrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper with a constant Value should not be included in the
+        GROUP BY clause (regression test for #XXXXX).
+        """
+        # Test with Value wrapped in ExpressionWrapper
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(total_employees=Sum('num_employees'))
+        # This should not raise a database error about aggregates in GROUP BY
+        self.assertEqual(result.count(), 3)
+        # Verify the constant value is correct
+        for item in result:
+            self.assertEqual(item['expr_res'], 3)
+
+        # Test with non-constant expression in ExpressionWrapper
+        # This should work correctly and the expression should be in GROUP BY
+        result2 = Company.objects.annotate(
+            double_employees=ExpressionWrapper(F('num_employees') * 2, output_field=IntegerField())
+        ).values('double_employees').annotate(count=Count('id'))
+        # Should group by the doubled value
+        self.assertGreaterEqual(result2.count(), 1)
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater
