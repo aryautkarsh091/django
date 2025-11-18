@@ -136,6 +136,28 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle arguments that are part of a mutually exclusive group.
+    # These arguments individually are not required, but the group may be
+    # required or the mutual exclusivity needs to be enforced.
+    for group in parser._mutually_exclusive_groups:
+        # Collect all destination names in this group that are in options
+        group_actions = [action for action in group._group_actions if action.dest in options]
+        # Add all matching options to parse_args so mutual exclusivity is enforced
+        for action in group_actions:
+            option_string = min(action.option_strings)
+            # For actions that don't take arguments (like store_const, store_true, store_false),
+            # we need to check if the provided value matches what the action would set.
+            # If it does, we can add the option without a value; otherwise, skip it.
+            if action.const is not None and (
+                action.nargs == 0 or
+                type(action).__name__ in ('_StoreConstAction', '_StoreTrueAction', '_StoreFalseAction')
+            ):
+                # For const actions, only add to parse_args if the provided value matches the const
+                if arg_options.get(action.dest) == action.const:
+                    parse_args.append(option_string)
+            else:
+                # For regular actions, add the option with its value
+                parse_args.append('{}={}'.format(option_string, arg_options[action.dest]))
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
