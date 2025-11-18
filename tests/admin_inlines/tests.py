@@ -804,6 +804,26 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        """
+        Regression test for #8060: With only view permission on the related
+        model (Book), the user should not be able to add/change/delete M2M
+        relationships in the inline.
+        """
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View-only perm should show inline but not allow add/change/delete
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+        # No delete checkbox should be present (change/delete not allowed)
+        self.assertNotContains(response, 'id="id_Author_books-0-DELETE"')
+        # max_num 0 means we can't add new ones
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" name="Author_books-MAX_NUM_FORMS">',
+            html=True
+        )
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
