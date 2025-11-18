@@ -232,9 +232,16 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        qs = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+        # Only fetch the primary key and foreign key fields that are required
+        # for deletion to avoid loading unnecessary data like text/blob fields.
+        fields = [related.related_model._meta.pk.name]
+        for f in related.related_model._meta.fields:
+            if f.is_relation and f.concrete:
+                fields.append(f.attname)
+        return qs.only(*fields)
 
     def instances_with_model(self):
         for model, instances in self.data.items():
