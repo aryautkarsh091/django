@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst, replace_named_groups,
+    replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,48 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """Tests for replace_named_groups and replace_unnamed_groups functions."""
+
+    def test_replace_named_groups(self):
+        """
+        replace_named_groups() should replace named groups with their name.
+        """
+        tests = (
+            # Basic cases from the docstring
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^<a>/b/(\w+)$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+            # Trailing named groups (bug fix)
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)',
+             r'entries/<pk>/relationships/<related_field>'),
+            (r'(?P<single>\w+)', r'<single>'),
+            (r'test/(?P<last>\w+)', r'test/<last>'),
+            (r'(?P<first>\w+)/middle/(?P<last>\w+)', r'<first>/middle/<last>'),
+            # Nested groups
+            (r'^(?P<a>(x|y))/b', r'^<a>/b'),
+            # Multiple named groups
+            (r'^(?P<year>\d{4})/(?P<month>\d{2})/(?P<day>\d{2})$',
+             r'^<year>/<month>/<day>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_unnamed_groups(self):
+        """
+        replace_unnamed_groups() should replace unnamed groups with <var>.
+        This function is typically called after replace_named_groups().
+        """
+        tests = (
+            # After named groups are replaced
+            (r'^<a>/b/(\w+)$', r'^<a>/b/<var>$'),
+            (r'^<a>/b/((x|y)\w+)$', r'^<a>/b/<var>$'),
+            # Trailing unnamed groups
+            (r'test/(\w+)', r'test/<var>'),
+            (r'(\d+)', r'<var>'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
