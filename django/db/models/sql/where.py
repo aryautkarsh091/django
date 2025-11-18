@@ -199,11 +199,44 @@ class WhereNode(tree.Node):
         if hasattr(node, 'rhs'):
             node.rhs = cls._resolve_leaf(node.rhs, query, *args, **kwargs)
 
-    def resolve_expression(self, *args, **kwargs):
+    def resolve_expression(self, query, *args, **kwargs):
         clone = self.clone()
-        clone._resolve_node(clone, *args, **kwargs)
+        clone._resolve_node(clone, query, *args, **kwargs)
+        # After resolving expressions, check if any ResolvedOuterRef instances
+        # need to be resolved to actual column references. This handles the case
+        # where OuterRef is used in exclude() or ~Q(), which first resolves to
+        # ResolvedOuterRef, which then needs to be resolved to the actual column.
+        clone._resolve_outer_refs(clone, query, *args, **kwargs)
         clone.resolved = True
         return clone
+
+    @classmethod
+    def _resolve_outer_refs(cls, node, query, *args, **kwargs):
+        """
+        Resolve any ResolvedOuterRef instances to actual column references.
+        This is a second pass after _resolve_node to handle OuterRef expressions
+        that were resolved to ResolvedOuterRef.
+
+        If a ResolvedOuterRef cannot be resolved with the current query (because
+        it references an even outer query in nested subqueries), it's left as-is.
+        """
+        from django.core.exceptions import FieldError
+        from django.db.models.expressions import ResolvedOuterRef
+        if hasattr(node, 'children'):
+            for child in node.children:
+                cls._resolve_outer_refs(child, query, *args, **kwargs)
+        if hasattr(node, 'lhs') and isinstance(node.lhs, ResolvedOuterRef):
+            try:
+                node.lhs = node.lhs.resolve_expression(query, *args, **kwargs)
+            except FieldError:
+                # This ResolvedOuterRef references an even outer query, leave it as-is
+                pass
+        if hasattr(node, 'rhs') and isinstance(node.rhs, ResolvedOuterRef):
+            try:
+                node.rhs = node.rhs.resolve_expression(query, *args, **kwargs)
+            except FieldError:
+                # This ResolvedOuterRef references an even outer query, leave it as-is
+                pass
 
 
 class NothingNode:
