@@ -403,6 +403,43 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test: non-ASCII domain names should be converted to punycode
+        to work with non-unicode email encodings like iso-8859-1.
+        """
+        from unittest.mock import patch
+
+        # Test with a unicode domain name
+        with patch('socket.getfqdn', return_value='漢字'):
+            from django.core.mail.utils import CachedDnsName
+            dns = CachedDnsName()
+            # Verify it converts to punycode
+            self.assertEqual(str(dns), 'xn--p8s937b')
+
+            # Test that it works with iso-8859-1 encoding in an email
+            with patch('django.core.mail.message.DNS_NAME', dns):
+                email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                # This should not raise UnicodeEncodeError
+                message = email.message()
+                # Verify the Message-ID contains the punycode version
+                self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test with ASCII domain name (should remain unchanged)
+        with patch('socket.getfqdn', return_value='example.com'):
+            from django.core.mail.utils import CachedDnsName
+            dns_ascii = CachedDnsName()
+            # ASCII domain should remain unchanged
+            self.assertEqual(str(dns_ascii), 'example.com')
+
+        # Test with another non-ASCII domain
+        with patch('socket.getfqdn', return_value='正宗'):
+            from django.core.mail.utils import CachedDnsName
+            dns_chinese = CachedDnsName()
+            # Verify it converts to punycode
+            self.assertEqual(str(dns_chinese), 'xn--jbt908a')
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
