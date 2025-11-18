@@ -186,6 +186,46 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12345')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test', '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+        ]
+        for value, expected_json in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_json)
+
+        # None should display as empty_value_display
+        display_value = display_for_field(None, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder is used when displaying values.
+        """
+        import json
+        from decimal import Decimal
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, Decimal):
+                    return str(obj)
+                return super().default(obj)
+
+        field = models.JSONField(encoder=CustomEncoder)
+        value = {'price': Decimal('10.50')}
+        display_value = display_for_field(value, field, self.empty_value)
+        self.assertEqual(display_value, '{"price": "10.50"}')
+
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_number_formats_with_thousand_separator_display_for_field(self):
         display_value = display_for_field(12345.6789, models.FloatField(), self.empty_value)

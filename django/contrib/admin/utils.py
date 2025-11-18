@@ -386,6 +386,15 @@ def display_for_field(value, field, empty_value_display):
     # general null test.
     elif isinstance(field, models.BooleanField):
         return _boolean_icon(value)
+    elif isinstance(field, models.JSONField):
+        try:
+            # get_prep_value() returns None for None values, so we need to
+            # check the result and return empty_value_display for None
+            result = field.get_prep_value(value)
+            return empty_value_display if result is None else result
+        except TypeError:
+            # If value is not JSON serializable, return its string representation
+            return display_for_value(value, empty_value_display)
     elif value is None:
         return empty_value_display
     elif isinstance(field, models.DateTimeField):
