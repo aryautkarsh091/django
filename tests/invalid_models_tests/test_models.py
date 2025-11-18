@@ -836,6 +836,48 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_pointing_to_related_model_pk(self):
+        """Ordering by a related field's pk should be valid."""
+        class Option(models.Model):
+            name = models.CharField(max_length=100)
+
+        class SomeModel(models.Model):
+            option = models.ForeignKey(Option, models.CASCADE)
+
+            class Meta:
+                ordering = ('option__pk',)
+
+        self.assertEqual(SomeModel.check(), [])
+
+    def test_ordering_pointing_to_related_model_pk_descending(self):
+        """Ordering by a related field's pk with descending order should be valid."""
+        class Option(models.Model):
+            name = models.CharField(max_length=100)
+
+        class SomeModel(models.Model):
+            option = models.ForeignKey(Option, models.CASCADE)
+
+            class Meta:
+                ordering = ('-option__pk',)
+
+        self.assertEqual(SomeModel.check(), [])
+
+    def test_ordering_pointing_to_two_related_model_pk(self):
+        """Ordering by a nested related field's pk should be valid."""
+        class GrandParent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grand = models.ForeignKey(GrandParent, models.CASCADE)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grand__pk',)
+
+        self.assertEqual(Child.check(), [])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
