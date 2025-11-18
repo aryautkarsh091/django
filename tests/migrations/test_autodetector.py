@@ -2454,3 +2454,28 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Test that CreateModel and RemoveField are in the right order when
+        moving a field from a base model to a new subclass.
+        This is similar to issue #21890.
+        """
+        before = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        after_readable = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        after_book = ModelState('app', 'Book', [
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+        changes = self.get_changes([before], [after_readable, after_book])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # The operations should be: RemoveField, then CreateModel
+        # This ensures we remove the field from the parent before creating
+        # the subclass with the same field name.
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')

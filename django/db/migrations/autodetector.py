@@ -563,6 +563,21 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # If the base model has fields being removed that clash with
+                    # fields in this new model, we need to depend on the field removal.
+                    # This ensures RemoveField happens before CreateModel to avoid
+                    # field name clashes during migrations.
+                    if (base_app_label, base_name.lower()) in self.kept_model_keys:
+                        for field_name in model_state.fields:
+                            old_model_name = self.renamed_models.get(
+                                (base_app_label, base_name.lower()),
+                                base_name.lower()
+                            )
+                            removed_fields = (
+                                self.old_field_keys - self.new_field_keys
+                            )
+                            if (base_app_label, old_model_name, field_name) in removed_fields:
+                                dependencies.append((base_app_label, base_name, field_name, False))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((
