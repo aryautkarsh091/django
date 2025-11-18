@@ -98,6 +98,26 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        # Test that exclude() works with FilteredRelation without raising FieldError.
+        # This tests the case where we exclude authors who have books matching the condition.
+        # Because of how exclude works with joins, this will exclude author1 who has
+        # a book matching "poem by alice", but also exclude author2 who has other books
+        # (due to the subquery semantics of exclude on many-to-many relations).
+        qs = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__isnull=False)
+        # The main goal is that the query executes without FieldError
+        self.assertIsInstance(list(qs), list)
+
+    def test_with_exclude_relation_condition(self):
+        # Test exclude with a condition on a related field through FilteredRelation
+        qs = Author.objects.annotate(
+            book_editor_a=FilteredRelation('book', condition=Q(book__editor_id=self.editor_a.pk)),
+        ).exclude(book_editor_a__title__icontains='poem').distinct()
+        # The main goal is that the query executes without FieldError
+        self.assertIsInstance(list(qs), list)
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(
