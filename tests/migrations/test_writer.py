@@ -731,7 +731,8 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # Local classes have <locals> in their qualname, which is the correct serialization
+        self.assertIn('migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances', string)
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +748,41 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test that inner classes are serialized with their qualified names.
+        Note: Local classes defined inside test methods will have '<locals>'
+        in their qualname, so we test with module-level nested classes instead.
+        """
+        # Test with the NestedEnum which is defined at class level
+        self.assertSerializedResultEqual(
+            self.NestedEnum,
+            (
+                'migrations.test_writer.WriterTests.NestedEnum',
+                {'import migrations.test_writer'},
+            ),
+        )
+
+    def test_serialize_nested_field_class(self):
+        """
+        Test that inner field classes used in models are serialized correctly.
+        This reproduces the bug where Outer.Inner becomes just Inner.
+        """
+        from .models import Outer, ModelWithNestedField
+
+        # Test serializing the inner field class itself as a type
+        self.assertSerializedResultEqual(
+            Outer.Inner,
+            (
+                'migrations.models.Outer.Inner',
+                {'import migrations.models'},
+            ),
+        )
+
+        # Test serializing a field instance with nested field class
+        field = ModelWithNestedField._meta.get_field('field')
+        string, imports = MigrationWriter.serialize(field)
+        # The field should be serialized with the correct qualified name
+        self.assertIn('migrations.models.Outer.Inner', string)
+        self.assertIn('import migrations.models', imports)

@@ -90,13 +90,41 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
+        """
+        Serialize a Python path (module + class) into a string and required imports.
+
+        For nested classes like 'myapp.models.Outer.Inner', we need to determine
+        where the module path ends and the class hierarchy begins, since we can
+        only import modules, not classes.
+        """
+        # Try to find the module by attempting imports from longest to shortest path
+        import importlib
+        parts = path.split(".")
+        module = None
+
+        # Try each potential split point, starting from the longest module path
+        for i in range(len(parts), 0, -1):
+            potential_module = ".".join(parts[:i])
+            try:
+                importlib.import_module(potential_module)
+                module = potential_module
+                break
+            except (ImportError, ValueError):
+                continue
+
+        # If we couldn't import any module, fall back to the old behavior
+        # (split on the last dot)
+        if module is None:
+            module, name = path.rsplit(".", 1)
+        else:
+            # Use the successfully imported module
+            name = path
+
         if module == "django.db.models":
             imports = {"from django.db import models"}
-            name = "models.%s" % name
+            name = "models.%s" % path.split("django.db.models.", 1)[-1]
         else:
             imports = {"import %s" % module}
-            name = path
         return name, imports
 
     def serialize(self):
@@ -269,7 +297,7 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                return "%s.%s" % (module, self.value.__qualname__), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):

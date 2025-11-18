@@ -66,3 +66,19 @@ class FoodManager(BaseFoodManager.from_queryset(FoodQuerySet)):
 
 class NoMigrationFoodManager(BaseFoodManager.from_queryset(FoodQuerySet)):
     pass
+
+
+# Test model with inner field class for issue reproduction
+class Outer:
+    """Test outer class containing a custom field."""
+    class Inner(models.CharField):
+        """Test inner field class."""
+        pass
+
+
+class ModelWithNestedField(models.Model):
+    """Model using a nested field class."""
+    field = Outer.Inner(max_length=20)
+
+    class Meta:
+        apps = Apps()
