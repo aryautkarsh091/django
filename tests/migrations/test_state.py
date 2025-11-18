@@ -990,6 +990,67 @@ class ModelStateTests(SimpleTestCase):
         state = ModelState.from_model(ModelWithCustomBase)
         self.assertEqual(state.bases, (models.Model,))
 
+    def test_foreignkey_mixed_case_app_label(self):
+        """
+        ForeignKey fields should preserve the app label casing in their
+        string reference when deconstructed from a model state.
+        Regression test for #31826.
+        """
+        new_apps = Apps()
+
+        class Category(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                app_label = 'DJ_RegLogin'
+                apps = new_apps
+
+        class Content(models.Model):
+            title = models.CharField(max_length=100)
+            category = models.ForeignKey(Category, models.CASCADE)
+
+            class Meta:
+                app_label = 'DJ_RegLogin'
+                apps = new_apps
+
+        # Create a ModelState from the Content model
+        model_state = ModelState.from_model(Content)
+
+        # Get the ForeignKey field from the model state
+        category_field = model_state.fields['category']
+
+        # Deconstruct the field to get its 'to' parameter
+        name, path, args, kwargs = category_field.deconstruct()
+
+        # The 'to' parameter should preserve the original app label casing
+        # It should be 'DJ_RegLogin.category', not 'dj_reglogin.category'
+        self.assertEqual(kwargs['to'], 'DJ_RegLogin.category')
+
+    def test_onetoonefield_mixed_case_app_label(self):
+        """
+        OneToOneField fields should preserve the app label casing.
+        """
+        new_apps = Apps()
+
+        class Author(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                app_label = 'DJ_RegLogin'
+                apps = new_apps
+
+        class Profile(models.Model):
+            author = models.OneToOneField(Author, models.CASCADE)
+
+            class Meta:
+                app_label = 'DJ_RegLogin'
+                apps = new_apps
+
+        model_state = ModelState.from_model(Profile)
+        author_field = model_state.fields['author']
+        name, path, args, kwargs = author_field.deconstruct()
+        self.assertEqual(kwargs['to'], 'DJ_RegLogin.author')
+
     def test_bound_field_sanity_check(self):
         field = models.CharField(max_length=1)
         field.model = models.Model
