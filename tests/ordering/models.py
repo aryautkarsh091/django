@@ -59,3 +59,12 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ChildArticle(Article):
+    """
+    Multi-table inheritance from Article.
+    This tests that a child model can be queried when the parent has
+    expressions in Meta.ordering.
+    """
+    extra_info = models.CharField(max_length=100, default='')

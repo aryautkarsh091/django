@@ -9,7 +9,7 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
 
 
 class OrderingTests(TestCase):
@@ -471,3 +471,26 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_child_model_with_expression_ordering_in_parent(self):
+        """
+        Querying a child model with multi-table inheritance should work when
+        the parent model has expressions in Meta.ordering.
+        Regression test for the bug where get_order_dir() crashes on OrderBy
+        objects during recursive ordering resolution.
+        """
+        # Create some test data
+        ChildArticle.objects.create(
+            headline="Child Article 1",
+            pub_date=datetime(2005, 7, 26),
+            extra_info="Extra 1"
+        )
+        ChildArticle.objects.create(
+            headline="Child Article 2",
+            pub_date=datetime(2005, 7, 27),
+            extra_info="Extra 2"
+        )
+        # This should not crash - it should be able to query the child model
+        # even though the parent has expressions in Meta.ordering
+        result = list(ChildArticle.objects.all())
+        self.assertEqual(len(result), 2)
