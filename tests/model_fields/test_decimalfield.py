@@ -21,9 +21,23 @@ class DecimalFieldTests(TestCase):
         # Uses default rounding of ROUND_HALF_EVEN.
         self.assertEqual(f.to_python(2.0625), Decimal('2.062'))
         self.assertEqual(f.to_python(2.1875), Decimal('2.188'))
-        msg = '“abc” value must be a decimal number.'
+        msg = '\u201cabc\u201d value must be a decimal number.'
         with self.assertRaisesMessage(ValidationError, msg):
             f.to_python('abc')
+
+    def test_to_python_with_dict(self):
+        """DecimalField.to_python() should raise ValidationError for dict values."""
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = '\u201c{\'invalid\': \'value\'}\u201d value must be a decimal number.'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'invalid': 'value'})
+
+    def test_to_python_with_list(self):
+        """DecimalField.to_python() should raise ValidationError for list values."""
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = '\u201c[1, 2, 3]\u201d value must be a decimal number.'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python([1, 2, 3])
 
     def test_default(self):
         f = models.DecimalField(default=Decimal('0.00'))
