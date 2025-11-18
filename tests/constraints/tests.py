@@ -79,6 +79,63 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_operator(self):
+        """
+        Test that CheckConstraint with OR operator generates correct SQL
+        without fully qualified field names (table.field).
+        Regression test for issue where OR with nested AND would generate
+        incorrect SQL with table prefixes in check constraints.
+        """
+        from django.db import connection
+        from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+
+        # Create a test model with the problematic constraint
+        constraint = models.CheckConstraint(
+            check=models.Q(price__isnull=False, discounted_price__isnull=False) |
+                  models.Q(price__isnull=True),
+            name='test_or_constraint'
+        )
+
+        # Get the SQL for the constraint
+        editor = connection.schema_editor()
+        check_sql = constraint._get_check_sql(Product, editor)
+
+        # The SQL should NOT contain table-qualified column names
+        # (e.g., "constraints_product"."price")
+        # It should only contain unqualified column names (e.g., "price")
+        self.assertNotIn('constraints_product', check_sql.lower())
+        self.assertNotIn(Product._meta.db_table, check_sql.lower())
+
+        # Verify that the SQL contains the expected column names
+        self.assertIn('price', check_sql.lower())
+        self.assertIn('discounted_price', check_sql.lower())
+
+    def test_check_constraint_with_or_and_complex_q(self):
+        """
+        Test the exact scenario from the bug report: a CheckConstraint with
+        (Q(field1, field2) | Q(field3)) should not generate table-qualified
+        column names.
+        """
+        from django.db import connection
+
+        # This is the exact constraint structure from the bug report
+        constraint = models.CheckConstraint(
+            check=models.Q(price__isnull=False, discounted_price__gt=0) |
+                  models.Q(price__isnull=True),
+            name='field_1_has_value_if_flag_set'
+        )
+
+        editor = connection.schema_editor()
+        check_sql = constraint._get_check_sql(Product, editor)
+
+        # Verify no table-qualified names in any part of the SQL
+        # This ensures both sides of the OR use SimpleCol
+        self.assertNotIn(Product._meta.db_table.lower(), check_sql.lower())
+
+        # Verify all parts of the constraint are present
+        self.assertIn('price', check_sql.lower())
+        self.assertIn('discounted_price', check_sql.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
