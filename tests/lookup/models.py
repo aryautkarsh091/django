@@ -108,3 +108,46 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class CustomArticle(models.Model):
+    """Model to test UniqueConstraint with in_bulk()."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    pub_date = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='lookup_customarticle_slug_unq'),
+        ]
+
+
+class ConditionalUniqueArticle(models.Model):
+    """Model with conditional UniqueConstraint to test that in_bulk() rejects it."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    is_published = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug'],
+                name='lookup_conditionaluniquearticle_slug_unq',
+                condition=models.Q(is_published=True),
+            ),
+        ]
+
+
+class MultiFieldUniqueArticle(models.Model):
+    """Model with multi-field UniqueConstraint to test that in_bulk() rejects single fields."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    author_name = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug', 'author_name'],
+                name='lookup_multifieldarticle_slug_author_unq',
+            ),
+        ]
