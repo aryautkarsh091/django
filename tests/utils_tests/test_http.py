@@ -325,8 +325,78 @@ class HttpDateProcessingTests(unittest.TestCase):
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
     def test_parsing_year_less_than_70(self):
+        # RFC 7231 compliance: two-digit years are interpreted relative to
+        # the current year. A year appearing more than 50 years in the future
+        # is interpreted as the most recent past year with the same last two digits.
+        from datetime import datetime as dt
+        current_year = dt.utcnow().year
+        current_century = current_year - (current_year % 100)
+
+        # Test with year '37'
+        candidate_year = current_century + 37
+        if candidate_year - current_year > 50:
+            expected_year = candidate_year - 100
+        else:
+            expected_year = candidate_year
+
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
-        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
+
+    def test_parsing_rfc850_two_digit_year(self):
+        """Test RFC 850 format with two-digit year."""
+        # RFC 7231 states that two-digit years more than 50 years in the
+        # future should be interpreted as being in the past.
+        from datetime import datetime as dt
+        current_year = dt.utcnow().year
+        current_century = current_year - (current_year % 100)
+
+        # Test with year '94' (likely in the past)
+        candidate_year = current_century + 94
+        if candidate_year - current_year > 50:
+            expected_year = candidate_year - 100
+        else:
+            expected_year = candidate_year
+
+        parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
+
+    def test_parsing_rfc850_boundary_conditions(self):
+        """Test boundary conditions for the 50-year rule."""
+        from datetime import datetime as dt
+        current_year = dt.utcnow().year
+        current_century = current_year - (current_year % 100)
+        two_digit_current = current_year % 100
+
+        # Test year exactly 50 years in the future (should be in current century)
+        future_50_year = (two_digit_current + 50) % 100
+        candidate_year = current_century + future_50_year
+        if candidate_year < current_year:
+            candidate_year += 100
+
+        if candidate_year - current_year > 50:
+            expected_year = candidate_year - 100
+        else:
+            expected_year = candidate_year
+
+        # Use a date string with the calculated year
+        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % future_50_year
+        parsed = parse_http_date(date_str)
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
+
+        # Test year exactly 51 years in the future (should be in previous century)
+        future_51_year = (two_digit_current + 51) % 100
+        candidate_year = current_century + future_51_year
+        if candidate_year < current_year:
+            candidate_year += 100
+
+        if candidate_year - current_year > 50:
+            expected_year = candidate_year - 100
+        else:
+            expected_year = candidate_year
+
+        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % future_51_year
+        parsed = parse_http_date(date_str)
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
