@@ -121,6 +121,22 @@ class DurationParseTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(parse_duration(source), expected)
 
+    def test_negative_components(self):
+        """Test parsing of durations with negative components in different positions."""
+        test_values = (
+            # Multiple negative components
+            ('-1:-15:30', timedelta(hours=-1, minutes=-15, seconds=30)),
+            ('-1:15:-30', timedelta(hours=-1, minutes=15, seconds=-30)),
+            ('-1:-15:-30', timedelta(hours=-1, minutes=-15, seconds=-30)),
+            # Mixed positive and negative
+            ('1:-15:30', timedelta(hours=1, minutes=-15, seconds=30)),
+            ('1:15:-30', timedelta(hours=1, minutes=15, seconds=-30)),
+            ('1:-15:-30', timedelta(hours=1, minutes=-15, seconds=-30)),
+        )
+        for source, expected in test_values:
+            with self.subTest(source=source):
+                self.assertEqual(parse_duration(source), expected)
+
     def test_iso_8601(self):
         test_values = (
             ('P4Y', None),
