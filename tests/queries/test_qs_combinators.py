@@ -228,3 +228,68 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_values_list_derivation(self):
+        """
+        Test that evaluating a union queryset with ordering still works
+        after deriving a new queryset with order_by().values_list().
+
+        Regression test for bug where ORDER BY position references become
+        stale after deriving a new queryset. The bug was caused by
+        combined_queries being shallow copied when Query.clone() was called,
+        meaning the sub-queries were shared between the original and derived
+        querysets.
+        """
+        # Create a union queryset with ordering
+        qs = (
+            Number.objects.filter(pk__in=[0, 1])
+            .union(Number.objects.filter(pk__in=[8, 9]))
+            .order_by('num')
+        )
+
+        # Create a derived queryset with different select clause
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+
+        # The original queryset should still be evaluatable
+        # This would fail with: "ORDER BY position X is not in select list"
+        # before the fix that clones combined_queries
+        result = list(qs)
+        self.assertTrue(len(result) > 0)
+
+        # Also test the repr() which was mentioned in the bug report
+        repr(qs)
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_ordering_and_values_list_derivation(self):
+        """
+        Same test as test_union_with_ordering_and_values_list_derivation
+        but for intersection.
+        """
+        qs = (
+            Number.objects.filter(num__lte=5)
+            .intersection(Number.objects.filter(num__gte=3))
+            .order_by('num')
+        )
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        result = list(qs)
+        self.assertTrue(len(result) > 0)
+        repr(qs)
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_ordering_and_values_list_derivation(self):
+        """
+        Same test as test_union_with_ordering_and_values_list_derivation
+        but for difference.
+        """
+        qs = (
+            Number.objects.filter(num__lte=5)
+            .difference(Number.objects.filter(num__gte=5))
+            .order_by('num')
+        )
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        result = list(qs)
+        self.assertTrue(len(result) > 0)
+        repr(qs)
