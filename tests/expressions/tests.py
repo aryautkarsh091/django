@@ -746,6 +746,34 @@ class BasicExpressionsTests(TestCase):
         ).values('ceo')
         self.assertIs(Employee.objects.filter(pk__in=Subquery(inner)).exists(), True)
 
+    def test_expression_wrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should not include constant expressions in GROUP BY.
+        Regression test for issue where ExpressionWrapper(Value(...)) would
+        incorrectly be added to GROUP BY clause, causing a PostgreSQL error.
+        """
+        # This should not raise a ProgrammingError on PostgreSQL
+        result = Company.objects.annotate(
+            constant=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('constant', 'name').annotate(sum_chairs=Sum('num_chairs'))
+        # Verify the query executes successfully
+        self.assertEqual(len(result), 3)
+        for item in result:
+            self.assertEqual(item['constant'], 3)
+
+    def test_expression_wrapper_with_non_constant_in_group_by(self):
+        """
+        ExpressionWrapper should include non-constant expressions in GROUP BY.
+        This ensures that wrapping a field reference or expression that needs
+        to be in GROUP BY still works correctly.
+        """
+        # ExpressionWrapper with F() should still work properly
+        result = Company.objects.annotate(
+            doubled=ExpressionWrapper(F('num_chairs') * 2, output_field=IntegerField())
+        ).values('doubled').annotate(count=Count('id'))
+        # Should group by the doubled value
+        self.assertTrue(len(result) > 0)
+
     def test_case_in_filter_if_boolean_output_field(self):
         is_ceo = Company.objects.filter(ceo=OuterRef('pk'))
         is_poc = Company.objects.filter(point_of_contact=OuterRef('pk'))
