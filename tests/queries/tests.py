@@ -3974,3 +3974,48 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+    def test_filterable_field_name_does_not_conflict(self):
+        """
+        Test that model instances with a 'filterable' field can be used
+        in QuerySet filter() without raising NotSupportedError.
+        Regression test for #31594.
+        """
+        from .models import ModelWithFilterableField, RelatedModelWithFilterableFK
+
+        # Create test data
+        obj_with_filterable = ModelWithFilterableField.objects.create(
+            name='Test', filterable=False
+        )
+        related_obj = RelatedModelWithFilterableFK.objects.create(
+            name='Related', related_filterable=obj_with_filterable
+        )
+
+        # This should not raise NotSupportedError
+        result = RelatedModelWithFilterableFK.objects.filter(
+            related_filterable=obj_with_filterable
+        )
+        self.assertEqual(result.count(), 1)
+        self.assertEqual(result.first(), related_obj)
+
+        # Also test with field lookup
+        result2 = RelatedModelWithFilterableFK.objects.filter(
+            related_filterable__filterable=False
+        )
+        self.assertEqual(result2.count(), 1)
+        self.assertEqual(result2.first(), related_obj)
+
+    def test_window_expression_still_not_filterable(self):
+        """
+        Test that Window expressions with filterable=False are still
+        correctly prevented from being used in filter() clauses.
+        This ensures the fix for #31594 doesn't break Window validation.
+        """
+        from django.db.models import Window, Count
+        from django.db.utils import NotSupportedError
+
+        # Window expressions should still raise NotSupportedError in filter
+        window_expr = Window(Count('id'))
+        with self.assertRaises(NotSupportedError) as ctx:
+            list(Tag.objects.filter(id=window_expr))
+        self.assertIn('disallowed in the filter clause', str(ctx.exception))
