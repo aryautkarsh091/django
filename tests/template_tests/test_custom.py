@@ -77,6 +77,15 @@ class SimpleTagTests(TagTestCase):
                 'simple_only_unlimited_args - Expected result: 37, 42, 56, 89'),
             ('{% load custom %}{% simple_unlimited_args_kwargs 37 40|add:2 56 eggs="scrambled" four=1|add:3 %}',
                 'simple_unlimited_args_kwargs - Expected result: 37, 42, 56 / eggs=scrambled, four=4'),
+            # Test keyword-only arguments with defaults
+            ('{% load custom %}{% simple_kwonly_with_default %}', 'hello world'),
+            ('{% load custom %}{% simple_kwonly_with_default greeting="hi" %}', 'hi world'),
+            ('{% load custom %}{% simple_multiple_kwonly_with_defaults %}', 'hello world'),
+            ('{% load custom %}{% simple_multiple_kwonly_with_defaults greeting="hi" %}', 'hi world'),
+            ('{% load custom %}{% simple_multiple_kwonly_with_defaults target="universe" %}', 'hello universe'),
+            ('{% load custom %}{% simple_multiple_kwonly_with_defaults greeting="hi" target="universe" %}', 'hi universe'),
+            ('{% load custom %}{% simple_mixed_kwonly required_kwonly="test" %}', 'test default'),
+            ('{% load custom %}{% simple_mixed_kwonly required_kwonly="test" optional_kwonly="custom" %}', 'test custom'),
         ]
 
         for entry in templates:
@@ -101,6 +110,11 @@ class SimpleTagTests(TagTestCase):
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 40|add:2 eggs="scrambled" 56 four=1|add:3 %}'),
             ("'simple_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            # Test duplicate keyword-only argument with proper error message
+            ("'simple_kwonly_with_default' received multiple values for keyword argument 'greeting'",
+                '{% load custom %}{% simple_kwonly_with_default greeting="hi" greeting="hello" %}'),
+            ("'simple_mixed_kwonly' received multiple values for keyword argument 'required_kwonly'",
+                '{% load custom %}{% simple_mixed_kwonly required_kwonly="hi" required_kwonly="hello" %}'),
         ]
 
         for entry in errors:
@@ -190,6 +204,15 @@ class InclusionTagTests(TagTestCase):
                 'inclusion_only_unlimited_args - Expected result: 37, 42, 56, 89\n'),
             ('{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 40|add:2 56 eggs="scrambled" four=1|add:3 %}',
                 'inclusion_unlimited_args_kwargs - Expected result: 37, 42, 56 / eggs=scrambled, four=4\n'),
+            # Test keyword-only arguments with defaults
+            ('{% load inclusion %}{% inclusion_kwonly_with_default %}', 'hello world\n'),
+            ('{% load inclusion %}{% inclusion_kwonly_with_default greeting="hi" %}', 'hi world\n'),
+            ('{% load inclusion %}{% inclusion_multiple_kwonly_with_defaults %}', 'hello world\n'),
+            ('{% load inclusion %}{% inclusion_multiple_kwonly_with_defaults greeting="hi" %}', 'hi world\n'),
+            ('{% load inclusion %}{% inclusion_multiple_kwonly_with_defaults target="universe" %}', 'hello universe\n'),
+            ('{% load inclusion %}{% inclusion_multiple_kwonly_with_defaults greeting="hi" target="universe" %}', 'hi universe\n'),
+            ('{% load inclusion %}{% inclusion_mixed_kwonly required_kwonly="test" %}', 'test default\n'),
+            ('{% load inclusion %}{% inclusion_mixed_kwonly required_kwonly="test" optional_kwonly="custom" %}', 'test custom\n'),
         ]
 
         for entry in templates:
@@ -215,6 +238,11 @@ class InclusionTagTests(TagTestCase):
             ),
             ("'inclusion_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            # Test duplicate keyword-only argument with proper error message
+            ("'inclusion_kwonly_with_default' received multiple values for keyword argument 'greeting'",
+                '{% load inclusion %}{% inclusion_kwonly_with_default greeting="hi" greeting="hello" %}'),
+            ("'inclusion_mixed_kwonly' received multiple values for keyword argument 'required_kwonly'",
+                '{% load inclusion %}{% inclusion_mixed_kwonly required_kwonly="hi" required_kwonly="hello" %}'),
         ]
 
         for entry in errors:

@@ -186,6 +186,24 @@ def minustwo_overridden_name(value):
 register.simple_tag(lambda x: x - 1, name='minusone')
 
 
+@register.simple_tag
+def simple_kwonly_with_default(*, greeting='hello'):
+    """Test keyword-only argument with default value"""
+    return '%s world' % greeting
+
+
+@register.simple_tag
+def simple_multiple_kwonly_with_defaults(*, greeting='hello', target='world'):
+    """Test multiple keyword-only arguments with default values"""
+    return '%s %s' % (greeting, target)
+
+
+@register.simple_tag
+def simple_mixed_kwonly(*, required_kwonly, optional_kwonly='default'):
+    """Test mix of required and optional keyword-only arguments"""
+    return '%s %s' % (required_kwonly, optional_kwonly)
+
+
 @register.tag('counter')
 def counter(parser, token):
     return CounterNode()

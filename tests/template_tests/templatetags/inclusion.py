@@ -241,3 +241,21 @@ def inclusion_extends1():
 @register.inclusion_tag('inclusion_extends2.html')
 def inclusion_extends2():
     return {}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_kwonly_with_default(*, greeting='hello'):
+    """Test keyword-only argument with default value"""
+    return {"result": '%s world' % greeting}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_multiple_kwonly_with_defaults(*, greeting='hello', target='world'):
+    """Test multiple keyword-only arguments with default values"""
+    return {"result": '%s %s' % (greeting, target)}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_mixed_kwonly(*, required_kwonly, optional_kwonly='default'):
+    """Test mix of required and optional keyword-only arguments"""
+    return {"result": '%s %s' % (required_kwonly, optional_kwonly)}
