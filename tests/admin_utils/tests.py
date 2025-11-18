@@ -387,3 +387,38 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON when readonly.
+        """
+        import json
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': 1, 'b': 2}, '{"a": 1, "b": 2}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('string', '"string"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+        ]
+
+        for value, expected_display in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_display)
+
+        # None should display empty_value_display
+        display_value = display_for_field(None, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test with custom encoder
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, Decimal):
+                    return float(obj)
+                return super().default(obj)
+
+        field_with_encoder = models.JSONField(encoder=CustomEncoder)
+        display_value = display_for_field({'price': Decimal('10.50')}, field_with_encoder, self.empty_value)
+        self.assertEqual(display_value, '{"price": 10.5}')
