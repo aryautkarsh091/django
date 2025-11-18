@@ -7,8 +7,8 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, ParkingLot, Place, Post, ResetPKDerived, ResetPKItem,
+    Restaurant, Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -203,6 +203,35 @@ class ModelInheritanceTests(TestCase):
             attr = ClassAttr()
 
         self.assertEqual(A.attr.called, (A, 'attr'))
+
+    def test_reset_pk_on_child_model(self):
+        """
+        Test that resetting the primary key to None on a child model
+        correctly creates a new object instead of updating the existing one.
+        Regression test for issue where parent PK was incorrectly restored
+        from the child's parent link field.
+        """
+        # Create the first object
+        derived = ResetPKDerived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object from database and reset it
+        item = ResetPKItem.objects.get(pk=derived.pk)
+        obj1 = item.resetpkderived
+        obj1.reset()  # Sets uid=None and f=False
+        obj1.save()  # Should create a new object, not update the existing one
+
+        # The old object should still exist with f=True
+        obj = ResetPKItem.objects.get(pk=original_pk)
+        self.assertTrue(obj.f)
+
+        # And there should be a new object with f=False
+        self.assertEqual(ResetPKItem.objects.filter(f=False).count(), 1)
+        self.assertEqual(ResetPKItem.objects.count(), 2)
+
+        # The new object should have a different PK
+        new_obj = ResetPKItem.objects.get(f=False)
+        self.assertNotEqual(new_obj.pk, original_pk)
 
 
 class ModelInheritanceDataTests(TestCase):

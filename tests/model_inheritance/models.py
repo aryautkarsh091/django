@@ -194,3 +194,20 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+class ResetPKItem(models.Model):
+    """Model for testing primary key reset on child models."""
+    # Using AutoField to match the bug report
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        """Reset the primary key and field to create a new object on save."""
+        self.uid = None
+        self.f = False
+
+
+class ResetPKDerived(ResetPKItem):
+    """Derived model for testing primary key reset."""
+    pass
