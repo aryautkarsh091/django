@@ -70,6 +70,9 @@ class Collector:
         # fast_deletes is a list of queryset-likes that can be deleted without
         # fetching the objects into memory.
         self.fast_deletes = []
+        # Group fast deletes by model to enable combining queries with OR.
+        # Structure: {model: [queryset1, queryset2, ...]}
+        self.fast_delete_groups = {}
 
         # Tracks deletion-order dependency for databases without transactions
         # or ability to defer constraint checks. Only concrete model classes
@@ -192,6 +195,9 @@ class Collector:
         """
         if self.can_fast_delete(objs):
             self.fast_deletes.append(objs)
+            # Group by model for query combining
+            model = objs.model if hasattr(objs, 'model') else type(objs)
+            self.fast_delete_groups.setdefault(model, []).append(objs)
             return
         new_objs = self.add(objs, source, nullable,
                             reverse_dependency=reverse_dependency)
@@ -226,6 +232,9 @@ class Collector:
                     sub_objs = self.related_objects(related, batch)
                     if self.can_fast_delete(sub_objs, from_field=field):
                         self.fast_deletes.append(sub_objs)
+                        # Group by model for query combining
+                        model = sub_objs.model
+                        self.fast_delete_groups.setdefault(model, []).append(sub_objs)
                     else:
                         related_model = related.related_model
                         # Non-referenced fields can be deferred if no signal
@@ -256,6 +265,39 @@ class Collector:
         return related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+
+    def combine_fast_deletes(self, querysets):
+        """
+        Combine multiple querysets for the same model into a single query
+        using OR conditions. Returns the combined count of deleted objects.
+        """
+        if not querysets:
+            return 0
+
+        if len(querysets) == 1:
+            return querysets[0]._raw_delete(using=self.using)
+
+        # Get the model from the first queryset
+        model = querysets[0].model
+
+        # Create a new query that combines all WHERE clauses with OR
+        combined_query = sql.DeleteQuery(model)
+        # Initialize the query properly
+        combined_query.get_initial_alias()
+        combined_query.where = combined_query.where_class()
+        combined_query.where.connector = 'OR'
+
+        # Add each queryset's WHERE clause as a child
+        for qs in querysets:
+            # Get the WHERE clause from each queryset
+            qs_query = qs.query
+            if qs_query.where:
+                combined_query.where.add(qs_query.where, 'OR')
+
+        # Execute the combined delete query
+        from django.db.models.sql.constants import CURSOR
+        table = model._meta.db_table
+        return combined_query.do_query(table, combined_query.where, using=self.using)
 
     def instances_with_model(self):
         for model, instances in self.data.items():
@@ -309,10 +351,21 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
+            # fast deletes - use combined queries where possible
+            # Track which models have been processed via combined deletes
+            processed_models = set()
+            for model, querysets in self.fast_delete_groups.items():
+                if len(querysets) > 1:
+                    # Combine multiple queries for the same model
+                    count = self.combine_fast_deletes(querysets)
+                    deleted_counter[model._meta.label] += count
+                    processed_models.add(model)
+
+            # Process remaining fast deletes that weren't combined
             for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+                if qs.model not in processed_models:
+                    count = qs._raw_delete(using=self.using)
+                    deleted_counter[qs.model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
