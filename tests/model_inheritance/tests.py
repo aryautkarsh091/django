@@ -175,6 +175,54 @@ class ModelInheritanceTests(TestCase):
         self.assertIs(C._meta.parents[A], C._meta.get_field('a'))
 
     @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_references(self):
+        """
+        Test that explicit parent_link=True takes precedence over field
+        declaration order when there are multiple OneToOneField references
+        to the same parent model.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test 1: parent_link field declared BEFORE other OneToOneField
+        class PickingA(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking_origin_a',
+                on_delete=models.PROTECT
+            )
+
+        # Verify the parent link is correctly set
+        self.assertIs(PickingA._meta.parents[Document], PickingA._meta.get_field('document_ptr'))
+        self.assertTrue(PickingA._meta.get_field('document_ptr').remote_field.parent_link)
+        self.assertFalse(PickingA._meta.get_field('origin').remote_field.parent_link)
+
+        # Test 2: parent_link field declared AFTER other OneToOneField
+        class PickingB(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking_origin_b',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        # Verify the parent link is correctly set regardless of order
+        self.assertIs(PickingB._meta.parents[Document], PickingB._meta.get_field('document_ptr'))
+        self.assertTrue(PickingB._meta.get_field('document_ptr').remote_field.parent_link)
+        self.assertFalse(PickingB._meta.get_field('origin').remote_field.parent_link)
+
+    @isolate_apps('model_inheritance')
     def test_init_subclass(self):
         saved_kwargs = {}
 
