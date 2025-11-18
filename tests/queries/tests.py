@@ -23,15 +23,15 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ModelB, ModelC, ModelD, ModelWithFilterableAttribute, MyObject,
+    NamedCategory, Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    ReferencingModel, Related, RelatedIndividual, RelatedObject, Report,
+    ReportComment, ReservedName, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,23 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class Ticket31628Tests(TestCase):
+    def test_filter_by_model_with_filterable_attribute(self):
+        """
+        Regression test for #31628: QuerySet should not raise NotSupportedError
+        when filtering with a model instance that has a 'filterable' attribute.
+        The 'filterable' attribute on Expression objects is used to check if an
+        expression can be used in a WHERE clause, but model instances with a
+        'filterable' field should not be affected by this check.
+        """
+        ref_obj = ModelWithFilterableAttribute.objects.create(
+            name='test', filterable=False
+        )
+        # This should not raise NotSupportedError
+        result = ReferencingModel.objects.filter(
+            value='test_value', ref=ref_obj
+        )
+        # Force evaluation to ensure the query is executed
+        list(result)
