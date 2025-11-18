@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Track whether the primary key was explicitly set by the user during
+    # initialization (as opposed to being auto-generated from a default).
+    pk_set_explicitly = False
 
 
 class Model(metaclass=ModelBase):
@@ -415,6 +418,12 @@ class Model(metaclass=ModelBase):
         # Set up the storage for instance state
         self._state = ModelState()
 
+        # Track if pk was explicitly provided in args or kwargs
+        pk_attr = opts.pk.attname if opts.pk else None
+        pk_name = opts.pk.name if opts.pk else None
+        # Check for pk field in kwargs by attname, name, or the shortcut 'pk'
+        pk_in_kwargs = pk_attr in kwargs or pk_name in kwargs or 'pk' in kwargs
+
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
         # The reason for the kwargs check is that standard iterator passes in by
@@ -422,6 +431,15 @@ class Model(metaclass=ModelBase):
         if len(args) > len(opts.concrete_fields):
             # Daft, but matches old exception sans the err msg.
             raise IndexError("Number of args exceeds number of fields")
+
+        # Check if pk was provided in positional args
+        pk_in_args = False
+        if args and opts.pk:
+            # Find the index of the pk field
+            for idx, field in enumerate(opts.concrete_fields):
+                if field == opts.pk and idx < len(args):
+                    pk_in_args = args[idx] is not _DEFERRED
+                    break
 
         if not kwargs:
             fields_iter = iter(opts.concrete_fields)
@@ -500,6 +518,8 @@ class Model(metaclass=ModelBase):
             for kwarg in kwargs:
                 raise TypeError("%s() got an unexpected keyword argument '%s'" % (cls.__name__, kwarg))
         super().__init__()
+        # Set flag indicating if pk was explicitly provided
+        self._state.pk_set_explicitly = pk_in_args or pk_in_kwargs
         post_init.send(sender=cls, instance=self)
 
     @classmethod
@@ -848,11 +868,13 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, if the pk was explicitly set, we should still try an UPDATE first.
         if (
             not force_insert and
             self._state.adding and
             self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            self._meta.pk.default is not NOT_PROVIDED and
+            not self._state.pk_set_explicitly
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.

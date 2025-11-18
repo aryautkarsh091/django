@@ -308,6 +308,31 @@ class TestAsPrimaryKey(TestCase):
         gc.refresh_from_db()
         self.assertIsInstance(gc.uuidchild_ptr_id, uuid.UUID)
 
+    def test_explicit_pk_with_default_updates_correctly(self):
+        """
+        Regression test: saving a model instance with an explicitly set pk
+        value should UPDATE an existing record, not attempt INSERT.
+
+        Previously, if a pk field had a default, Django would skip the UPDATE
+        attempt and force an INSERT, even when the pk was explicitly set.
+        This caused IntegrityError when the pk matched an existing record.
+        """
+        # Create an initial object
+        obj1 = PrimaryKeyUUIDModel.objects.create()
+        pk_value = obj1.pk
+
+        # Create a new instance with the same explicit pk
+        obj2 = PrimaryKeyUUIDModel(pk=pk_value)
+        # This should UPDATE the existing row, not INSERT
+        obj2.save()
+
+        # Verify there's still only one object
+        self.assertEqual(PrimaryKeyUUIDModel.objects.count(), 1)
+
+        # Verify the pk hasn't changed
+        loaded = PrimaryKeyUUIDModel.objects.get()
+        self.assertEqual(loaded.pk, pk_value)
+
 
 class TestAsPrimaryKeyTransactionTests(TransactionTestCase):
     # Need a TransactionTestCase to avoid deferring FK constraint checking.
