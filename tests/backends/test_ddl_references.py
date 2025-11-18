@@ -1,5 +1,5 @@
 from django.db.backends.ddl_references import (
-    Columns, ForeignKeyName, IndexName, Statement, Table,
+    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
 )
 from django.test import SimpleTestCase
 
@@ -147,6 +147,70 @@ class MockReference:
 
     def __str__(self):
         return self.representation
+
+
+class ColumnsWhitespaceTests(SimpleTestCase):
+    """Tests for proper whitespace handling in Columns and IndexColumns."""
+
+    def test_columns_with_desc_suffix(self):
+        """Columns with DESC suffix should have whitespace before DESC."""
+        reference = Columns(
+            'table', ['name'], lambda column: '"%s"' % column, col_suffixes=('DESC',)
+        )
+        self.assertEqual(str(reference), '"name" DESC')
+
+    def test_columns_with_empty_suffix(self):
+        """Columns with empty suffix should not have trailing whitespace."""
+        reference = Columns(
+            'table', ['name'], lambda column: '"%s"' % column, col_suffixes=('',)
+        )
+        result = str(reference)
+        self.assertEqual(result, '"name"')
+        self.assertFalse(result.endswith(' '), 'Should not have trailing whitespace')
+
+    def test_columns_multiple_with_mixed_suffixes(self):
+        """Multiple columns with mixed suffixes should have proper whitespace."""
+        reference = Columns(
+            'table', ['name', 'age', 'weight'],
+            lambda column: '"%s"' % column,
+            col_suffixes=('', 'DESC', 'DESC')
+        )
+        self.assertEqual(str(reference), '"name", "age" DESC, "weight" DESC')
+
+    def test_index_columns_with_opclass_no_order(self):
+        """IndexColumns with opclass but no order should not have trailing whitespace."""
+        reference = IndexColumns(
+            'table', ['name'],
+            lambda column: '"%s"' % column,
+            col_suffixes=('',),
+            opclasses=('text_pattern_ops',)
+        )
+        result = str(reference)
+        self.assertEqual(result, '"name" text_pattern_ops')
+        self.assertFalse(result.endswith(' '), 'Should not have trailing whitespace')
+
+    def test_index_columns_with_opclass_and_desc(self):
+        """IndexColumns with opclass and DESC should have proper whitespace."""
+        reference = IndexColumns(
+            'table', ['name'],
+            lambda column: '"%s"' % column,
+            col_suffixes=('DESC',),
+            opclasses=('text_pattern_ops',)
+        )
+        self.assertEqual(str(reference), '"name" text_pattern_ops DESC')
+
+    def test_index_columns_multiple_with_mixed(self):
+        """Multiple IndexColumns with mixed opclasses and orders."""
+        reference = IndexColumns(
+            'table', ['name', 'email'],
+            lambda column: '"%s"' % column,
+            col_suffixes=('', 'DESC'),
+            opclasses=('text_pattern_ops', 'varchar_pattern_ops')
+        )
+        self.assertEqual(
+            str(reference),
+            '"name" text_pattern_ops, "email" varchar_pattern_ops DESC'
+        )
 
 
 class StatementTests(SimpleTestCase):
