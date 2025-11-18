@@ -113,3 +113,36 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_input_type(self):
+        """
+        Test that resolve_lookup_value preserves the input iterable type.
+        Regression test for issue where lists were being coerced to tuples,
+        breaking exact value queries for fields like PickledField that depend
+        on type matching.
+        """
+        query = Query(Author)
+
+        # Test with a list
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(input_list, None, True, False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, input_list)
+
+        # Test with a tuple
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(input_tuple, None, True, False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, input_tuple)
+
+        # Test with nested expressions (F objects) - list case
+        input_list_with_f = [F('num'), 2]
+        result = query.resolve_lookup_value(input_list_with_f, None, True, False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 2)
+
+        # Test with nested expressions (F objects) - tuple case
+        input_tuple_with_f = (F('num'), 2)
+        result = query.resolve_lookup_value(input_tuple_with_f, None, True, False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 2)
