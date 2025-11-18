@@ -147,3 +147,27 @@ class ForeignKeyTests(TestCase):
         )
         with self.assertRaisesMessage(FieldError, msg):
             Related._meta.get_field('child').related_fields
+
+    @isolate_apps('model_fields')
+    def test_fk_deconstruct_with_mixed_case_app_label(self):
+        """
+        ForeignKey.deconstruct() should preserve app label case when
+        the remote field is a string reference.
+        """
+        class Category(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                app_label = 'MixedCaseApp'
+
+        class Content(models.Model):
+            category = models.ForeignKey('MixedCaseApp.Category', on_delete=models.CASCADE)
+
+            class Meta:
+                app_label = 'MixedCaseApp'
+
+        field = Content._meta.get_field('category')
+        name, path, args, kwargs = field.deconstruct()
+        # The 'to' argument should preserve the original app label case
+        # while normalizing only the model name to lowercase
+        self.assertEqual(kwargs['to'], 'MixedCaseApp.category')
