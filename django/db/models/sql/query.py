@@ -1666,11 +1666,56 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
         # the subquery.
         trimmed_prefix, contains_louter = query.trim_start(names_with_path)
+
+        # If any of the paths had a FilteredRelation, we need to apply its condition
+        # to the subquery WHERE clause since trim_start may have removed the join
+        # that contained the filtering condition.
+        for name, paths in names_with_path:
+            for path in paths:
+                if path.filtered_relation:
+                    # After trimming, the subquery selects from the related table directly
+                    # (e.g., FROM book book_alice). We need to add the FilteredRelation
+                    # condition as a WHERE clause, but the condition references fields on
+                    # the table that's already in the FROM clause, so we need to build
+                    # the lookup directly without creating new joins.
+                    filtered_rel = path.filtered_relation
+                    # The subquery is now selecting from the related table with the
+                    # FilteredRelation alias. We need to add WHERE conditions for
+                    # the FilteredRelation's condition, using the existing alias.
+                    for child in filtered_rel.condition.children:
+                        if isinstance(child, tuple):
+                            lookup, value = child
+                            # Strip the relation name prefix since we're now directly
+                            # on the related table. E.g., "book__title__iexact" becomes "title__iexact"
+                            if lookup.startswith(filtered_rel.relation_name + LOOKUP_SEP):
+                                field_lookup = lookup[len(filtered_rel.relation_name + LOOKUP_SEP):]
+                                # Now build the lookup using the alias that's already in the query
+                                # The trimmed subquery has the table with the FilteredRelation alias
+                                # in its FROM clause, so we can reference fields directly
+                                lookup_parts = field_lookup.split(LOOKUP_SEP)
+                                field_name = lookup_parts[0]
+                                lookups = lookup_parts[1:] if len(lookup_parts) > 1 else ['exact']
+                                # Get the field from the model
+                                field = path.to_opts.get_field(field_name)
+                                # Get the alias for the book table (should be the FilteredRelation alias)
+                                alias = name  # This is the 'book_alice' alias
+                                # Find the actual table alias in the query
+                                for table_alias, join_info in query.alias_map.items():
+                                    if table_alias == alias or (hasattr(join_info, 'table_alias') and join_info.table_alias == alias):
+                                        alias = table_alias
+                                        break
+                                # Build the lookup
+                                col = field.get_col(alias)
+                                lookup_class = field.get_lookup(lookups[0] if lookups else 'exact')
+                                lookup_obj = lookup_class(col, value)
+                                query.where.add(lookup_obj, AND)
+                    break
 
         # Add extra check to make sure the selected field will not be null
         # since we are adding an IN <subquery> clause. This prevents the
