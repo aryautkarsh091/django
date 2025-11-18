@@ -181,8 +181,50 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_manytomany_overrides_widget(self):
+        """
+        formfield_for_manytomany() respects a custom widget passed in kwargs.
+        """
+        class BandAdmin(admin.ModelAdmin):
+            filter_vertical = ['members']
+
+        ma = BandAdmin(Band, admin.site)
+        # Without an explicit widget, filter_vertical takes precedence
+        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
+        self.assertIsInstance(field.widget, widgets.FilteredSelectMultiple)
+
+        # With an explicit widget in kwargs, it should be respected
+        custom_widget = forms.CheckboxSelectMultiple()
+        field = ma.formfield_for_manytomany(
+            Band._meta.get_field('members'),
+            request=None,
+            widget=custom_widget
+        )
+        self.assertIsInstance(field.widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_overrides_widget_via_formfield_for_dbfield(self):
+        """
+        The widget kwarg to formfield_for_manytomany() overrides the default
+        widget even when called indirectly via formfield_for_dbfield().
+        """
+        class BandAdmin(admin.ModelAdmin):
+            filter_vertical = ['members']
+
+        ma = BandAdmin(Band, admin.site)
+        # With an explicit widget in kwargs, it should be respected
+        custom_widget = forms.CheckboxSelectMultiple()
+        field = ma.formfield_for_dbfield(
+            Band._meta.get_field('members'),
+            request=None,
+            widget=custom_widget
+        )
+        # The widget will be wrapped in RelatedFieldWidgetWrapper
+        self.assertIsInstance(field.widget, widgets.RelatedFieldWidgetWrapper)
+        # But the underlying widget should be our custom one
+        self.assertIsInstance(field.widget.widget, forms.CheckboxSelectMultiple)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
