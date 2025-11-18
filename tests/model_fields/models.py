@@ -405,3 +405,14 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class FooBar(models.Model):
+    """Test for overriding get_FOO_display()."""
+    foo_bar = models.CharField(max_length=10, choices=[(1, 'foo'), (2, 'bar')])
+
+    def __str__(self):
+        return self.get_foo_bar_display()
+
+    def get_foo_bar_display(self):
+        return "something"
