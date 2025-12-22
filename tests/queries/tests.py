@@ -7,7 +7,8 @@ from threading import Lock
 
 from django.core.exceptions import EmptyResultSet, FieldError
 from django.db import DEFAULT_DB_ALIAS, connection
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q, Window
+from django.db.models.functions import RowNumber
 from django.db.models.expressions import RawSQL
 from django.db.models.sql.constants import LOUTER
 from django.db.models.sql.where import NothingNode, WhereNode
@@ -23,10 +24,11 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
+    ModelB, ModelC, ModelD, ModelWithFilterableAttribute, MyObject,
+    NamedCategory, Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableAttribute,
     RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
@@ -3974,3 +3976,66 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ModelWithFilterableAttributeTests(TestCase):
+    """Test that model instances with a 'filterable' attribute work correctly in filters."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.ref1 = ModelWithFilterableAttribute.objects.create(
+            name="ref1", filterable=False
+        )
+        cls.ref2 = ModelWithFilterableAttribute.objects.create(
+            name="ref2", filterable=True
+        )
+        cls.related1 = RelatedModelWithFilterableAttribute.objects.create(
+            value="value1", ref=cls.ref1
+        )
+        cls.related2 = RelatedModelWithFilterableAttribute.objects.create(
+            value="value2", ref=cls.ref2
+        )
+
+    def test_filter_with_model_instance_having_filterable_false(self):
+        """
+        Filtering with a model instance that has filterable=False should work.
+        The filterable attribute on the model instance should not interfere
+        with Django's internal Expression.filterable attribute.
+        """
+        # This should not raise NotSupportedError
+        qs = RelatedModelWithFilterableAttribute.objects.filter(
+            value="value1", ref=self.ref1
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related1)
+
+    def test_filter_with_model_instance_having_filterable_true(self):
+        """Test filtering with a model instance that has filterable=True."""
+        qs = RelatedModelWithFilterableAttribute.objects.filter(
+            value="value2", ref=self.ref2
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related2)
+
+    def test_filter_by_filterable_field(self):
+        """Test filtering by the filterable field itself."""
+        qs = ModelWithFilterableAttribute.objects.filter(filterable=False)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.ref1)
+
+        qs = ModelWithFilterableAttribute.objects.filter(filterable=True)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.ref2)
+
+    def test_window_expression_not_allowed_in_filter(self):
+        """
+        Test that Window expressions (which have filterable=False) still
+        raise NotSupportedError when used in filter clauses.
+        """
+        from django.db import NotSupportedError
+        window_expr = Window(expression=RowNumber())
+        with self.assertRaisesMessage(
+            NotSupportedError,
+            'Window is disallowed in the filter clause.'
+        ):
+            list(ModelWithFilterableAttribute.objects.filter(id=window_expr))
