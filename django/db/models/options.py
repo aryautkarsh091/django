@@ -240,7 +240,7 @@ class Options:
 
         if self.pk is None:
             if self.parents:
-                # Promote the first parent link in lieu of adding yet another
+                # Promote the parent link field in lieu of adding yet another
                 # field.
                 field = next(iter(self.parents.values()))
                 # Look for a local field with the same name as the

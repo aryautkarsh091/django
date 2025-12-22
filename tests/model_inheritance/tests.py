@@ -522,3 +522,79 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class MultipleOneToOneFieldTests(SimpleTestCase):
+    """
+    Tests for multi-table inheritance with multiple OneToOneField references
+    to the parent model. Regression test for the issue where field ordering
+    could incorrectly determine which field is treated as the parent link.
+    """
+
+    @isolate_apps('model_inheritance')
+    def test_explicit_parent_link_with_multiple_o2o_to_parent(self):
+        """
+        When a child model has multiple OneToOneFields to the parent model,
+        the one with parent_link=True should be used as the parent link,
+        regardless of field declaration order.
+        """
+        # Test case 1: parent_link field declared before other O2O field
+        class Document1(models.Model):
+            pass
+
+        class Picking1(Document1):
+            document_ptr = models.OneToOneField(
+                Document1,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+            origin = models.OneToOneField(
+                Document1,
+                related_name='picking',
+                on_delete=models.PROTECT,
+            )
+
+        # Should not raise ImproperlyConfigured
+        self.assertEqual(Picking1._meta.parents[Document1].name, 'document_ptr')
+        self.assertTrue(Picking1._meta.parents[Document1].remote_field.parent_link)
+
+        # Test case 2: parent_link field declared after other O2O field
+        class Document2(models.Model):
+            pass
+
+        class Picking2(Document2):
+            origin = models.OneToOneField(
+                Document2,
+                related_name='picking',
+                on_delete=models.PROTECT,
+            )
+            document_ptr = models.OneToOneField(
+                Document2,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+
+        # Should not raise ImproperlyConfigured
+        self.assertEqual(Picking2._meta.parents[Document2].name, 'document_ptr')
+        self.assertTrue(Picking2._meta.parents[Document2].remote_field.parent_link)
+
+    @isolate_apps('model_inheritance')
+    def test_o2o_to_parent_without_parent_link_raises_error(self):
+        """
+        When a child model has a OneToOneField to the parent model without
+        parent_link=True and no other field is marked as the parent link,
+        Django should raise ImproperlyConfigured.
+        """
+        from django.core.exceptions import ImproperlyConfigured
+
+        with self.assertRaisesMessage(
+            ImproperlyConfigured,
+            'Add parent_link=True to model_inheritance.ParkingLot2.parent.',
+        ):
+            class Place2(models.Model):
+                pass
+
+            class ParkingLot2(Place2):
+                parent = models.OneToOneField(Place2, models.CASCADE)

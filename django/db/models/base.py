@@ -202,9 +202,28 @@ class ModelBase(type):
                 continue
             # Locate OneToOneField instances.
             for field in base._meta.local_fields:
-                if isinstance(field, OneToOneField):
+                if isinstance(field, OneToOneField) and field.remote_field.parent_link:
                     related = resolve_relation(new_class, field.remote_field.model)
                     parent_links[make_model_tuple(related)] = field
+
+        # Check for OneToOneFields to parent models that are missing parent_link=True.
+        # This validation only applies to the new_class itself, not inherited fields.
+        if hasattr(new_class, '_meta'):
+            for field in new_class._meta.local_fields:
+                if isinstance(field, OneToOneField):
+                    related = resolve_relation(new_class, field.remote_field.model)
+                    related_key = make_model_tuple(related)
+                    # Check if this field points to a parent model
+                    if related in parents and related_key not in parent_links:
+                        # This OneToOneField points to a parent but doesn't have parent_link=True
+                        # and no other field has been marked as the parent link
+                        from django.core.exceptions import ImproperlyConfigured
+                        raise ImproperlyConfigured(
+                            'Add parent_link=True to %s.%s.' % (
+                                new_class._meta.label,
+                                field.name,
+                            ),
+                        )
 
         # Track fields inherited from base models.
         inherited_attributes = set()
