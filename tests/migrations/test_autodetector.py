@@ -2454,3 +2454,77 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Tests that when moving a field from a parent model to a new child
+        model, the RemoveField operation on the parent is ordered before the
+        CreateModel operation for the child to avoid field clash errors.
+        """
+        # Initial state: Parent model with a field
+        before = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('title', models.CharField(max_length=200)),
+        ])
+        # Final state: Parent model without field, child model with that field
+        after_parent = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        after_child = ModelState('app', 'Book', [
+            ('title', models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([before], [after_parent, after_child])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_create_model_with_multiple_fields_removed_from_base(self):
+        """
+        Tests that when moving multiple fields from a parent model to a new
+        child model, all RemoveField operations are ordered before CreateModel.
+        """
+        # Initial state: Parent model with multiple fields
+        before = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('title', models.CharField(max_length=200)),
+            ('author', models.CharField(max_length=100)),
+        ])
+        # Final state: Parent model without fields, child model with those fields
+        after_parent = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        after_child = ModelState('app', 'Book', [
+            ('title', models.CharField(max_length=200)),
+            ('author', models.CharField(max_length=100)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([before], [after_parent, after_child])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+
+    def test_create_model_with_partial_fields_removed_from_base(self):
+        """
+        Tests that when moving only some fields from a parent model to a new
+        child model, only those RemoveField operations are ordered before CreateModel.
+        """
+        # Initial state: Parent model with multiple fields
+        before = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('title', models.CharField(max_length=200)),
+            ('isbn', models.CharField(max_length=20)),
+        ])
+        # Final state: Parent keeps isbn, child has title
+        after_parent = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('isbn', models.CharField(max_length=20)),
+        ])
+        after_child = ModelState('app', 'Book', [
+            ('title', models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([before], [after_parent, after_child])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Only RemoveField for 'title' should be before CreateModel
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
