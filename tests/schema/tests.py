@@ -32,7 +32,7 @@ from .models import (
     AuthorWithUniqueNameAndBirthday, Book, BookForeignObj, BookWeak,
     BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug, IntegerPK,
     Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest, TagUniqueRename,
-    Thing, UniqueTest, new_apps,
+    Thing, UniqueConstraintWithIndex, UniqueTest, new_apps,
 )
 
 
@@ -2244,6 +2244,46 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
+
+    def test_remove_index_together_when_unique_together_on_same_fields(self):
+        """
+        Test that removing index_together doesn't crash when unique_together
+        is defined on the same fields (Regression test for issue #29052).
+        """
+        # Create the table with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(UniqueConstraintWithIndex)
+
+        # Get the constraints to verify both exist
+        constraints = self.get_constraints(UniqueConstraintWithIndex._meta.db_table)
+        # There should be a unique constraint
+        unique_constraint = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraint), 1)
+
+        # Remove the index_together (but keep unique_together)
+        # This should not raise ValueError about finding wrong number of constraints
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                UniqueConstraintWithIndex,
+                [['year', 'slug']],
+                []
+            )
+
+        # Verify the unique constraint still exists
+        constraints = self.get_constraints(UniqueConstraintWithIndex._meta.db_table)
+        unique_constraint = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraint), 1)
+
+        # Verify we can still enforce uniqueness
+        UniqueConstraintWithIndex.objects.create(year=2020, slug='foo')
+        with self.assertRaises(IntegrityError):
+            UniqueConstraintWithIndex.objects.create(year=2020, slug='foo')
 
     @isolate_apps('schema')
     def test_db_table(self):
