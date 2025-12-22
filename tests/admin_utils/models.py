@@ -80,3 +80,7 @@ class VehicleMixin(Vehicle):
 
 class Car(VehicleMixin):
     pass
+
+
+class JSONFieldModel(models.Model):
+    data = models.JSONField()

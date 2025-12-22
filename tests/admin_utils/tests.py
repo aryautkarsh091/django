@@ -14,7 +14,8 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONFieldModel, Location, Site,
+    Vehicle,
 )
 
 
@@ -387,3 +388,41 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in read-only fields.
+        """
+        json_field = JSONFieldModel._meta.get_field('data')
+
+        # Test dict display
+        display_value = display_for_field({'foo': 'bar'}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test list display
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test nested structure
+        display_value = display_for_field(
+            {'nested': {'key': 'value'}, 'list': [1, 2]},
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '{"nested": {"key": "value"}, "list": [1, 2]}')
+
+        # Test None value
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test string value
+        display_value = display_for_field('test', json_field, self.empty_value)
+        self.assertEqual(display_value, '"test"')
+
+        # Test number value
+        display_value = display_for_field(42, json_field, self.empty_value)
+        self.assertEqual(display_value, '42')
+
+        # Test boolean value
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
