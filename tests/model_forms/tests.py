@@ -704,6 +704,79 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default_value(self):
+        """
+        Test that cleaned_data can override a field's default value even when
+        the field is not present in the POST data.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override mode based on title
+                if cleaned_data.get('title'):
+                    cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # Field is NOT included in the form data, but cleaned_data sets it
+        # to a non-default value
+        mf1 = PubForm({'title': 'Test', 'date_published': '2023-01-01'})
+        self.assertEqual(mf1.errors, {})
+        self.assertEqual(mf1.cleaned_data['mode'], 'de')
+        m1 = mf1.save(commit=False)
+        self.assertEqual(m1.mode, 'de')  # Should use cleaned_data, not default
+
+    def test_cleaned_data_with_callable_default(self):
+        """
+        Test that cleaned_data can override callable defaults like
+        date fields using datetime.date.today.
+        """
+        custom_date = datetime.date(2020, 5, 15)
+
+        class PubForm(forms.ModelForm):
+            date_published = forms.DateField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'date_published')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set a custom date in clean()
+                if cleaned_data.get('title') == 'CustomDate':
+                    cleaned_data['date_published'] = custom_date
+                return cleaned_data
+
+        # Field is NOT included in form data, but clean() sets a custom date
+        mf1 = PubForm({'title': 'CustomDate'})
+        self.assertEqual(mf1.errors, {})
+        self.assertEqual(mf1.cleaned_data['date_published'], custom_date)
+        m1 = mf1.save(commit=False)
+        self.assertEqual(m1.date_published, custom_date)  # Should use cleaned_data
+
+    def test_cleaned_data_empty_value_still_uses_default(self):
+        """
+        Test that if cleaned_data contains an empty value, the default is
+        still used (existing behavior should be preserved).
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+        # Field is NOT in form data, cleaned_data will have empty string
+        mf1 = PubForm({'title': 'Test'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        self.assertEqual(m1.mode, 'di')  # Should use default, not empty string
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:

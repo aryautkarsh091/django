@@ -48,9 +48,17 @@ def construct_instance(form, instance, fields=None, exclude=None):
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+        # However, if cleaned_data has a different value than the default,
+        # we should use the cleaned_data value to allow overriding defaults.
+        if f.has_default() and form[f.name].field.widget.value_omitted_from_data(
+            form.data, form.files, form.add_prefix(f.name)
+        ):
+            # Check if cleaned_data has a non-empty, non-default value
+            cleaned_value = cleaned_data[f.name]
+            default_value = f.get_default()
+            # Only skip if cleaned_data is empty or equals the default
+            if cleaned_value in form[f.name].field.empty_values or cleaned_value == default_value:
+                continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):
