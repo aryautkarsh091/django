@@ -558,6 +558,12 @@ class ResolvedOuterRef(F):
             'only be used in a subquery.'
         )
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # Resolve the reference using the passed query (which should be the
+        # outer query when used as a subquery).
+        return query.resolve_ref(self.name, allow_joins, reuse, summarize, simple_col)
+
     def relabeled_clone(self, relabels):
         return self
 
