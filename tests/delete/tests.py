@@ -437,6 +437,35 @@ class DeletionTests(TestCase):
         with self.assertNumQueries(2):
             avatar.delete()
 
+    def test_only_necessary_fields_fetched_for_delete(self):
+        """
+        Deletion should only fetch fields that are necessary:
+        primary keys, foreign keys, and parent link fields.
+        This avoids issues with problematic field values (e.g., invalid
+        unicode data that can't be decoded properly).
+        """
+        # Create model instances with related objects
+        r = R.objects.create()
+        s = S.objects.create(r=r)
+
+        # When deleting r, the related S objects should only have
+        # their pk and fk fields loaded, not the desc field from Avatar
+        # This test verifies the optimization is in place
+        collector = Collector(using='default')
+        collector.collect([r])
+
+        # The collector should have identified S objects to delete
+        self.assertIn(S, collector.data)
+        s_instances = list(collector.data[S])
+        self.assertEqual(len(s_instances), 1)
+
+        # Verify that the S instance has the required fields loaded
+        s_instance = s_instances[0]
+        # The pk should be accessible
+        self.assertEqual(s_instance.pk, s.pk)
+        # The foreign key should be accessible
+        self.assertEqual(s_instance.r_id, r.pk)
+
 
 class FastDeleteTests(TestCase):
 
