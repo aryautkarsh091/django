@@ -214,6 +214,52 @@ class CommandTests(SimpleTestCase):
         management.call_command('common_args', stdout=out)
         self.assertIn('Detected that --version already exists', out.getvalue())
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_options_alternative(self):
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_raises_error_when_missing(self):
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', stdout=StringIO())
+
+    def test_call_command_with_required_mutually_exclusive_group_with_argument_style(self):
+        """Test that passing arguments as strings still works (legacy behavior)."""
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_raises_error_when_both_provided(self):
+        """Test that providing both options from a mutually exclusive group raises an error."""
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='my_shop', stdout=StringIO())
+
+    def test_call_command_with_optional_mutually_exclusive_group_works(self):
+        """Test that optional mutually exclusive groups work when one option is provided."""
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', shop_id=1, stdout=out)
+        self.assertIn('shop_id', out.getvalue())
+
+    def test_call_command_with_optional_mutually_exclusive_group_works_without_options(self):
+        """Test that optional mutually exclusive groups work when no option is provided."""
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', stdout=out)
+        # Should not raise an error
+        self.assertIn('verbosity', out.getvalue())
+
+    def test_call_command_with_optional_mutually_exclusive_group_raises_error_when_both_provided(self):
+        """Test that providing both options from an optional mutually exclusive group raises an error."""
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive_optional', shop_id=1, shop_name='my_shop', stdout=StringIO())
+
     def test_subparser(self):
         out = StringIO()
         management.call_command('subparser', 'foo', 12, stdout=out)

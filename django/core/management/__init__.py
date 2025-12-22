@@ -136,6 +136,55 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle mutually exclusive groups. The individual arguments in these groups
+    # are not marked as required, but if any of them are provided in options,
+    # pass them to parse_args().
+    for group in parser._mutually_exclusive_groups:
+        # Build a mapping from the action's dest to the option string that was
+        # actually provided by the user (if any)
+        group_options_provided = []
+        # Check if multiple actions share the same dest (e.g., store_const actions)
+        group_dests = [opt.dest for opt in group._group_actions]
+        group_has_shared_dest = len(group_dests) != len(set(group_dests))
+
+        for opt in group._group_actions:
+            # Check if this option was explicitly provided by the user.
+            # We need to check both by the option strings and by the dest name.
+            option_provided = False
+            # Check if any of the option strings (normalized) are in options
+            for option_string in opt.option_strings:
+                option_name = option_string.lstrip('-').replace('-', '_')
+                if option_name in options:
+                    option_provided = True
+                    break
+            # Also check if the dest itself is in options (for when users pass dest directly)
+            # But skip this check if multiple actions in the group share the same dest
+            # (like store_const actions), as we can't determine which one was intended
+            if not option_provided and not group_has_shared_dest and opt.dest in options:
+                option_provided = True
+
+            if option_provided and opt.dest in arg_options:
+                group_options_provided.append(opt)
+
+        if len(group_options_provided) > 1:
+            # Raise an error matching argparse behavior
+            option_strings = [min(opt.option_strings) for opt in group_options_provided]
+            raise CommandError(
+                'Error: argument %s: not allowed with argument %s' % (
+                    option_strings[1],
+                    option_strings[0],
+                )
+            )
+        # Add the option to parse_args if provided (for required groups)
+        if group.required:
+            for opt in group._group_actions:
+                if opt.dest in arg_options and opt.dest not in [
+                    # Skip options already added from individually required arguments
+                    action.dest for action in parser_actions if action.required
+                ]:
+                    parse_args.append('{}={}'.format(min(opt.option_strings), arg_options[opt.dest]))
+                    # Only add one option from the group
+                    break
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
