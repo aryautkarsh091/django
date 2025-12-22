@@ -1040,6 +1040,39 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_result_no_crash(self):
+        """
+        Test that _cull doesn't crash when the cache_key_culling_sql query
+        returns no rows. This can happen in race conditions where entries
+        are deleted between checking num > max_entries and executing the
+        culling DELETE query.
+
+        Regression test for #31169.
+        """
+        from unittest.mock import MagicMock, patch
+
+        cull_cache = caches['cull']
+
+        # Mock a cursor that simulates the race condition
+        mock_cursor = MagicMock()
+        # First fetchone() call returns count > max_entries
+        # Second fetchone() call (after cache_key_culling_sql) returns None
+        mock_cursor.fetchone.side_effect = [(31,), None]
+
+        # Mock the timezone.now() to have a consistent time
+        from django.utils import timezone
+        now = timezone.now()
+
+        # Call _cull directly with the mocked cursor
+        # This should not crash with TypeError
+        with patch('django.utils.timezone.now', return_value=now):
+            cull_cache._cull('default', mock_cursor, now)
+
+        # Verify the culling SQL was executed
+        self.assertEqual(mock_cursor.execute.call_count, 3)
+        # Verify fetchone was called twice (once for count, once for cull key)
+        self.assertEqual(mock_cursor.fetchone.call_count, 2)
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
