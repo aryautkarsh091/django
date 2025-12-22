@@ -6,6 +6,16 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 
 
+class Scientist(models.Model):
+    name = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        ordering = ('name',)
+
+
 class Book(models.Model):
     title = models.CharField(max_length=50)
     year = models.PositiveIntegerField(null=True, blank=True)
@@ -26,6 +36,12 @@ class Book(models.Model):
         'Employee',
         models.SET_NULL,
         verbose_name='Employee',
+        blank=True, null=True,
+    )
+    scientist = models.ForeignKey(
+        'Scientist',
+        models.SET_NULL,
+        verbose_name='Scientist',
         blank=True, null=True,
     )
     is_best_seller = models.BooleanField(default=0, null=True)

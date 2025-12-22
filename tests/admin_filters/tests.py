@@ -12,7 +12,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
 
-from .models import Book, Bookmark, Department, Employee, TaggedItem
+from .models import Book, Bookmark, Department, Employee, Scientist, TaggedItem
 
 
 def select_by(dictlist, key, value):
@@ -1253,3 +1253,68 @@ class ListFiltersTests(TestCase):
         changelist = modeladmin.get_changelist_instance(request)
         changelist.get_results(request)
         self.assertEqual(changelist.full_result_count, 4)
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_fallback_to_meta(self):
+        """
+        RelatedFieldListFilter should fall back to Model._meta.ordering when
+        ModelAdmin.ordering is not defined for the related model.
+        """
+        # Create Scientists with names in non-alphabetical order
+        zoe = Scientist.objects.create(name='Zoe')
+        alice = Scientist.objects.create(name='Alice')
+        bob = Scientist.objects.create(name='Bob')
+
+        class BookAdmin(ModelAdmin):
+            list_filter = ('scientist',)
+
+        modeladmin = BookAdmin(Book, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Check the filter spec's lookup_choices
+        filterspec = changelist.get_filters(request)[0][0]
+        # Expected order should be alphabetical (Alice, Bob, Zoe) from Meta.ordering
+        expected = [(alice.pk, 'Alice'), (bob.pk, 'Bob'), (zoe.pk, 'Zoe')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_with_modeladmin(self):
+        """
+        RelatedOnlyFieldListFilter should respect ModelAdmin.get_ordering
+        when getting choices.
+        """
+        # Create Scientists
+        alice = Scientist.objects.create(name='Alice')
+        zoe = Scientist.objects.create(name='Zoe')
+
+        # Create books with scientists
+        book1 = Book.objects.create(title='Book1', scientist=alice)
+        book2 = Book.objects.create(title='Book2', scientist=zoe)
+
+        # Register Scientist with ordering
+        class ScientistAdmin(ModelAdmin):
+            ordering = ('-name',)
+
+        site.register(Scientist, ScientistAdmin)
+        self.addCleanup(lambda: site.unregister(Scientist))
+
+        # Book model admin with RelatedOnlyFieldListFilter
+        class BookAdmin(ModelAdmin):
+            list_filter = (('scientist', RelatedOnlyFieldListFilter),)
+
+        modeladmin = BookAdmin(Book, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Check the filter spec's lookup_choices
+        filterspec = changelist.get_filters(request)[0][0]
+        # Expected order should be reverse alphabetical (Zoe, Alice) from ModelAdmin.ordering
+        expected = [(zoe.pk, 'Zoe'), (alice.pk, 'Alice')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+        # Clean up
+        book1.delete()
+        book2.delete()
+        alice.delete()
+        zoe.delete()
