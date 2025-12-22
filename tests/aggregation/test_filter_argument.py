@@ -75,6 +75,25 @@ class FilteredAggregateTests(TestCase):
         )
         self.assertEqual(Author.objects.aggregate(age=agg)['age'], 80)
 
+    def test_distinct_case_aggregate(self):
+        """
+        Test that Count with distinct=True and a Case expression produces valid SQL.
+        Regression test for a bug where DISTINCT and CASE were concatenated without
+        a space, producing 'COUNT(DISTINCTCASE WHEN ...)' instead of 'COUNT(DISTINCT CASE WHEN ...)'.
+        """
+        agg = Count(
+            Case(When(friends__age=40, then=F('friends__age'))),
+            distinct=True,
+        )
+        # This should execute without SQL syntax errors
+        result = Author.objects.aggregate(count=agg)
+        # a1 (age=40) is friends with a2 and a3
+        # a2 and a3 each have a1 (age=40) as a friend
+        # The Case expression returns 40 when friends__age=40
+        # With distinct=True, we count unique non-null values
+        # Since a1 (40) appears as a friend, the distinct count is 1
+        self.assertEqual(result['count'], 1)
+
     def test_sum_star_exception(self):
         msg = 'Star cannot be used with filter. Please specify a field.'
         with self.assertRaisesMessage(ValueError, msg):
