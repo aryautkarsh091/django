@@ -403,6 +403,46 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_email(self):
+        """
+        Regression test for non-ASCII domain names with non-unicode email encoding.
+        When the computer hostname contains non-ASCII characters (e.g., "正宗" or "漢字"),
+        the domain should be converted to punycode (IDNA encoding) to prevent
+        UnicodeEncodeError when using non-unicode email encoding like iso-8859-1.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with Chinese characters - simulate socket.getfqdn() returning unicode
+        dns_name = CachedDnsName()
+        with patch('socket.getfqdn', return_value='漢字'):
+            email = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            # Temporarily replace DNS_NAME with our test instance
+            from django.core.mail import message as message_module
+            original_dns = message_module.DNS_NAME
+            message_module.DNS_NAME = dns_name
+            try:
+                message = email.message()
+                # Message-ID should contain the punycode version of the domain (xn--p8s937b)
+                self.assertIn('xn--p8s937b', message['Message-ID'])
+            finally:
+                message_module.DNS_NAME = original_dns
+
+        # Test that ASCII domains still work normally
+        dns_name_ascii = CachedDnsName()
+        with patch('socket.getfqdn', return_value='example.com'):
+            email = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            from django.core.mail import message as message_module
+            original_dns = message_module.DNS_NAME
+            message_module.DNS_NAME = dns_name_ascii
+            try:
+                message = email.message()
+                self.assertIn('example.com', message['Message-ID'])
+            finally:
+                message_module.DNS_NAME = original_dns
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
@@ -772,6 +812,38 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             with self.subTest(email_address=email_address):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
+
+    def test_dns_name_punycode_conversion(self):
+        """
+        Test that CachedDnsName properly converts non-ASCII domain names to punycode.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test ASCII domain (should remain unchanged)
+        dns_name = CachedDnsName()
+        with patch('socket.getfqdn', return_value='example.com'):
+            self.assertEqual(str(dns_name), 'example.com')
+
+        # Test unicode domain with Chinese characters
+        dns_name_unicode = CachedDnsName()
+        with patch('socket.getfqdn', return_value='漢字'):
+            # Should be converted to punycode
+            self.assertEqual(str(dns_name_unicode), 'xn--p8s937b')
+
+        # Test unicode domain with Japanese characters
+        dns_name_japanese = CachedDnsName()
+        with patch('socket.getfqdn', return_value='日本'):
+            # Should be converted to punycode
+            self.assertEqual(str(dns_name_japanese), 'xn--wgv71a')
+
+        # Test that the result is ASCII-compatible
+        dns_name_test = CachedDnsName()
+        with patch('socket.getfqdn', return_value='テスト'):
+            result = str(dns_name_test)
+            # Should not raise an error when encoding to ASCII
+            result.encode('ascii')
+            self.assertEqual(result, 'xn--zckzah')
 
 
 @requires_tz_support
