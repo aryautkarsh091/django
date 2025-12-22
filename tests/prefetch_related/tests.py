@@ -941,6 +941,28 @@ class GenericRelationTests(TestCase):
             self.assertEqual(sorted(i.tag for i in bookmark.tags.all()), ["django", "python"])
             self.assertEqual([i.tag for i in bookmark.favorite_tags.all()], ["python"])
 
+    def test_uuid_pk_GFK(self):
+        from .models import Pet, TaggedPet
+        pet1 = Pet.objects.create(name='Fluffy')
+        pet2 = Pet.objects.create(name='Spot')
+        TaggedPet.objects.create(content_object=pet1, tag='cute')
+        TaggedPet.objects.create(content_object=pet2, tag='fierce')
+
+        # Without prefetch_related, all content_objects should be accessible
+        tags_qs = TaggedPet.objects.all()
+        self.assertEqual(tags_qs[0].content_object.name, 'Fluffy')
+        self.assertEqual(tags_qs[1].content_object.name, 'Spot')
+
+        # With prefetch_related, content_objects should also be accessible
+        with self.assertNumQueries(2):  # 1 for TaggedPet, 1 for Pet
+            tags_qs = TaggedPet.objects.prefetch_related('content_object')
+            tags_list = list(tags_qs)
+            # This should not be None when prefetch_related is working correctly
+            self.assertIsNotNone(tags_list[0].content_object)
+            self.assertIsNotNone(tags_list[1].content_object)
+            self.assertEqual(tags_list[0].content_object.name, 'Fluffy')
+            self.assertEqual(tags_list[1].content_object.name, 'Spot')
+
     def test_custom_queryset(self):
         bookmark = Bookmark.objects.create(url='http://www.djangoproject.com/')
         django_tag = TaggedItem.objects.create(content_object=bookmark, tag='django')
