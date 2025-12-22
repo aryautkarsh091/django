@@ -5,7 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
+    Article, ArticleProfile, ArticleWithManager, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
     ModelToValidate,
 )
 
@@ -194,3 +195,112 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class FavoriteArticleForm(forms.ModelForm):
+    """Form for testing ForeignKey validation with custom manager."""
+    class Meta:
+        model = FavoriteArticle
+        fields = '__all__'
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Use the base manager instead of the default manager to allow archived articles.
+        self.fields['article'].queryset = ArticleWithManager._base_manager.all()
+
+
+class ForeignKeyValidationWithCustomManagerTests(ValidationAssertions, TestCase):
+    """
+    Test that ForeignKey validation uses _base_manager instead of _default_manager.
+    This allows validation to work correctly when a custom manager filters objects.
+    """
+
+    def test_foreignkey_validation_uses_base_manager(self):
+        """
+        ForeignKey validation should use _base_manager to validate references,
+        even when the default manager filters objects. This allows forms and
+        validation to work with objects that would otherwise be filtered out
+        by the default manager.
+        """
+        # Create an archived article (filtered out by default manager)
+        archived_article = ArticleWithManager.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # The default manager should not return the archived article
+        self.assertEqual(ArticleWithManager.objects.filter(pk=archived_article.pk).count(), 0)
+
+        # But the base manager should return it
+        self.assertEqual(ArticleWithManager._base_manager.filter(pk=archived_article.pk).count(), 1)
+
+        # ForeignKey validation should use _base_manager, so this should validate successfully
+        favorite = FavoriteArticle(article_id=archived_article.pk)
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_nonexistent_object(self):
+        """
+        ForeignKey validation should still fail for objects that don't exist
+        in the database at all.
+        """
+        favorite = FavoriteArticle(article_id=99999)
+        self.assertFieldFailsValidationWithMessage(
+            favorite.full_clean, 'article',
+            ['article with manager instance with id 99999 does not exist.']
+        )
+
+    def test_modelform_with_custom_queryset_validates_archived_articles(self):
+        """
+        Test that a ModelForm with a custom queryset (using _base_manager)
+        can successfully validate archived articles. This is the exact scenario
+        from the bug report.
+        """
+        # Create an archived article
+        archived_article = ArticleWithManager.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # Create a non-archived article for comparison
+        active_article = ArticleWithManager.objects.create(
+            title='Active Article',
+            archived=False
+        )
+
+        # Form with archived article should validate successfully
+        form_archived = FavoriteArticleForm(data={'article': archived_article.pk})
+        self.assertTrue(form_archived.is_valid(),
+                       f"Form should validate archived article. Errors: {form_archived.errors}")
+
+        # Form with active article should also validate
+        form_active = FavoriteArticleForm(data={'article': active_article.pk})
+        self.assertTrue(form_active.is_valid(),
+                       f"Form should validate active article. Errors: {form_active.errors}")
+
+        # Can save both forms
+        favorite_archived = form_archived.save()
+        self.assertEqual(favorite_archived.article, archived_article)
+
+        favorite_active = form_active.save()
+        self.assertEqual(favorite_active.article, active_article)
+
+    def test_onetoonefield_validation_uses_base_manager(self):
+        """
+        OneToOneField validation should also use _base_manager since it inherits
+        from ForeignKey. This ensures the fix works for both field types.
+        """
+        # Create an archived article (filtered out by default manager)
+        archived_article = ArticleWithManager.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # The default manager should not return the archived article
+        self.assertEqual(ArticleWithManager.objects.filter(pk=archived_article.pk).count(), 0)
+
+        # But the base manager should return it
+        self.assertEqual(ArticleWithManager._base_manager.filter(pk=archived_article.pk).count(), 1)
+
+        # OneToOneField validation should use _base_manager, so this should validate successfully
+        profile = ArticleProfile(article_id=archived_article.pk)
+        self.assertIsNone(profile.full_clean())
