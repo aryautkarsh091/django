@@ -905,6 +905,32 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertEqual(Child.check(), [])
 
+    def test_ordering_with_isnull_lookup(self):
+        """Test that ordering with __isnull lookup doesn't raise E015."""
+        class Model(models.Model):
+            field = models.IntegerField(null=True)
+
+            class Meta:
+                ordering = ('field__isnull',)
+
+        self.assertEqual(Model.check(), [])
+
+    def test_ordering_with_isnull_lookup_on_related_field(self):
+        """Test ordering with __isnull on related fields doesn't raise E015."""
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
     def test_ordering_pointing_to_foreignkey_field(self):
         class Parent(models.Model):
             pass
