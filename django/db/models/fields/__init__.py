@@ -2,6 +2,7 @@ import collections.abc
 import copy
 import datetime
 import decimal
+import enum
 import operator
 import uuid
 import warnings
@@ -1009,6 +1010,10 @@ class CharField(Field):
 
     def to_python(self, value):
         if isinstance(value, str) or value is None:
+            # For enum types (e.g., TextChoices), return the underlying value
+            # to ensure str(field_value) returns the raw string, not the enum name
+            if isinstance(value, enum.Enum):
+                return value.value
             return value
         return str(value)
 
@@ -1769,6 +1774,10 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # For enum types (e.g., IntegerChoices), return the underlying value
+        # to ensure the field value is a plain int, not an enum member
+        if isinstance(value, enum.Enum):
+            return value.value
         try:
             return int(value)
         except (TypeError, ValueError):
