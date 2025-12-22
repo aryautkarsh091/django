@@ -437,3 +437,66 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+###############################################################################
+# Models for testing ForeignKey.validate() with custom managers
+###############################################################################
+
+class ArticleManager(models.Manager):
+    """Manager that filters out archived articles."""
+    def get_queryset(self):
+        return super().get_queryset().filter(archived=False)
+
+
+class Article(models.Model):
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Default manager filters out archived articles
+    objects = ArticleManager()
+
+
+class FavoriteArticle(models.Model):
+    article = models.ForeignKey(Article, on_delete=models.CASCADE)
+
+
+class RestrictedManager(models.Manager):
+    """Manager that filters to only public items."""
+    def get_queryset(self):
+        return super().get_queryset().filter(is_public=True)
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=50)
+    is_public = models.BooleanField(default=True)
+    is_special = models.BooleanField(default=False)
+
+    objects = RestrictedManager()
+
+
+class ItemReference(models.Model):
+    # Only reference special items via limit_choices_to
+    item = models.ForeignKey(
+        Item,
+        on_delete=models.CASCADE,
+        limit_choices_to={'is_special': True}
+    )
+
+
+class PersonManager(models.Manager):
+    """Manager that filters to only active persons."""
+    def get_queryset(self):
+        return super().get_queryset().filter(active=True)
+
+
+class PersonWithActiveManager(models.Model):
+    name = models.CharField(max_length=100)
+    active = models.BooleanField(default=True)
+
+    objects = PersonManager()
+
+
+class Profile(models.Model):
+    person = models.OneToOneField(PersonWithActiveManager, on_delete=models.CASCADE)
+    bio = models.TextField()
