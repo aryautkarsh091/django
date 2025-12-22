@@ -605,6 +605,20 @@ class DeletionTests(TestCase):
 
 
 class FastDeleteTests(TestCase):
+    def test_fast_delete_all(self):
+        """
+        QuerySet.all().delete() should use a simple DELETE statement
+        without a subquery for performance reasons.
+        Regression test for #31624.
+        """
+        with self.assertNumQueries(1) as ctx:
+            User.objects.all().delete()
+        sql = ctx.captured_queries[0]['sql']
+        # No subquery should be used when performing a full delete.
+        self.assertNotIn('SELECT', sql)
+        # Verify it's a simple DELETE FROM statement
+        self.assertIn('DELETE', sql)
+        self.assertNotIn('WHERE', sql)
 
     def test_fast_delete_fk(self):
         u = User.objects.create(
