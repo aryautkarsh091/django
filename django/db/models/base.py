@@ -1708,6 +1708,9 @@ class Model(metaclass=ModelBase):
             fld = None
             for part in field.split(LOOKUP_SEP):
                 try:
+                    # 'pk' is always a valid field but is an alias and not a real field.
+                    if part == 'pk':
+                        continue
                     fld = _cls._meta.get_field(part)
                     if fld.is_relation:
                         _cls = fld.get_path_info()[-1].to_opts.model
