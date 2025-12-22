@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,95 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class TemplateTests(SimpleTestCase):
+    """Tests for using Choices enums in templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_enum_in_template_comparison(self):
+        """Test that enum classes can be compared in templates."""
+        context = Context({
+            'year': YearInSchool.FRESHMAN,
+            'YearInSchool': YearInSchool,
+        })
+        # Test comparison with enum member
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.FRESHMAN %}success{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'success')
+
+        # Test negative comparison
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.SOPHOMORE %}fail{% else %}success{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'success')
+
+    def test_enum_members_in_template(self):
+        """Test accessing enum member attributes in templates."""
+        context = Context({'suit': Suit.DIAMOND})
+        # Test accessing value
+        template = self.engine.from_string('{{ suit.value }}')
+        self.assertEqual(template.render(context), '1')
+        # Test accessing label
+        template = self.engine.from_string('{{ suit.label }}')
+        self.assertEqual(template.render(context), 'Diamond')
+        # Test accessing name
+        template = self.engine.from_string('{{ suit.name }}')
+        self.assertEqual(template.render(context), 'DIAMOND')
+
+    def test_enum_class_not_called_in_template(self):
+        """Test that enum classes have do_not_call_in_templates set."""
+        self.assertTrue(hasattr(YearInSchool, 'do_not_call_in_templates'))
+        self.assertTrue(YearInSchool.do_not_call_in_templates)
+        self.assertTrue(hasattr(Suit, 'do_not_call_in_templates'))
+        self.assertTrue(Suit.do_not_call_in_templates)
+        self.assertTrue(hasattr(Gender, 'do_not_call_in_templates'))
+        self.assertTrue(Gender.do_not_call_in_templates)
+
+    def test_enum_class_properties_accessible(self):
+        """Test that enum class properties are accessible in templates."""
+        context = Context({'YearInSchool': YearInSchool})
+        # Test accessing class property 'choices'
+        template = self.engine.from_string('{{ YearInSchool.choices|length }}')
+        self.assertEqual(template.render(context), '5')
+        # Test accessing class property 'names'
+        template = self.engine.from_string('{{ YearInSchool.names|length }}')
+        self.assertEqual(template.render(context), '5')
+
+    def test_textchoices_in_template(self):
+        """Test TextChoices work correctly in templates."""
+        context = Context({
+            'gender': Gender.MALE,
+            'Gender': Gender,
+        })
+        template = self.engine.from_string(
+            '{% if gender == Gender.MALE %}male{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'male')
+
+    def test_integerchoices_in_template(self):
+        """Test IntegerChoices work correctly in templates."""
+        context = Context({
+            'vehicle': Vehicle.CAR,
+            'Vehicle': Vehicle,
+        })
+        template = self.engine.from_string(
+            '{% if vehicle == Vehicle.CAR %}car{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'car')
+
+    def test_custom_choices_in_template(self):
+        """Test custom Choices subclasses work in templates."""
+        context = Context({
+            'constant': Constants.PI,
+            'Constants': Constants,
+        })
+        template = self.engine.from_string(
+            '{% if constant == Constants.PI %}pi{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'pi')
