@@ -844,6 +844,89 @@ class ChangeListTests(TestCase):
         queryset = m._get_list_editable_queryset(request, prefix='form')
         self.assertEqual(queryset.count(), 2)
 
+    def test_get_edited_object_pks_with_regex_chars_in_prefix(self):
+        """
+        Regression test for data loss when formset prefix contains regex
+        special characters. The prefix should be properly escaped when
+        building the regex pattern.
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        c = Swallow.objects.create(origin='Swallow C', load=5, speed=5)
+        superuser = self._create_superuser('superuser')
+        self.client.force_login(superuser)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+
+        # Test with various regex special characters in prefix
+        test_prefixes = [
+            'form[test]',  # Square brackets
+            'form.test',   # Dot (matches any char in regex)
+            'form*test',   # Asterisk (quantifier in regex)
+            'form+test',   # Plus (quantifier in regex)
+            'form?test',   # Question mark (quantifier in regex)
+            'form^test',   # Caret (anchor in regex)
+            'form$test',   # Dollar (anchor in regex)
+            'form(test)',  # Parentheses (grouping in regex)
+            'form|test',   # Pipe (alternation in regex)
+            'form\\test',  # Backslash (escape char in regex)
+            'form{2}',     # Curly braces (quantifier in regex)
+        ]
+
+        for prefix in test_prefixes:
+            with self.subTest(prefix=prefix):
+                data = {
+                    f'{prefix}-TOTAL_FORMS': '3',
+                    f'{prefix}-INITIAL_FORMS': '3',
+                    f'{prefix}-MIN_NUM_FORMS': '0',
+                    f'{prefix}-MAX_NUM_FORMS': '1000',
+                    f'{prefix}-0-uuid': str(a.pk),
+                    f'{prefix}-1-uuid': str(b.pk),
+                    f'{prefix}-2-uuid': str(c.pk),
+                    f'{prefix}-0-load': '9.0',
+                    f'{prefix}-0-speed': '9.0',
+                    f'{prefix}-1-load': '5.0',
+                    f'{prefix}-1-speed': '5.0',
+                    f'{prefix}-2-load': '5.0',
+                    f'{prefix}-2-speed': '4.0',
+                    '_save': 'Save',
+                }
+                request = self.factory.post(changelist_url, data=data)
+                pks = m._get_edited_object_pks(request, prefix=prefix)
+                self.assertEqual(
+                    sorted(pks),
+                    sorted([str(a.pk), str(b.pk), str(c.pk)]),
+                    f'Failed to extract PKs with prefix: {prefix}'
+                )
+
+    def test_get_list_editable_queryset_with_regex_chars_in_prefix(self):
+        """
+        Regression test ensuring _get_list_editable_queryset works correctly
+        when the formset prefix contains regex special characters.
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        superuser = self._create_superuser('superuser')
+        self.client.force_login(superuser)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+
+        # Test with prefix containing regex special characters
+        prefix = 'form[test]'
+        data = {
+            f'{prefix}-TOTAL_FORMS': '2',
+            f'{prefix}-INITIAL_FORMS': '2',
+            f'{prefix}-MIN_NUM_FORMS': '0',
+            f'{prefix}-MAX_NUM_FORMS': '1000',
+            f'{prefix}-0-uuid': str(a.pk),
+            f'{prefix}-0-load': '10',
+            '_save': 'Save',
+        }
+        request = self.factory.post(changelist_url, data=data)
+        queryset = m._get_list_editable_queryset(request, prefix=prefix)
+        self.assertEqual(queryset.count(), 1)
+        self.assertEqual(queryset.first().pk, a.pk)
+
     def test_changelist_view_list_editable_changed_objects_uses_filter(self):
         """list_editable edits use a filtered queryset to limit memory usage."""
         a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
