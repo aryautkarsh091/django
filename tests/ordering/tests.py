@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildOfParentWithExpressionOrdering, OrderedByFArticle,
+    ParentWithExpressionOrdering, Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,41 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_child_model_with_parent_expression_ordering(self):
+        """
+        Test that querying a child model works when the parent model has
+        expression-based ordering (F() or OrderBy() in Meta.ordering).
+
+        This is a regression test for a bug where get_order_dir() was called
+        on OrderBy objects instead of strings, causing a crash during
+        multi-table inheritance queries.
+        """
+        # Create test data
+        child1 = ChildOfParentWithExpressionOrdering.objects.create(
+            name='Child A',
+            priority=3,
+            description='First child'
+        )
+        child2 = ChildOfParentWithExpressionOrdering.objects.create(
+            name='Child B',
+            priority=1,
+            description='Second child'
+        )
+        child3 = ChildOfParentWithExpressionOrdering.objects.create(
+            name='Child C',
+            priority=2,
+            description='Third child'
+        )
+
+        # This should not crash - it previously failed when trying to call
+        # get_order_dir() on OrderBy expression objects
+        queryset = ChildOfParentWithExpressionOrdering.objects.all()
+
+        # Force query evaluation and verify ordering
+        result = list(queryset)
+
+        # Verify ordering: should be ordered by priority DESC, then name ASC
+        self.assertEqual(result[0], child1)  # priority=3
+        self.assertEqual(result[1], child3)  # priority=2, name='Child C'
+        self.assertEqual(result[2], child2)  # priority=1

@@ -59,3 +59,19 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Models for testing multi-table inheritance with expression ordering
+class ParentWithExpressionOrdering(models.Model):
+    name = models.CharField(max_length=100)
+    priority = models.IntegerField()
+
+    class Meta:
+        ordering = [models.F('priority').desc(), OrderBy(models.F('name'))]
+
+
+class ChildOfParentWithExpressionOrdering(ParentWithExpressionOrdering):
+    description = models.TextField()
+
+    class Meta:
+        pass
