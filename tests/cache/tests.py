@@ -1040,6 +1040,35 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_result(self):
+        """
+        Test that culling doesn't crash when cache_key_culling_sql returns
+        no results. This can happen when there are fewer entries than the
+        cull offset. Regression test for #31327.
+        """
+        from unittest.mock import patch, MagicMock
+        cull_cache = caches['cull']
+        # Clear the cache first
+        cull_cache.clear()
+
+        # Add entries to exceed MAX_ENTRIES (30) and trigger culling
+        for i in range(35):
+            cull_cache.set('key%d' % i, 'value', 1000)
+
+        # Mock cache_key_culling_sql to simulate a query that returns no results
+        # This can happen in race conditions or edge cases
+        with patch('django.db.backends.base.operations.BaseDatabaseOperations.cache_key_culling_sql') as mock_sql:
+            # Return a SQL query that will return no results
+            mock_sql.return_value = "SELECT cache_key FROM %s WHERE 1=0"
+
+            # This should not crash with 'NoneType' object is not subscriptable
+            try:
+                cull_cache.set('trigger_cull_no_result', 'value', 1000)
+            except TypeError as e:
+                if "'NoneType' object is not subscriptable" in str(e):
+                    self.fail("Culling crashed when cache_key_culling_sql returned no results")
+                raise
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
