@@ -98,6 +98,24 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        # Test that exclude() works with FilteredRelation without raising FieldError
+        # Previously this raised: FieldError: Cannot resolve keyword 'book_alice' into field
+        qs = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__isnull=False)
+        # The query should execute without error
+        # The fix ensures that _filtered_relations is copied to the subquery
+        list(qs)  # Force evaluation to ensure no FieldError
+
+    def test_with_exclude_multiple_fields(self):
+        # Test exclude with multiple fields on FilteredRelation
+        qs = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__editor__name='a')
+        # Should execute without FieldError
+        list(qs)
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(
