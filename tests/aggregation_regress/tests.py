@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Aggregate, Avg, Case, Count, DecimalField, F, IntegerField, Max, Q, StdDev,
+    Aggregate, Avg, Case, Count, DecimalField, ExpressionWrapper, F, IntegerField, Max, Q, StdDev,
     Sum, Value, Variance, When,
 )
 from django.test import TestCase, skipUnlessAnyDBFeature, skipUnlessDBFeature
@@ -1522,6 +1522,39 @@ class AggregationTests(TestCase):
         class DistinctAggregate(Aggregate):
             allow_distinct = True
         DistinctAggregate('foo', distinct=True)
+
+    def test_expression_wrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should correctly delegate get_group_by_cols() to
+        the wrapped expression. When wrapping a constant Value(), it should
+        not be included in the GROUP BY clause.
+        """
+        # Test with ExpressionWrapper wrapping a Value
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        qs = Book.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'publisher').annotate(sum=Sum('pages'))
+
+        # This should not raise an error - the constant should not be in GROUP BY
+        result = list(qs)
+        self.assertTrue(len(result) > 0)
+
+        # Verify the constant value is correctly returned
+        for row in result:
+            self.assertEqual(row['expr_res'], 3)
+
+        # Verify this produces the same results as without ExpressionWrapper
+        qs_direct = Book.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'publisher').annotate(sum=Sum('pages'))
+
+        result_direct = list(qs_direct)
+        self.assertEqual(len(result), len(result_direct))
+
+        # Sort both for comparison
+        result_sorted = sorted(result, key=lambda x: (x['publisher'], x['sum']))
+        result_direct_sorted = sorted(result_direct, key=lambda x: (x['publisher'], x['sum']))
+        self.assertEqual(result_sorted, result_direct_sorted)
 
 
 class JoinPromotionTests(TestCase):
