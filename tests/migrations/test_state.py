@@ -867,6 +867,80 @@ class StateTests(SimpleTestCase):
         with self.assertRaisesMessage(ValueError, msg):
             project_state.apps
 
+    def test_mixed_case_app_name_with_fk(self):
+        """
+        Test that ForeignKey references work correctly with mixed-case app names.
+        Regression test for issue where 'DJ_RegLogin' app name with bare model
+        ForeignKey references would fail with "app 'dj_reglogin' isn't installed".
+        """
+        new_apps = Apps()
+
+        class Category(models.Model):
+            title = models.CharField(max_length=100)
+
+            class Meta:
+                # Use mixed-case app label (simulating DJ_RegLogin)
+                app_label = "MixedCase_App"
+                apps = new_apps
+
+        class Content(models.Model):
+            title = models.CharField(max_length=100)
+            # ForeignKey without explicit app label (bare model name)
+            category = models.ForeignKey(Category, models.CASCADE)
+
+            class Meta:
+                app_label = "MixedCase_App"
+                apps = new_apps
+
+        # Create a ProjectState from the models
+        project_state = ProjectState()
+        project_state.add_model(ModelState.from_model(Category))
+        project_state.add_model(ModelState.from_model(Content))
+
+        # This should work - rendering the apps should not raise ValueError
+        rendered_apps = project_state.apps
+        self.assertEqual(len(rendered_apps.get_models()), 2)
+
+        # Verify that the ForeignKey field has the correct 'to' attribute
+        # Note: ModelState stores models with the original app_label case
+        content_state = project_state.models['MixedCase_App', 'content']
+        category_field = dict(content_state.fields)['category']
+        # The 'to' should preserve the app label case
+        name, path, args, kwargs = category_field.deconstruct()
+        self.assertEqual(kwargs['to'], 'MixedCase_App.category')
+
+    def test_mixed_case_app_name_with_string_fk(self):
+        """
+        Test that string-based ForeignKey references work correctly with
+        mixed-case app names. Regression test to ensure that when a ForeignKey
+        is defined with a string reference like "MixedCase_App.Category", the
+        app label case is preserved during serialization.
+        """
+        # Create ModelState with string-based ForeignKey reference
+        author_with_mixed_case_fk = ModelState("MixedCase_App", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("category", models.ForeignKey("MixedCase_App.Category", models.CASCADE)),
+        ])
+        category_state = ModelState("MixedCase_App", "Category", [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=100)),
+        ])
+
+        project_state = ProjectState()
+        project_state.add_model(category_state)
+        project_state.add_model(author_with_mixed_case_fk)
+
+        # This should render without error
+        rendered_apps = project_state.apps
+        self.assertEqual(len(rendered_apps.get_models()), 2)
+
+        # Verify the FK 'to' attribute preserves case
+        author_state = project_state.models['MixedCase_App', 'author']
+        category_field = dict(author_state.fields)['category']
+        name, path, args, kwargs = category_field.deconstruct()
+        self.assertEqual(kwargs['to'], 'MixedCase_App.category')
+
     def test_real_apps(self):
         """
         Including real apps can resolve dangling FK errors.
