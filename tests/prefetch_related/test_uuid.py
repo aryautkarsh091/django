@@ -1,6 +1,6 @@
 from django.test import TestCase
 
-from .models import Flea, House, Person, Pet, Room
+from .models import Flea, GFKWithUUID, House, Person, Pet, Room, UUIDPKModel
 
 
 class UUIDPrefetchRelated(TestCase):
@@ -52,6 +52,28 @@ class UUIDPrefetchRelated(TestCase):
             Pet.objects.prefetch_related('fleas_hosted').values_list('id', flat=True),
             [pet.id]
         )
+
+    def test_prefetch_related_with_generic_foreign_key_uuid_pk(self):
+        """Test that prefetch_related works with GFK pointing to UUID PK models."""
+        # Create UUID PK objects
+        obj1 = UUIDPKModel.objects.create(title='Object 1')
+        obj2 = UUIDPKModel.objects.create(title='Object 2')
+
+        # Create GFK objects pointing to UUID PK objects
+        gfk1 = GFKWithUUID.objects.create(content_object=obj1, name='GFK 1')
+        gfk2 = GFKWithUUID.objects.create(content_object=obj2, name='GFK 2')
+
+        # Test that prefetch_related properly loads the content_object
+        with self.assertNumQueries(2):
+            gfks = list(GFKWithUUID.objects.prefetch_related('content_object'))
+
+        # Access the content_object without additional queries
+        with self.assertNumQueries(0):
+            self.assertEqual(gfks[0].content_object.title, 'Object 1')
+            self.assertEqual(gfks[1].content_object.title, 'Object 2')
+            # Verify the content_object is not None (which is the reported bug)
+            self.assertIsNotNone(gfks[0].content_object)
+            self.assertIsNotNone(gfks[1].content_object)
 
 
 class UUIDPrefetchRelatedLookups(TestCase):
