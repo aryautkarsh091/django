@@ -44,6 +44,37 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_with_first_line_text(self):
+        """
+        Test trim_docstring with text on first line (not Django format).
+        Regression test for #xxxxx where docstrings with text on the first
+        line caused an error when rendering with docutils.
+        """
+        # Standard docstring format where first line contains text
+        docstring = """Summary line.
+
+    Args:
+        param1: First parameter
+        param2: Second parameter
+
+    Returns:
+        Something useful
+    """
+        expected = (
+            'Summary line.\n\n'
+            'Args:\n'
+            '    param1: First parameter\n'
+            '    param2: Second parameter\n\n'
+            'Returns:\n'
+            '    Something useful'
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test trim_docstring with single-line docstring."""
+        docstring = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring), "Single line docstring.")
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
