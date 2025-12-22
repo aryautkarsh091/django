@@ -353,3 +353,71 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_required_blank_false(self):
+        """
+        ModelChoiceField with RadioSelect widget and required=True should not
+        present a blank option when rendering a new form, as radio buttons have
+        an inherent unselected state.
+        """
+        # Test with explicit widget in ModelChoiceField
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True
+        )
+        # Should not have empty_label for required RadioSelect
+        self.assertIsNone(field.empty_label)
+        # Verify choices don't include blank option
+        choices = list(field.choices)
+        self.assertEqual(len(choices), 3)  # Only the 3 categories, no blank
+        self.assertEqual(choices[0][0], self.c1.pk)
+
+        # Test with required=False - should include blank option
+        field_optional = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=False
+        )
+        self.assertEqual(field_optional.empty_label, '---------')
+        choices_optional = list(field_optional.choices)
+        self.assertEqual(len(choices_optional), 4)  # 3 categories + blank
+        self.assertEqual(choices_optional[0], ('', '---------'))
+
+    def test_radioselect_in_modelform_blank_false(self):
+        """
+        ModelForm with RadioSelect widget for ForeignKey with blank=False
+        should not present a blank option.
+        """
+        # Create a simple test model scenario using Article which has
+        # a ForeignKey to Writer that is required (blank=False by default)
+        class ArticleForm(forms.ModelForm):
+            writer = forms.ModelChoiceField(
+                queryset=Writer.objects.all(),
+                widget=forms.RadioSelect
+            )
+
+            class Meta:
+                model = Article
+                fields = ['headline', 'slug', 'pub_date', 'writer', 'article']
+
+        # Create a writer to have choices
+        writer1 = Writer.objects.create(name='Writer One')
+        writer2 = Writer.objects.create(name='Writer Two')
+
+        form = ArticleForm()
+
+        # The writer field should not have an empty_label
+        self.assertIsNone(form.fields['writer'].empty_label)
+
+        # Verify the rendered output doesn't have a blank radio option
+        rendered = str(form['writer'])
+        # Should have radio inputs for each writer but no blank option
+        self.assertIn('Writer One', rendered)
+        self.assertIn('Writer Two', rendered)
+        # The blank option would have empty value and "-------" text
+        self.assertNotIn('value=""', rendered)
+
+        # Cleanup
+        writer1.delete()
+        writer2.delete()
