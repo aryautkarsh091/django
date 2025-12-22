@@ -138,6 +138,21 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field's value on the instance.
+        Converts enum.Enum instances to their underlying values to ensure consistency
+        between newly created instances and those retrieved from the database.
+        For other values, stores them as-is without validation.
+        """
+        # Import here to avoid circular imports
+        import enum
+        # Convert enum members to their values to ensure TextChoices/IntegerChoices
+        # instances are consistently represented as their underlying types
+        if isinstance(value, enum.Enum):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

@@ -154,6 +154,38 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_integerchoices_enum_to_value_conversion(self):
+        """
+        Test that IntegerChoices enum instances are converted to their underlying
+        integer values, not the enum representation. This ensures consistency
+        between freshly created instances and those retrieved from the database.
+        """
+        class MyIntChoice(models.IntegerChoices):
+            ONE = 1, "Choice One"
+            TWO = 2, "Choice Two"
+
+        # Create instance with enum value
+        instance = self.model.objects.create(value=MyIntChoice.ONE)
+
+        # After creation, the value should be a plain int, not enum
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        self.assertEqual(str(instance.value), '1')
+        # Ensure it's not the enum representation
+        self.assertNotEqual(str(instance.value), 'MyIntChoice.ONE')
+
+        # After retrieval from DB, it should also be a plain int
+        # Get primary key value dynamically
+        pk_name = instance._meta.pk.name
+        pk_value = getattr(instance, pk_name)
+        instance_retrieved = self.model.objects.get(**{pk_name: pk_value})
+        self.assertIsInstance(instance_retrieved.value, int)
+        self.assertEqual(instance_retrieved.value, 1)
+        self.assertEqual(str(instance_retrieved.value), '1')
+
+        # Both should have the same string representation
+        self.assertEqual(str(instance.value), str(instance_retrieved.value))
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel

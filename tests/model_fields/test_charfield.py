@@ -43,6 +43,35 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_textchoices_enum_to_value_conversion(self):
+        """
+        Test that TextChoices enum instances are converted to their underlying
+        string values, not the enum representation. This ensures consistency
+        between freshly created instances and those retrieved from the database.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST = "first", "The first choice"
+            SECOND = "second", "The second choice"
+
+        # Create instance with enum value
+        p = Post.objects.create(title=MyChoice.FIRST, body='test')
+
+        # After creation, the value should be a plain string, not enum
+        self.assertIsInstance(p.title, str)
+        self.assertEqual(p.title, 'first')
+        self.assertEqual(str(p.title), 'first')
+        # Ensure it's not the enum representation
+        self.assertNotEqual(str(p.title), 'MyChoice.FIRST')
+
+        # After retrieval from DB, it should also be a plain string
+        p_retrieved = Post.objects.get(id=p.id)
+        self.assertIsInstance(p_retrieved.title, str)
+        self.assertEqual(p_retrieved.title, 'first')
+        self.assertEqual(str(p_retrieved.title), 'first')
+
+        # Both should have the same string representation
+        self.assertEqual(str(p.title), str(p_retrieved.title))
+
 
 class ValidationTests(SimpleTestCase):
 
