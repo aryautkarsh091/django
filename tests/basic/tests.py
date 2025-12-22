@@ -139,6 +139,47 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        When an explicit pk is provided for a model with a default pk,
+        save() should try an UPDATE first, then INSERT if the object doesn't exist.
+        Regression test for #31011.
+        """
+        # Create an instance
+        obj = PrimaryKeyWithDefault.objects.create()
+        pk = obj.uuid
+
+        # Create a new instance with the explicit pk - should UPDATE
+        obj2 = PrimaryKeyWithDefault(uuid=pk)
+        obj2.save()
+
+        # Should still have only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # The pk should remain the same
+        obj2_from_db = PrimaryKeyWithDefault.objects.get()
+        self.assertEqual(obj2_from_db.uuid, pk)
+
+    def test_save_primary_with_default_and_explicit_pk_new(self):
+        """
+        When an explicit pk is provided that doesn't match any existing object,
+        save() should INSERT the new object.
+        Regression test for #31011.
+        """
+        import uuid
+        new_uuid = uuid.uuid4()
+
+        # Create an instance with an explicit pk that doesn't exist
+        obj = PrimaryKeyWithDefault(uuid=new_uuid)
+        obj.save()
+
+        # Should have one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # The pk should be the one we provided
+        obj_from_db = PrimaryKeyWithDefault.objects.get()
+        self.assertEqual(obj_from_db.uuid, new_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

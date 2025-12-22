@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If true, the primary key was explicitly set during initialization.
+    # This is used to determine whether to skip UPDATE attempts when saving.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -433,6 +436,9 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                # Track if the primary key was explicitly provided via args.
+                if field.primary_key and val is not None:
+                    self._state.pk_explicitly_set = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -440,6 +446,9 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                # Track if the primary key was explicitly provided via args.
+                if field.primary_key and val is not None:
+                    self._state.pk_explicitly_set = True
                 kwargs.pop(field.name, None)
 
         # Now we're left with the unprocessed fields that *must* come from
@@ -465,6 +474,9 @@ class Model(metaclass=ModelBase):
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        # Track if the primary key was explicitly provided.
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -847,10 +859,14 @@ class Model(metaclass=ModelBase):
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default
+        # and was not explicitly set. This optimization allows save() to avoid
+        # an unnecessary UPDATE when creating new instances with auto-generated
+        # primary keys.
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
