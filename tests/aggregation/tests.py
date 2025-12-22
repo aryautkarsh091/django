@@ -1163,3 +1163,41 @@ class AggregateTestCase(TestCase):
             Exists(long_books_qs),
         ).annotate(total=Count('*'))
         self.assertEqual(dict(has_long_books_breakdown), {True: 2, False: 3})
+
+    def test_distinct_on_aggregate_functions(self):
+        """
+        Test that Avg, Sum, Min, and Max support the distinct parameter.
+        """
+        # Test with Avg
+        avg_agg = Book.objects.aggregate(
+            avg_rating=Avg('rating', distinct=True)
+        )
+        self.assertIn('avg_rating', avg_agg)
+
+        # Test with Sum
+        sum_agg = Book.objects.aggregate(
+            sum_rating=Sum('rating', distinct=True)
+        )
+        self.assertIn('sum_rating', sum_agg)
+
+        # Test with Min (although pointless, it should work)
+        min_agg = Book.objects.aggregate(
+            min_rating=Min('rating', distinct=True)
+        )
+        self.assertIn('min_rating', min_agg)
+
+        # Test with Max (although pointless, it should work)
+        max_agg = Book.objects.aggregate(
+            max_rating=Max('rating', distinct=True)
+        )
+        self.assertIn('max_rating', max_agg)
+
+        # Verify the SQL contains DISTINCT
+        with CaptureQueriesContext(connection) as ctx:
+            Book.objects.aggregate(
+                avg_rating=Avg('rating', distinct=True),
+                sum_rating=Sum('rating', distinct=True)
+            )
+        sql = ctx.captured_queries[0]['sql'].upper()
+        # Check that DISTINCT appears in the SQL
+        self.assertIn('DISTINCT', sql)
