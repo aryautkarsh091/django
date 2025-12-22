@@ -14,6 +14,7 @@ from email.utils import parseaddr
 from io import StringIO
 from smtplib import SMTP, SMTPAuthenticationError, SMTPException
 from ssl import SSLError
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.mail import (
@@ -402,6 +403,97 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
         self.assertTrue(
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
+
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Test that non-ASCII DNS names work correctly with non-unicode encodings.
+        Regression test for issue where email.message() crashes when hostname
+        contains non-ASCII characters and encoding is set to non-unicode
+        (e.g., iso-8859-1).
+        """
+        with patch('django.core.mail.message.DNS_NAME') as mock_dns:
+            # Create a mock DNS_NAME object with a non-ASCII hostname
+            mock_dns.get_fqdn_punycode.return_value = 'xn--p8s937b'  # punycode for '漢字'
+
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+
+            # Verify that the Message-ID contains the punycode version
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+            mock_dns.get_fqdn_punycode.assert_called_once()
+
+    def test_cached_dns_name_punycode(self):
+        """
+        Test that CachedDnsName.get_fqdn_punycode() correctly converts
+        non-ASCII domain names to punycode (IDNA encoding).
+        """
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with ASCII hostname (should return unchanged)
+        dns_ascii = CachedDnsName()
+        with patch.object(dns_ascii, 'get_fqdn', return_value='example.com'):
+            self.assertEqual(dns_ascii.get_fqdn_punycode(), 'example.com')
+
+        # Test with Chinese characters
+        dns_chinese = CachedDnsName()
+        with patch.object(dns_chinese, 'get_fqdn', return_value='漢字'):
+            self.assertEqual(dns_chinese.get_fqdn_punycode(), 'xn--p8s937b')
+
+        # Test with the example from the bug report
+        dns_bug = CachedDnsName()
+        with patch.object(dns_bug, 'get_fqdn', return_value='正宗'):
+            punycode = dns_bug.get_fqdn_punycode()
+            # Verify it's ASCII-encodable (won't raise UnicodeEncodeError)
+            punycode.encode('ascii')
+            # Verify it starts with xn-- (punycode prefix)
+            self.assertTrue(punycode.startswith('xn--'))
+
+    def test_message_id_with_non_ascii_dns_integration(self):
+        """
+        Integration test verifying the complete flow of creating an email
+        with a non-ASCII DNS name and non-unicode encoding doesn't crash.
+
+        This reproduces the exact scenario from the bug report where hostname
+        is set to a non-ASCII value like '正宗' or '漢字' and email encoding
+        is set to iso-8859-1.
+        """
+        from django.core.mail.utils import CachedDnsName
+
+        # Test multiple non-ASCII hostnames
+        test_cases = [
+            ('正宗', 'xn--jbt908a'),  # From the bug report
+            ('漢字', 'xn--p8s937b'),    # Used in test example
+            ('münchen.de', 'xn--mnchen-3ya.de'),  # German umlaut
+        ]
+
+        for hostname, expected_punycode in test_cases:
+            with self.subTest(hostname=hostname):
+                dns = CachedDnsName()
+                with patch.object(dns, 'get_fqdn', return_value=hostname):
+                    with patch('django.core.mail.message.DNS_NAME', dns):
+                        # This should not raise UnicodeEncodeError
+                        email = EmailMessage(
+                            'subject',
+                            'body content',
+                            'from@example.com',
+                            ['to@example.com']
+                        )
+                        email.encoding = 'iso-8859-1'
+
+                        # The message() call should work without errors
+                        message = email.message()
+
+                        # Verify Message-ID header exists and contains punycode
+                        message_id = message['Message-ID']
+                        self.assertIsNotNone(message_id)
+                        self.assertIn(expected_punycode, message_id)
+
+                        # Verify the entire message can be serialized
+                        # (this would have failed before the fix)
+                        message_str = message.as_string()
+                        self.assertIsInstance(message_str, str)
+                        self.assertIn(expected_punycode, message_str)
 
     def test_attachments(self):
         """Regression test for #9367"""
