@@ -1216,6 +1216,52 @@ class Queries1Tests(TestCase):
             [self.a3, self.a4],
         )
 
+    def test_self_referential_fk_ordering_by_id_field(self):
+        """
+        Test ordering by a self-referential foreign key's _id field.
+
+        When ordering by a _id field of a self-referencing foreign key,
+        Django should not apply the related model's default ordering and
+        should not create unnecessary joins.
+
+        This is a regression test for the bug where ordering by
+        "tag__parent_id" would incorrectly apply Tag's default ordering
+        ("-name") and create an unnecessary LEFT OUTER JOIN.
+        """
+        # Create notes linked to tags with parent relationships
+        n1 = Note.objects.create(note='note1', misc='a', tag=self.t1)
+        n2 = Note.objects.create(note='note2', misc='b', tag=self.t2)
+        n3 = Note.objects.create(note='note3', misc='c', tag=self.t3)
+
+        # Test ordering by tag__parent_id (ascending)
+        qs = Note.objects.filter(tag__in=[self.t1, self.t2, self.t3])
+        qs = qs.order_by('tag__parent_id')
+        sql = str(qs.query)
+
+        # Should not have an unnecessary LEFT OUTER JOIN to the same table
+        # Should only have one JOIN to the tag table
+        self.assertEqual(sql.count('JOIN'), 1,
+                        f"Should have exactly one JOIN, but got: {sql}")
+
+        # Should order by the parent_id column in ascending order
+        self.assertIn('ORDER BY', sql)
+        # The order should be ASC (or default), not DESC from Tag's ordering
+        self.assertNotIn('DESC', sql.split('ORDER BY')[1],
+                        f"Should not apply Tag's default DESC ordering: {sql}")
+
+        # Test ordering by tag__parent_id (descending)
+        qs_desc = Note.objects.filter(tag__in=[self.t1, self.t2, self.t3])
+        qs_desc = qs_desc.order_by('-tag__parent_id')
+        sql_desc = str(qs_desc.query)
+
+        # Should still have only one JOIN
+        self.assertEqual(sql_desc.count('JOIN'), 1,
+                        f"Should have exactly one JOIN, but got: {sql_desc}")
+
+        # Should order by the parent_id column in descending order
+        self.assertIn('DESC', sql_desc.split('ORDER BY')[1],
+                     f"Should have DESC ordering: {sql_desc}")
+
 
 class Queries2Tests(TestCase):
     @classmethod
