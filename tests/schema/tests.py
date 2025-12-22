@@ -3145,3 +3145,155 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor(atomic=True) as editor:
             editor.alter_db_table(Foo, Foo._meta.db_table, 'renamed_table')
         Foo._meta.db_table = 'renamed_table'
+
+    @isolate_apps('schema')
+    def test_remove_index_together_with_overlapping_unique_together(self):
+        """
+        Test that removing index_together works even when there's a
+        unique_together on the same fields.
+        """
+        class AuthorWithBoth(Model):
+            name = CharField(max_length=255)
+            birthday = DateField()
+
+            class Meta:
+                app_label = 'schema'
+                unique_together = [['name', 'birthday']]
+                index_together = [['name', 'birthday']]
+
+        self.isolated_local_models = [AuthorWithBoth]
+        # Create the table with both constraints
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithBoth)
+
+        # Check that both constraints exist
+        constraints = self.get_constraints(AuthorWithBoth._meta.db_table)
+        # Count how many constraints are on the name,birthday columns
+        matching_constraints = [
+            c for c in constraints.values()
+            if c['columns'] == ['name', 'birthday']
+        ]
+        # Should have at least one unique constraint and potentially a separate index
+        self.assertGreaterEqual(len(matching_constraints), 1)
+
+        # Now try to remove index_together - this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithBoth,
+                [['name', 'birthday']],
+                []
+            )
+
+        # Verify the unique constraint still exists
+        constraints = self.get_constraints(AuthorWithBoth._meta.db_table)
+        unique_constraints = [
+            c for c in constraints.values()
+            if c['columns'] == ['name', 'birthday'] and c['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+
+    @isolate_apps('schema')
+    def test_index_together_with_existing_unique_together(self):
+        """
+        Test adding and removing index_together when unique_together already exists
+        on the same fields. This simulates a migration scenario.
+        """
+        class AuthorWithUnique(Model):
+            name = CharField(max_length=255)
+            birthday = DateField()
+
+            class Meta:
+                app_label = 'schema'
+                unique_together = [['name', 'birthday']]
+
+        self.isolated_local_models = [AuthorWithUnique]
+        # Create the table with unique_together only
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUnique)
+
+        # Add index_together on the same fields
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithUnique,
+                [],
+                [['name', 'birthday']]
+            )
+
+        # Now remove index_together - this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithUnique,
+                [['name', 'birthday']],
+                []
+            )
+
+        # Verify the unique constraint still exists
+        constraints = self.get_constraints(AuthorWithUnique._meta.db_table)
+        unique_constraints = [
+            c for c in constraints.values()
+            if c['columns'] == ['name', 'birthday'] and c['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+
+    @isolate_apps('schema')
+    def test_remove_index_together_does_not_remove_unique_together(self):
+        """
+        Test that removing index_together doesn't affect unique_together on the
+        same fields. This is a regression test for #24757 where deleting
+        index_together would fail with a ValueError when a unique_together
+        existed on the same fields.
+        """
+        class AuthorWithConstraints(Model):
+            name = CharField(max_length=255)
+            birthday = DateField()
+
+            class Meta:
+                app_label = 'schema'
+
+        self.isolated_local_models = [AuthorWithConstraints]
+        # Create the table
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithConstraints)
+
+        # Add both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(
+                AuthorWithConstraints,
+                [],
+                [['name', 'birthday']]
+            )
+            editor.alter_index_together(
+                AuthorWithConstraints,
+                [],
+                [['name', 'birthday']]
+            )
+
+        # Verify both constraints exist (if database supports it)
+        constraints = self.get_constraints(AuthorWithConstraints._meta.db_table)
+        has_unique = any(
+            c['columns'] == ['name', 'birthday'] and c['unique']
+            for c in constraints.values()
+        )
+        self.assertTrue(has_unique)
+
+        # Remove index_together - this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithConstraints,
+                [['name', 'birthday']],
+                []
+            )
+
+        # Verify the unique constraint is still there
+        constraints = self.get_constraints(AuthorWithConstraints._meta.db_table)
+        has_unique = any(
+            c['columns'] == ['name', 'birthday'] and c['unique']
+            for c in constraints.values()
+        )
+        self.assertTrue(has_unique)
+
+        # Also verify we can still enforce uniqueness
+        from django.db import IntegrityError
+        AuthorWithConstraints.objects.create(name='Alice', birthday='2000-01-01')
+        with self.assertRaises(IntegrityError):
+            AuthorWithConstraints.objects.create(name='Alice', birthday='2000-01-01')
