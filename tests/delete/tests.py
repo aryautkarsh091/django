@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Author, Avatar, Base, Book, Child, HiddenUser, HiddenUserProfile,
+    M, M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R, RChild, RChildChild,
+    Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one combined fast delete
+        # for related User objects (batches are combined with OR).
+        fetches_to_mem = 1 + 1
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -351,12 +351,14 @@ class DeletionTests(TestCase):
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
 
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances)
+        # + 1 (combined fast delete `U` instances - even if empty, batches are combined with OR)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1  # select T instances
+        expected_num_queries += 1  # combined fast delete U instances
+        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE)  # delete T batches
+        expected_num_queries += 1  # delete s
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +584,35 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_fast_delete_combined_relationships(self):
+        """
+        Fast delete queries for multiple relationships to the same table
+        are combined using OR to reduce the number of queries.
+        """
+        # Test ManyToMany self-reference
+        person = Person.objects.create(name='Alice')
+        person2 = Person.objects.create(name='Bob')
+        person.friends.add(person2)
+        person2.friends.add(person)
+
+        # Deleting person should result in:
+        # 1 query to delete the through table (combined with OR)
+        # 1 query to delete the person
+        with self.assertNumQueries(2):
+            person.delete()
+
+    def test_fast_delete_combined_multiple_fks(self):
+        """
+        Fast delete queries for multiple foreign keys to the same table
+        are combined using OR to reduce the number of queries.
+        """
+        author = Author.objects.create(name='John Doe')
+        Book.objects.create(title='Book 1', author=author, editor=author)
+        Book.objects.create(title='Book 2', author=author, editor=author)
+
+        # Deleting author should result in:
+        # 1 query to delete books (combined WHERE author_id = X OR editor_id = X)
+        # 1 query to delete the author
+        with self.assertNumQueries(2):
+            author.delete()
