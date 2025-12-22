@@ -23,11 +23,13 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
+    ModelB, ModelC, ModelD, ModelWithFilterableAttribute, MyObject,
+    NamedCategory, Node, Note, NullableName,
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
     ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    RelatedModelWithFilterableAttribute, RelatedObject, Report, ReportComment,
+    ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3976,59 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+
+class FilterableAttributeTests(TestCase):
+    """
+    Tests that model instances with a 'filterable' attribute can be used
+    in queryset filters without raising NotSupportedError.
+    Regression test for issue where filtering with model instances that have
+    a filterable=False attribute incorrectly triggered the check_filterable
+    validation meant for SQL expressions.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.obj1 = ModelWithFilterableAttribute.objects.create(
+            name="obj1", filterable=True
+        )
+        cls.obj2 = ModelWithFilterableAttribute.objects.create(
+            name="obj2", filterable=False
+        )
+        cls.related1 = RelatedModelWithFilterableAttribute.objects.create(
+            name="related1", related=cls.obj1
+        )
+        cls.related2 = RelatedModelWithFilterableAttribute.objects.create(
+            name="related2", related=cls.obj2
+        )
+
+    def test_model_instance_with_filterable_false_in_filter(self):
+        """
+        Test that filtering by a model instance with filterable=False works.
+        """
+        # This should not raise NotSupportedError
+        result = RelatedModelWithFilterableAttribute.objects.filter(
+            related=self.obj2
+        )
+        self.assertSequenceEqual(result, [self.related2])
+
+    def test_model_instance_with_filterable_true_in_filter(self):
+        """
+        Test that filtering by a model instance with filterable=True works.
+        """
+        result = RelatedModelWithFilterableAttribute.objects.filter(
+            related=self.obj1
+        )
+        self.assertSequenceEqual(result, [self.related1])
+
+    def test_filter_with_both_filterable_values(self):
+        """
+        Test filtering with Q objects and multiple model instances.
+        """
+        result = RelatedModelWithFilterableAttribute.objects.filter(
+            Q(related=self.obj1) | Q(related=self.obj2)
+        )
+        self.assertEqual(result.count(), 2)
+        self.assertIn(self.related1, result)
+        self.assertIn(self.related2, result)
+
