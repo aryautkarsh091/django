@@ -44,13 +44,18 @@ class MigrationQuestioner:
         except ImportError:
             return self.defaults.get("ask_initial", False)
         else:
-            # getattr() needed on PY36 and older (replace with attribute access).
-            if getattr(migrations_module, "__file__", None):
-                filenames = os.listdir(os.path.dirname(migrations_module.__file__))
-            elif hasattr(migrations_module, "__path__"):
+            if hasattr(migrations_module, "__path__"):
+                # A package, use __path__ to get directory (works for both
+                # regular packages and namespace packages).
                 if len(migrations_module.__path__) > 1:
                     return False
                 filenames = os.listdir(list(migrations_module.__path__)[0])
+            elif hasattr(migrations_module, "__file__"):
+                # A regular module with __file__ attribute.
+                filenames = os.listdir(os.path.dirname(migrations_module.__file__))
+            else:
+                # No __path__ or __file__, cannot determine contents.
+                return False
             return not any(x.endswith(".py") for x in filenames if x != "__init__.py")
 
     def ask_not_null_addition(self, field_name, model_name):
