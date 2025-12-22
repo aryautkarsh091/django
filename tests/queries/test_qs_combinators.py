@@ -124,6 +124,45 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    def test_union_multiple_values_list(self):
+        # Test that values_list() can be called multiple times with different columns.
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        union = qs1.union(qs1)
+        # First call with two columns
+        result = union.values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with one column - should return only 'order'
+        result = union.values_list('order').get()
+        self.assertEqual(result, (2,))
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_values_list(self):
+        # Test that values_list() can be called multiple times with different columns.
+        ReservedName.objects.create(name='b', order=3)
+        qs1 = ReservedName.objects.all()
+        intersection = qs1.intersection(qs1)
+        # First call with two columns
+        result = intersection.values_list('name', 'order').get()
+        self.assertEqual(result, ('b', 3))
+        # Second call with one column - should return only 'name'
+        result = intersection.values_list('name').get()
+        self.assertEqual(result, ('b',))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_values_list(self):
+        # Test that values_list() can be called multiple times with different columns.
+        ReservedName.objects.create(name='c', order=4)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        difference = qs1.difference(qs2)
+        # First call with two columns
+        result = difference.values_list('name', 'order').get()
+        self.assertEqual(result, ('c', 4))
+        # Second call with one column - should return only 'order'
+        result = difference.values_list('order').get()
+        self.assertEqual(result, (4,))
+
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
             count=Value(0, IntegerField()),
