@@ -7,6 +7,38 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 
 
+class PositionDescriptor:
+    """
+    Simulates the descriptor used by django-positions PositionField.
+    When accessed via the model class (instance is None), it raises
+    an AttributeError.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError(
+                f"'{owner.__name__}' object has no attribute '{self.field.name}'"
+            )
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class FieldAccessibleOnlyViaInstance(models.IntegerField):
+    """
+    A custom field that simulates fields like PositionField which are
+    only accessible via instances. When accessed via the model class,
+    the descriptor raises an exception, making hasattr() return False.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the DeferredAttribute with our custom descriptor
+        setattr(cls, name, PositionDescriptor(self))
+
+
 class Album(models.Model):
     title = models.CharField(max_length=150)
 
@@ -64,3 +96,12 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+class Thing(models.Model):
+    """
+    Model with a field that is accessible only via instances,
+    similar to the django-positions library PositionField.
+    """
+    number = models.IntegerField(default=0)
+    order = FieldAccessibleOnlyViaInstance(default=0)

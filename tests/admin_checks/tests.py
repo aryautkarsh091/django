@@ -10,7 +10,7 @@ from django.core import checks
 from django.test import SimpleTestCase, override_settings
 
 from .models import (
-    Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    Album, Author, Book, City, Influence, Song, State, Thing, TwoAlbumFKAndAnE,
 )
 
 
@@ -913,3 +913,50 @@ class SystemChecksTestCase(SimpleTestCase):
             self.assertEqual(errors, [])
         finally:
             Book._meta.apps.ready = True
+
+    def test_list_display_with_field_accessible_only_via_instance(self):
+        """
+        Regression test for #28490 - ensure that fields that are accessible
+        only via instances (e.g., PositionField from django-positions) don't
+        raise admin.E108 incorrectly.
+        """
+        class ThingAdmin(admin.ModelAdmin):
+            list_display = ['number', 'order']
+
+        errors = ThingAdmin(Thing, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_with_nonexistent_field(self):
+        """
+        Ensure that nonexistent fields still raise admin.E108.
+        """
+        class ThingAdmin(admin.ModelAdmin):
+            list_display = ['number', 'nonexistent']
+
+        errors = ThingAdmin(Thing, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' refers to 'nonexistent', which is not a callable, "
+                "an attribute of 'ThingAdmin', or an attribute or method on 'admin_checks.Thing'.",
+                obj=ThingAdmin,
+                id='admin.E108',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_with_manytomany_field(self):
+        """
+        Ensure that ManyToManyField in list_display still raises admin.E109.
+        """
+        class BookAdmin(admin.ModelAdmin):
+            list_display = ['name', 'authors']
+
+        errors = BookAdmin(Book, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' must not be a ManyToManyField.",
+                obj=BookAdmin,
+                id='admin.E109',
+            )
+        ]
+        self.assertEqual(errors, expected)
