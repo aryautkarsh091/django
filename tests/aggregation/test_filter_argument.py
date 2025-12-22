@@ -87,3 +87,24 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_filter(self):
+        """Test that Count with both distinct=True and filter works correctly."""
+        # Test with filter - should produce COUNT(DISTINCT CASE WHEN ...)
+        agg = Count('friends__age', distinct=True, filter=Q(friends__age__gt=50))
+        with self.assertNumQueries(1) as ctx:
+            result = Author.objects.filter(name='test').aggregate(age_count=agg)
+        self.assertEqual(result['age_count'], 2)  # ages 60 and 100
+        # Verify SQL has proper spacing between DISTINCT and CASE
+        sql = ctx.captured_queries[0]['sql'].upper()
+        # The SQL should contain "DISTINCT CASE" with a space between them
+        self.assertIn('DISTINCT CASE', sql)
+
+    def test_count_distinct_with_case(self):
+        """Test that Count with distinct=True and Case expression works correctly."""
+        agg = Count(
+            Case(When(friends__age__gt=50, then='friends__age')),
+            distinct=True,
+        )
+        result = Author.objects.filter(name='test').aggregate(age_count=agg)
+        self.assertEqual(result['age_count'], 2)  # ages 60 and 100
