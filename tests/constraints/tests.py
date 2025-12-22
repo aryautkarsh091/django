@@ -3,7 +3,7 @@ from django.db import IntegrityError, connection, models
 from django.db.models.constraints import BaseConstraint
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
-from .models import Product
+from .models import ConstraintOrCondition, Product
 
 
 def get_constraints(table):
@@ -78,6 +78,40 @@ class CheckConstraintTests(TestCase):
         constraints = get_constraints(Product._meta.db_table)
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
+
+    def test_check_constraint_or_condition(self):
+        """Test that OR conditions in CheckConstraint don't include table aliases."""
+        constraint = models.CheckConstraint(
+            check=models.Q(flag__exact=True, field_1__isnull=False) | models.Q(flag__exact=False),
+            name='field_1_has_value_if_flag_set',
+        )
+        from django.db import connection
+        # Get SQL from constraint without using schema editor context
+        from django.db.models.sql.query import Query
+        query = Query(model=ConstraintOrCondition)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+        # Format the SQL with params
+        formatted_sql = sql % tuple(connection.ops.quote_name(str(p)) if isinstance(p, bool) else repr(p) for p in params)
+        # Ensure no table aliases are in the SQL for check constraints
+        self.assertNotIn(ConstraintOrCondition._meta.db_table, formatted_sql)
+        # Ensure field names are present
+        self.assertIn('field_1', formatted_sql)
+        self.assertIn('flag', formatted_sql)
+
+    @skipUnlessDBFeature('supports_table_check_constraints')
+    def test_database_constraint_or_condition(self):
+        """Test that OR constraints work correctly in the database."""
+        # Valid: flag=False, field_1 can be None
+        ConstraintOrCondition.objects.create(flag=False, field_1=None)
+        # Valid: flag=False, field_1 can have value
+        ConstraintOrCondition.objects.create(flag=False, field_1=10)
+        # Valid: flag=True, field_1 is not None
+        ConstraintOrCondition.objects.create(flag=True, field_1=20)
+        # Invalid: flag=True but field_1 is None
+        with self.assertRaises(IntegrityError):
+            ConstraintOrCondition.objects.create(flag=True, field_1=None)
 
 
 class UniqueConstraintTests(TestCase):
