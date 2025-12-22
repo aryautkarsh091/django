@@ -228,3 +228,30 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Test that union querysets with ordering don't break when derived
+        querysets modify the select clause. Regression test for #30328.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        ReservedName.objects.create(name='b', order=1)
+        ReservedName.objects.create(name='c', order=4)
+        ReservedName.objects.create(name='d', order=3)
+
+        qs1 = ReservedName.objects.filter(order__lte=2)
+        qs2 = ReservedName.objects.filter(order__gte=3)
+        # Create a union queryset with ordering by a field
+        qs = qs1.union(qs2).order_by('order')
+        # Ensure it works initially
+        first_result = list(qs)
+        self.assertEqual(len(first_result), 4)
+        # Create a derived queryset that modifies the select clause
+        # This changes the number and positions of columns in SELECT
+        derived_qs = qs.order_by().values_list('name', flat=True)
+        derived_result = list(derived_qs)
+        self.assertEqual(len(derived_result), 4)
+        # The original queryset should still work (this would fail before the fix)
+        # because the ORDER BY position reference would be invalid
+        second_result = list(qs)
+        self.assertEqual(first_result, second_result)
