@@ -226,6 +226,20 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_username_none_no_query(self):
+        """
+        No database query should be made when username is None.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password='test'))
+
+    def test_authenticate_password_none_no_query(self):
+        """
+        No database query should be made when password is None.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username='test', password=None))
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
@@ -629,6 +643,17 @@ class SkippedBackend:
         pass
 
 
+class AlternativeAuthBackend:
+    """
+    A backend that authenticates based on a token kwarg (simulates a
+    different authentication mechanism like django-sesame).
+    """
+    def authenticate(self, request, token=None):
+        if token == 'valid_token':
+            return User.objects.first()
+        return None
+
+
 class AuthenticateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -650,6 +675,23 @@ class AuthenticateTests(TestCase):
         credentials as arguments.
         """
         self.assertEqual(authenticate(username='test', password='test'), self.user1)
+
+    @override_settings(AUTHENTICATION_BACKENDS=(
+        'django.contrib.auth.backends.ModelBackend',
+        'auth_tests.test_auth_backends.AlternativeAuthBackend',
+    ))
+    def test_authenticate_with_multiple_backends_no_query(self):
+        """
+        When using multiple backends, ModelBackend should not query the
+        database if username or password is None (typically when credentials
+        are provided for another backend).
+        """
+        # This would be called when authenticating with token but not username/password
+        # We expect only 1 query from AlternativeAuthBackend, NOT from ModelBackend
+        with self.assertNumQueries(1):
+            result = authenticate(token='valid_token')
+            # The alternative backend should handle this
+            self.assertEqual(result, self.user1)
 
 
 class ImproperlyConfiguredUserModelTest(TestCase):
