@@ -186,6 +186,22 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
 
+    def test_overriding_FIELD_display(self):
+        """
+        Can override the get_FIELD_display() method in model class.
+        """
+        class FooBar(models.Model):
+            foo_bar = models.IntegerField(choices=[(1, 'foo'), (2, 'bar')])
+
+            def get_foo_bar_display(self):
+                return 'something'
+
+        f = FooBar(foo_bar=1)
+        self.assertEqual(f.get_foo_bar_display(), 'something')
+        # Should return the overridden value, not the choice display
+        f2 = FooBar(foo_bar=2)
+        self.assertEqual(f2.get_foo_bar_display(), 'something')
+
 
 class GetChoicesTests(SimpleTestCase):
 
