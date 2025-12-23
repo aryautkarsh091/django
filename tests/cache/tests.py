@@ -1071,6 +1071,30 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_result(self):
+        """
+        Test that _cull handles the case where cache_key_culling_sql returns
+        no results. This can occur when there are fewer cache entries than the
+        cull offset, or when all entries have been deleted due to expiration.
+        Regression test for the bug where cursor.fetchone()[0] would fail with
+        "'NoneType' object is not subscriptable".
+        """
+        # Use the 'cull' cache which has MAX_ENTRIES=30
+        cull_cache = caches['cull']
+        # Add just a few entries (fewer than MAX_ENTRIES)
+        for i in range(5):
+            cull_cache.set('key%d' % i, 'value', 0.01)
+        # Wait for expiration
+        time.sleep(0.02)
+        # This should trigger culling but with all entries expired,
+        # the cache may be empty or have very few entries
+        # Add more entries to trigger culling (MAX_ENTRIES is 30)
+        for i in range(35):
+            cull_cache.set('newkey%d' % i, 'value', 1000)
+        # If the bug exists, this would have raised:
+        # TypeError: 'NoneType' object is not subscriptable
+        # The test passes if no exception is raised
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
