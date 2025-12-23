@@ -223,6 +223,44 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
 
+    def test_index_with_opclass_and_ascending(self):
+        """Test proper whitespace in CREATE INDEX with opclass and no ordering."""
+        index = Index(
+            fields=['body'],
+            name='test_opclass_no_order',
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Ensure there's no trailing whitespace after the opclass
+            self.assertIn('"body" text_pattern_ops)', sql)
+            self.assertNotIn('text_pattern_ops )', sql)
+
+    def test_index_with_opclass_and_descending(self):
+        """Test proper whitespace in CREATE INDEX with opclass and descending order."""
+        index = Index(
+            fields=['-body'],
+            name='test_opclass_desc',
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Ensure proper spacing: opclass followed by space and DESC
+            self.assertIn('"body" text_pattern_ops DESC)', sql)
+            self.assertNotIn('text_pattern_ops  DESC', sql)
+
+    def test_index_descending_without_opclass(self):
+        """Test proper whitespace in CREATE INDEX with descending order and no opclass."""
+        index = Index(
+            fields=['-body'],
+            name='test_desc_no_opclass',
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Ensure proper spacing between column name and DESC
+            self.assertIn('"body" DESC)', sql)
+            self.assertNotIn('"body"DESC', sql)
+
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
 class SchemaIndexesMySQLTests(TransactionTestCase):
