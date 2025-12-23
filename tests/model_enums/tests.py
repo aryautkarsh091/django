@@ -251,3 +251,75 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class FieldInstanceTests(SimpleTestCase):
+    """Tests for field values with TextChoices and IntegerChoices."""
+
+    def test_textchoices_value_type(self):
+        """Test that CharField with TextChoices returns str, not enum."""
+        from django.db.models import CharField
+
+        field = CharField(max_length=10)
+
+        # Test with TextChoices enum
+        result = field.to_python(YearInSchool.FRESHMAN)
+
+        # Should return the underlying string value, not the enum
+        self.assertIsInstance(result, str)
+        self.assertEqual(result, 'FR')
+        self.assertNotIsInstance(result, YearInSchool)
+
+        # Test str conversion
+        self.assertEqual(str(result), 'FR')
+
+    def test_integerchoices_value_type(self):
+        """Test that IntegerField with IntegerChoices returns int, not enum."""
+        from django.db.models import IntegerField
+
+        field = IntegerField()
+
+        # Test with IntegerChoices enum
+        result = field.to_python(Suit.DIAMOND)
+
+        # Should return the underlying int value, not the enum
+        self.assertIsInstance(result, int)
+        self.assertEqual(result, 1)
+        self.assertNotIsInstance(result, Suit)
+
+        # Test int conversion
+        self.assertEqual(int(result), 1)
+
+    def test_textchoices_none_value(self):
+        """Test that None values are preserved for CharField with TextChoices."""
+        from django.db.models import CharField
+
+        field = CharField(max_length=10, null=True)
+        result = field.to_python(None)
+        self.assertIsNone(result)
+
+    def test_integerchoices_none_value(self):
+        """Test that None values are preserved for IntegerField with IntegerChoices."""
+        from django.db.models import IntegerField
+
+        field = IntegerField(null=True)
+        result = field.to_python(None)
+        self.assertIsNone(result)
+
+    def test_textchoices_regular_string(self):
+        """Test that regular strings still work correctly."""
+        from django.db.models import CharField
+
+        field = CharField(max_length=10)
+        result = field.to_python('FR')
+        self.assertIsInstance(result, str)
+        self.assertEqual(result, 'FR')
+
+    def test_integerchoices_regular_int(self):
+        """Test that regular integers still work correctly."""
+        from django.db.models import IntegerField
+
+        field = IntegerField()
+        result = field.to_python(1)
+        self.assertIsInstance(result, int)
+        self.assertEqual(result, 1)

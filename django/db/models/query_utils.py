@@ -6,6 +6,7 @@ large and/or so that they can be used by other modules without getting into
 circular import difficulties.
 """
 import copy
+import enum
 import functools
 import inspect
 from collections import namedtuple
@@ -137,6 +138,24 @@ class DeferredAttribute:
                 val = getattr(instance, field_name)
             data[field_name] = val
         return data[field_name]
+
+    def __set__(self, instance, value):
+        """
+        Set the value for this field. Convert enum values to their underlying value.
+        """
+        # Convert enum values (TextChoices, IntegerChoices, etc.) to their underlying value
+        if isinstance(value, enum.Enum):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
+    def __delete__(self, instance):
+        """
+        Delete the cached value.
+        """
+        try:
+            del instance.__dict__[self.field.attname]
+        except KeyError:
+            pass
 
     def _check_parent_chain(self, instance):
         """
