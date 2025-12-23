@@ -254,6 +254,66 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_mutually_exclusive_group_options(self):
+        """
+        call_command() should work with mutually exclusive groups when
+        arguments are passed as kwargs.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+        # Also test with command-line style arguments
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=2', stdout=out)
+        self.assertIn('shop_id=2', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=other_shop', stdout=out)
+        self.assertIn('shop_name=other_shop', out.getvalue())
+
+        # Test that mutually exclusive validation still works
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='shop', stdout=out)
+
+    def test_call_command_with_optional_mutually_exclusive_group_options(self):
+        """
+        call_command() should work with optional (not required) mutually
+        exclusive groups.
+        """
+        # Test with no arguments - should work since group is not required
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', stdout=out)
+        self.assertIn('none', out.getvalue())
+
+        # Test with one argument
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', foo='value1', stdout=out)
+        self.assertIn('foo=value1', out.getvalue())
+
+        # Test that mutually exclusive validation still works
+        msg = 'Error: argument --bar: not allowed with argument --foo'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive_optional', foo='value1', bar='value2', stdout=out)
+
+    def test_call_command_with_mutually_exclusive_group_store_true_false(self):
+        """
+        call_command() should work with mutually exclusive groups that use
+        store_true and store_false actions.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive_booleans', flag=True, stdout=out)
+        self.assertIn('flag=True', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive_booleans', flag=False, stdout=out)
+        self.assertIn('flag=False', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """

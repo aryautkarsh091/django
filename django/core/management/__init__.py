@@ -136,6 +136,35 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle arguments from mutually exclusive groups.
+    for group in parser._mutually_exclusive_groups:
+        # For required groups, pass any provided arguments to the parser so it
+        # can validate that at least one was provided.
+        # For all groups (required or not), pass all provided arguments so the
+        # parser can validate mutual exclusivity.
+        group_actions = []
+        for action in group._group_actions:
+            if action.dest in arg_options and action.option_strings:
+                # Check if this action should be triggered based on the value in arg_options
+                if hasattr(action, 'const') and action.const is not None:
+                    # For store_const and similar actions, check if the value matches the const
+                    if arg_options[action.dest] == action.const:
+                        group_actions.append(action)
+                else:
+                    # For regular actions, include if the dest is in arg_options
+                    group_actions.append(action)
+
+        if group.required or len(group_actions) > 0:
+            for action in group_actions:
+                opt_string = min(action.option_strings)
+                # Avoid duplicates by checking if this exact option is already
+                # in parse_args (not just substring match).
+                if not any(arg.startswith(opt_string + '=') or arg == opt_string for arg in parse_args):
+                    # For store_const and similar actions, don't append '=value'
+                    if hasattr(action, 'const') and action.const is not None:
+                        parse_args.append(opt_string)
+                    else:
+                        parse_args.append('{}={}'.format(opt_string, arg_options[action.dest]))
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
