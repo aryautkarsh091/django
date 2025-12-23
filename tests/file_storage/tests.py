@@ -892,8 +892,22 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
+        """
+        With the default FILE_UPLOAD_PERMISSIONS (0o644), the file should have
+        those permissions regardless of the current umask.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_set_to_none(self):
+        """
+        When FILE_UPLOAD_PERMISSIONS is explicitly set to None, the default
+        OS-provided permissions should be used (0o666 & ~umask for new files).
+        """
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
@@ -912,6 +926,27 @@ class FileStoragePermissions(unittest.TestCase):
         name = self.storage.save("the_directory/the_file", ContentFile("data"))
         dir_mode = os.stat(os.path.dirname(self.storage.path(name)))[0] & 0o777
         self.assertEqual(dir_mode, 0o777 & ~self.umask)
+
+    def test_file_upload_temp_file_permissions(self):
+        """
+        Verify that files uploaded via TemporaryUploadedFile (which uses
+        tempfile.NamedTemporaryFile and os.rename) also respect the default
+        FILE_UPLOAD_PERMISSIONS setting of 0o644.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        # Create a temporary uploaded file to mimic what happens with large files
+        temp_file = TemporaryUploadedFile("temp_name", "text/plain", 0, "utf-8")
+        temp_file.write(b"test data")
+        temp_file.seek(0)
+        try:
+            name = self.storage.save("temp_test_file", temp_file)
+            mode = os.stat(self.storage.path(name))[0] & 0o777
+            self.assertEqual(mode, 0o644)
+        finally:
+            temp_file.close()
+            # Clean up the saved file
+            if self.storage.exists("temp_test_file"):
+                self.storage.delete("temp_test_file")
 
 
 class FileStoragePathParsing(SimpleTestCase):
