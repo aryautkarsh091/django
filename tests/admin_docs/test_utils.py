@@ -118,3 +118,34 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line
+        of the docstring is not empty (common docstring style).
+        """
+        docstring = """First line summary.
+
+        More detailed description here.
+        With proper indentation.
+        """
+        result = trim_docstring(docstring)
+        expected = "First line summary.\n\nMore detailed description here.\nWith proper indentation."
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_first_line_not_empty_single_line(self):
+        """Test trim_docstring with single-line docstring starting on first line."""
+        docstring = """Single line docstring."""
+        result = trim_docstring(docstring)
+        self.assertEqual(result, "Single line docstring.")
+
+    def test_trim_docstring_first_line_not_empty_parse_rst(self):
+        """Test that docstrings with first line content can be parsed by parse_rst."""
+        docstring = """Test tests something.
+
+        This is the description.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        result = parse_rst(trimmed, 'view')
+        self.assertIn('Test tests something', result)
