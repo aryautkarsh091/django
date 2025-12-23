@@ -241,3 +241,21 @@ def inclusion_extends1():
 @register.inclusion_tag('inclusion_extends2.html')
 def inclusion_extends2():
     return {}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_param(*, kwarg):
+    """Expected inclusion_keyword_only_param __doc__"""
+    return {"result": "inclusion_keyword_only_param - Expected result: %s" % kwarg}
+
+
+inclusion_keyword_only_param.anything = "Expected inclusion_keyword_only_param __dict__"
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_default(*, kwarg=42):
+    """Expected inclusion_keyword_only_default __doc__"""
+    return {"result": "inclusion_keyword_only_default - Expected result: %s" % kwarg}
+
+
+inclusion_keyword_only_default.anything = "Expected inclusion_keyword_only_default __dict__"
