@@ -354,6 +354,10 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
             (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^a/?$', '/a/'),
+            # Regression test for #31670
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
+            (r'^(?P<id>\d+)$', '/<id>'),
+            (r'api/(?P<version>\w+)', '/api/<version>'),
         )
         for pattern, output in tests:
             with self.subTest(pattern=pattern):

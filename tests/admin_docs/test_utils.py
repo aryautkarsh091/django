@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,48 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+    def test_replace_named_groups(self):
+        tests = (
+            # Docstring examples
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^<a>/b/(\w+)$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+            # Regression test for #31670 - trailing group without slash
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', r'entries/<pk>/relationships/<related_field>'),
+            # Single trailing group
+            (r'^(?P<id>\d+)$', r'^<id>$'),
+            (r'api/(?P<version>\w+)', r'api/<version>'),
+            # Nested groups
+            (r'^(?P<a>(x|y))/b', r'^<a>/b'),
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)$', r'^<a>/b/<c>$'),
+            (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', r'^<a>/b/<c>ab'),
+        )
+        for pattern, output in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), output)
+
+
+class ReplaceUnnamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    Note: replace_unnamed_groups is typically called after replace_named_groups,
+    so these tests use patterns where named groups are already replaced.
+    """
+    def test_replace_unnamed_groups(self):
+        tests = (
+            # Docstring examples - but need to be called after replace_named_groups
+            # These test just the unnamed group replacement after named groups are gone
+            (r'^<a>/b/(\w+)$', r'^<a>/b/<var>$'),
+            (r'^<a>/b/((x|y)\w+)$', r'^<a>/b/<var>$'),
+            # Test trailing unnamed groups (regression test related to #31670)
+            (r'api/version/(\d+)', r'api/version/<var>'),
+            (r'^a/(\w+)$', r'^a/<var>$'),
+        )
+        for pattern, output in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), output)
