@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,127 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Tests for using Choices in Django templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_choices_not_called_in_templates(self):
+        """Enum Choices classes should not be called in templates."""
+        # The Choices class should have do_not_call_in_templates set
+        self.assertTrue(getattr(YearInSchool, 'do_not_call_in_templates', False))
+        self.assertTrue(getattr(Suit, 'do_not_call_in_templates', False))
+
+    def test_textchoices_member_access_in_template(self):
+        """Test that TextChoices members can be accessed in templates."""
+        context = Context({'YearInSchool': YearInSchool})
+        template = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        # Should render as the value 'FR'
+        self.assertEqual(template.render(context), 'FR')
+
+    def test_integerchoices_member_access_in_template(self):
+        """Test that IntegerChoices members can be accessed in templates."""
+        context = Context({'Suit': Suit})
+        template = self.engine.from_string('{{ Suit.DIAMOND }}')
+        # Should render as the value 1
+        self.assertEqual(template.render(context), '1')
+
+    def test_choices_equality_in_template_if_tag(self):
+        """Test that Choices can be used in template if tag comparisons."""
+        # Test with TextChoices
+        context = Context({
+            'YearInSchool': YearInSchool,
+            'year': YearInSchool.FRESHMAN,
+        })
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.FRESHMAN %}freshman{% else %}other{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'freshman')
+
+        # Test when not equal
+        context['year'] = YearInSchool.SOPHOMORE
+        self.assertEqual(template.render(context), 'other')
+
+        # Test with IntegerChoices
+        context = Context({
+            'Suit': Suit,
+            'card_suit': Suit.SPADE,
+        })
+        template = self.engine.from_string(
+            '{% if card_suit == Suit.SPADE %}spade{% else %}other{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'spade')
+
+    def test_choices_value_comparison_in_template(self):
+        """Test comparing field value with enum value in template."""
+        context = Context({
+            'YearInSchool': YearInSchool,
+            'student_year': 'FR',
+        })
+        template = self.engine.from_string(
+            '{% if student_year == YearInSchool.FRESHMAN.value %}yes{% else %}no{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'yes')
+
+    def test_choices_label_access_in_template(self):
+        """Test that Choices labels can be accessed in templates."""
+        context = Context({'year': YearInSchool.FRESHMAN})
+        template = self.engine.from_string('{{ year.label }}')
+        self.assertEqual(template.render(context), 'Freshman')
+
+        context = Context({'suit': Suit.DIAMOND})
+        template = self.engine.from_string('{{ suit.label }}')
+        self.assertEqual(template.render(context), 'Diamond')
+
+    def test_choices_value_access_in_template(self):
+        """Test that Choices values can be accessed in templates."""
+        context = Context({'year': YearInSchool.SOPHOMORE})
+        template = self.engine.from_string('{{ year.value }}')
+        self.assertEqual(template.render(context), 'SO')
+
+        context = Context({'suit': Suit.HEART})
+        template = self.engine.from_string('{{ suit.value }}')
+        self.assertEqual(template.render(context), '3')
+
+    def test_choices_name_access_in_template(self):
+        """Test that Choices names can be accessed in templates."""
+        context = Context({'year': YearInSchool.JUNIOR})
+        template = self.engine.from_string('{{ year.name }}')
+        self.assertEqual(template.render(context), 'JUNIOR')
+
+    def test_multiple_choices_comparisons_in_template(self):
+        """Test multiple Choices comparisons in one template."""
+        context = Context({
+            'YearInSchool': YearInSchool,
+            'year': YearInSchool.SENIOR,
+        })
+        template = self.engine.from_string('''
+            {% if year == YearInSchool.FRESHMAN %}F
+            {% elif year == YearInSchool.SOPHOMORE %}So
+            {% elif year == YearInSchool.JUNIOR %}J
+            {% elif year == YearInSchool.SENIOR %}Se
+            {% else %}G{% endif %}
+        ''')
+        result = template.render(context).strip()
+        self.assertEqual(result, 'Se')
+
+    def test_choices_in_for_loop(self):
+        """Test iterating over Choices in template for loops."""
+        context = Context({'Suit': Suit})
+        template = self.engine.from_string(
+            '{% for suit in Suit %}{{ suit.value }},{% endfor %}'
+        )
+        self.assertEqual(template.render(context), '1,2,3,4,')
+
+    def test_custom_choices_in_template(self):
+        """Test custom Choices types work in templates."""
+        context = Context({'Constants': Constants})
+        template = self.engine.from_string('{{ Constants.PI }}')
+        # Should render as the value, not fail with call error
+        result = template.render(context)
+        self.assertIn('3.14159', result)
