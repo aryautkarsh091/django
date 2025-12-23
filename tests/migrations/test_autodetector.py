@@ -2400,3 +2400,61 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Changing a field to a FK should create dependency on the
+        referenced model.
+        """
+        # Model with a UUIDField
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model with a ForeignKey replacing the UUIDField
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher", models.ForeignKey("otherapp.Publisher", models.CASCADE, null=True, blank=True)),
+        ])
+        # The publisher model in another app
+        publisher = ModelState("otherapp", "Publisher", [
+            ("id", models.UUIDField(primary_key=True)),
+        ])
+        changes = self.get_changes(
+            [author_with_uuid, publisher], [author_with_fk, publisher]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="publisher")
+        # Assert the dependency on the referenced model is created
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #23938 - Changing a field to a FK (to a model in the same app) should
+        not create a dependency.
+        """
+        # Model with a CharField
+        author_with_string = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_name", models.CharField(max_length=200)),
+        ])
+        # Model with a ForeignKey replacing the CharField
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_name", models.ForeignKey("testapp.Publisher", models.CASCADE)),
+        ])
+        # The publisher model in same app
+        publisher = ModelState("testapp", "Publisher", [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        changes = self.get_changes(
+            [author_with_string, publisher], [author_with_fk, publisher]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="publisher_name")
+        # No dependency needed within the same app
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
