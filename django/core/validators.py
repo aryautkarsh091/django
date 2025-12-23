@@ -92,9 +92,15 @@ class URLValidator(RegexValidator):
     )
     host_re = '(' + hostname_re + domain_re + tld_re + '|localhost)'
 
+    # User/password pattern - RFC 1738: unreserved and some reserved chars allowed, but not unencoded @, or /
+    # Username cannot contain unencoded : @ or /
+    user_re = r'[a-z' + ul + r'0-9\-._~!$&\'()*+,;=%]+'
+    # Password cannot contain unencoded @ or /, but : is allowed (after the first : separator)
+    password_re = r'[a-z' + ul + r'0-9\-._~!$&\'()*+,;=:%]*'
+
     regex = _lazy_re_compile(
         r'^(?:[a-z0-9\.\-\+]*)://'  # scheme is validated separately
-        r'(?:\S+(?::\S*)?@)?'  # user:pass authentication
+        r'(?:' + user_re + r'(?::' + password_re + r')?@)?'  # user:pass authentication
         r'(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')'
         r'(?::\d{2,5})?'  # port
         r'(?:[/?#][^\s]*)?'  # resource path
