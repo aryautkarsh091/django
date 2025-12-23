@@ -87,3 +87,22 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        """Test Count with both distinct=True and a Case expression."""
+        # This should produce valid SQL: COUNT(DISTINCT CASE WHEN ...)
+        # and not invalid SQL: COUNT(DISTINCTCASE WHEN ...)
+        agg = Count(
+            Case(When(friends__age__gte=40, then='friends__id')),
+            distinct=True,
+        )
+        # Should not raise a database error due to missing space
+        result = Author.objects.aggregate(count=agg)
+        self.assertIsNotNone(result['count'])
+
+    def test_count_distinct_expression(self):
+        """Test Count with distinct=True on a regular field expression."""
+        # Make sure we didn't break regular distinct counts
+        agg = Count('friends__id', distinct=True)
+        result = Author.objects.aggregate(count=agg)
+        self.assertIsNotNone(result['count'])
