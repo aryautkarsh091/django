@@ -39,16 +39,31 @@ def construct_instance(form, instance, fields=None, exclude=None):
     cleaned_data = form.cleaned_data
     file_field_list = []
     for f in opts.fields:
-        if not f.editable or isinstance(f, models.AutoField) \
-                or f.name not in cleaned_data:
+        if not f.editable or isinstance(f, models.AutoField):
             continue
+        # Skip fields not in cleaned_data
+        if f.name not in cleaned_data:
+            continue
+        # Check if we should skip fields not in the Meta.fields list
+        # However, allow fields that are in cleaned_data but not in form.fields -
+        # this enables setting field values in clean() methods
         if fields is not None and f.name not in fields:
-            continue
+            # Field is not in the Meta.fields list, but check if it was added
+            # to cleaned_data programmatically (i.e., not in form.fields)
+            if f.name in form.fields:
+                # Field is in form.fields but not in Meta.fields - this shouldn't happen
+                # in normal usage, but if it does, skip it
+                continue
+            # Field is not in form.fields, so it must have been added to cleaned_data
+            # programmatically (e.g., in clean()). Allow it to be saved.
+            # Note: We don't continue here, so the field will be processed
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
+        # Allow the field to be set from cleaned_data if it's not in the form's fields.
         if (f.has_default() and
+                f.name in form.fields and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
             continue
         # Defer saving file-type fields until after the other fields, so a

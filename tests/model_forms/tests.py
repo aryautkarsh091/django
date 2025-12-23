@@ -2916,3 +2916,81 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverridesDefaultsTests(TestCase):
+    """
+    Test that values set in cleaned_data can override model field defaults.
+    Regression test for allowing cleaned_data to overwrite fields' default values.
+    """
+
+    def test_cleaned_data_overrides_default_value(self):
+        """
+        When a field with a default value is not in the form data,
+        but a value is set in cleaned_data, that value should be used
+        instead of the model's default value.
+        """
+        class PubForm(forms.ModelForm):
+            """
+            A ModelForm that modifies a field's value in cleaned_data.
+
+            This simulates a use case where a field's value is derived from other
+            fields or computed in the clean() method, even when the field wasn't
+            included in the form submission.
+            """
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)  # Note: 'mode' is NOT in the form fields
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Simulate computing/deriving a value for 'mode' field
+                # Even though 'mode' has a default value ('di'), we want to override it
+                # based on the title
+                if cleaned_data.get('title', '').lower().startswith('urgent'):
+                    cleaned_data['mode'] = 'de'  # Override default 'di' with 'de'
+                else:
+                    cleaned_data['mode'] = 'di'
+                return cleaned_data
+
+        # Create a form with data that should trigger mode='de' in clean()
+        form = PubForm(data={'title': 'Urgent News'})
+
+        # Form should be valid
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+
+        # cleaned_data should contain our custom mode value
+        self.assertEqual(form.cleaned_data['mode'], 'de')
+
+        # Save the form
+        instance = form.save()
+
+        # The instance should have the mode we set in cleaned_data, not the default
+        self.assertEqual(instance.mode, 'de',
+                        "The mode should be 'de' from cleaned_data, not the default 'di'")
+
+    def test_cleaned_data_can_set_field_not_in_form(self):
+        """
+        Test that a field not in the form can be set via cleaned_data,
+        even if it has a default value.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Always set mode to 'de' regardless of title
+                cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        form = PubForm(data={'title': 'Regular Article'})
+
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['mode'], 'de')
+
+        instance = form.save()
+
+        # Should have the value from cleaned_data, not the default
+        self.assertEqual(instance.mode, 'de')
