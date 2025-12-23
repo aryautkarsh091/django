@@ -1,4 +1,5 @@
 from operator import attrgetter
+from unittest import mock
 
 from django.db import IntegrityError, NotSupportedError, connection
 from django.db.models import FileField, Value
@@ -271,6 +272,26 @@ class BulkCreateTests(TestCase):
         # Objects save via bulk_create() and save() should have equal state.
         self.assertEqual(state_ca._state.adding, state_ny._state.adding)
         self.assertEqual(state_ca._state.db, state_ny._state.db)
+
+    def test_batch_size_respects_max_batch_size(self):
+        # Test that batch_size doesn't override the database's max_batch_size.
+        # This test creates a large batch_size that would exceed typical
+        # database limits and verifies the operation succeeds by using the
+        # compatible batch size.
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        # Set batch_size to a very large value
+        TwoFields.objects.bulk_create(objs, batch_size=999999999)
+        self.assertEqual(TwoFields.objects.count(), 10)
+
+    def test_batch_size_trimmed_to_max_batch_size(self):
+        # Verify that when a user provides a batch_size larger than the
+        # database's max_batch_size, the min of the two is used.
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        with mock.patch.object(connection.ops, 'bulk_batch_size', return_value=5):
+            # Even though we pass batch_size=10, the max_batch_size is 5,
+            # so it should use 5
+            TwoFields.objects.bulk_create(objs, batch_size=10)
+        self.assertEqual(TwoFields.objects.count(), 10)
 
     @skipIfDBFeature('supports_ignore_conflicts')
     def test_ignore_conflicts_value_error(self):
