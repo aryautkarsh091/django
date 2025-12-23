@@ -103,9 +103,10 @@ W021 = Warning(
 )
 
 W022 = Warning(
-    'You have not set the SECURE_REFERRER_POLICY setting. Without this, your '
-    'site will not send a Referrer-Policy header. You should consider '
-    'enabling this header to protect user privacy.',
+    'You have explicitly set SECURE_REFERRER_POLICY to None, which disables '
+    'the Referrer-Policy header. Unless you have a specific reason to disable '
+    'this header, you should consider using the default \'same-origin\' value '
+    'or another valid policy to protect user privacy.',
     id='security.W022',
 )
 

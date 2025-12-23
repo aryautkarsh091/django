@@ -511,11 +511,21 @@ class CheckReferrerPolicyTest(SimpleTestCase):
         from django.core.checks.security.base import check_referrer_policy
         return check_referrer_policy
 
+    @override_settings(MIDDLEWARE=['django.middleware.security.SecurityMiddleware'])
+    def test_default_referrer_policy(self):
+        """
+        No warning with the default SECURE_REFERRER_POLICY value of 'same-origin'.
+        """
+        self.assertEqual(self.func(None), [])
+
     @override_settings(
         MIDDLEWARE=['django.middleware.security.SecurityMiddleware'],
         SECURE_REFERRER_POLICY=None,
     )
     def test_no_referrer_policy(self):
+        """
+        Warn if SECURE_REFERRER_POLICY is explicitly set to None.
+        """
         self.assertEqual(self.func(None), [base.W022])
 
     @override_settings(MIDDLEWARE=[], SECURE_REFERRER_POLICY=None)
