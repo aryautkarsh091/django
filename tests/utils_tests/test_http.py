@@ -328,6 +328,48 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_two_digit_year_rfc7231(self):
+        """
+        Test RFC 7231 compliance for two-digit years.
+        A two-digit year that appears to be more than 50 years in the future
+        should be interpreted as the most recent year in the past with the same
+        last two digits.
+        """
+        # Get current year to create test cases
+        current_year = datetime.utcnow().year
+        current_century = (current_year // 100) * 100
+
+        # Test a year within 50 years in the future (should use current century)
+        future_year_near = (current_year + 20) % 100
+        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % future_year_near
+        parsed = parse_http_date(date_str)
+        expected_year = current_century + future_year_near
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
+        # Test a year more than 50 years in the future (should use previous century)
+        # For example, if current year is 2025, year "80" should be 1980, not 2080
+        future_year_far = (current_year + 60) % 100
+        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % future_year_far
+        parsed = parse_http_date(date_str)
+        expected_year = current_century + future_year_far - 100
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
+        # Test edge case: exactly 50 years in the future (should still use current century)
+        future_year_edge = (current_year + 50) % 100
+        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % future_year_edge
+        parsed = parse_http_date(date_str)
+        expected_year = current_century + future_year_edge
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
