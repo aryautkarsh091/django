@@ -522,3 +522,39 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_reset_inherited_primary_key(self):
+        """
+        Test that resetting the primary key on a child model instance
+        causes save() to create a new object instead of updating the
+        existing one. Regression test for #30557.
+        """
+        # Create initial object
+        grand_child = GrandChild.objects.create(
+            email='initial@example.com',
+            first_name='initial',
+            last_name='child',
+        )
+        original_pk = grand_child.pk
+
+        # Reset the primary key to None and change unique fields
+        grand_child.pk = None
+        grand_child.email = 'new@example.com'
+        grand_child.first_name = 'new'
+        grand_child.last_name = 'child2'
+        grand_child.save()
+
+        # The save should have created a new object with a new pk
+        self.assertIsNotNone(grand_child.pk)
+        self.assertNotEqual(grand_child.pk, original_pk)
+
+        # The original object should still exist
+        original = GrandChild.objects.get(pk=original_pk)
+        self.assertEqual(original.email, 'initial@example.com')
+
+        # The new object should exist with the new email
+        new_obj = GrandChild.objects.get(pk=grand_child.pk)
+        self.assertEqual(new_obj.email, 'new@example.com')
+
+        # There should be 3 GrandParent objects total (1 from setUpTestData + 2 from this test)
+        self.assertEqual(GrandParent.objects.count(), 3)

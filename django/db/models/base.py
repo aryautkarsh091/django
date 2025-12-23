@@ -569,6 +569,10 @@ class Model(metaclass=ModelBase):
         return getattr(self, meta.pk.attname)
 
     def _set_pk_val(self, value):
+        # If the primary key is being set to None, mark the instance as adding
+        # so that save() will insert a new row instead of updating the existing one.
+        if value is None and hasattr(self, '_state'):
+            self._state.adding = True
         return setattr(self, self._meta.pk.attname, value)
 
     pk = property(_get_pk_val, _set_pk_val)
@@ -804,13 +808,16 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
+            parent_pk_val = getattr(self, parent._meta.pk.attname)
+            if field and getattr(self, field.attname) is None and parent_pk_val is not None:
+                # Sync parent's pk to parent link field if the link field is None.
                 setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            # If this is a new object (pk was set to None), force INSERT for all parents.
+            force_insert_parent = self._state.adding
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
-                force_insert=parent_inserted,
+                force_insert=force_insert_parent or parent_inserted,
             )
             if not updated:
                 inserted = True
@@ -852,8 +859,8 @@ class Model(metaclass=ModelBase):
             not raw and
             not force_insert and
             self._state.adding and
-            self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            meta.pk.default and
+            meta.pk.default is not NOT_PROVIDED
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
