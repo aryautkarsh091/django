@@ -3,11 +3,11 @@ import datetime
 from django import forms
 from django.core.validators import ValidationError
 from django.forms.models import ModelChoiceIterator
-from django.forms.widgets import CheckboxSelectMultiple
+from django.forms.widgets import CheckboxSelectMultiple, RadioSelect
 from django.template import Context, Template
 from django.test import TestCase
 
-from .models import Article, Author, Book, Category, Writer
+from .models import Article, Author, Award, Book, Category, Character, Writer
 
 
 class ModelChoiceFieldTests(TestCase):
@@ -353,3 +353,79 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false(self):
+        """
+        RadioSelect widget should not present a blank option when blank=False.
+        """
+        # Create test data
+        c1 = Character.objects.create(username='test_char1', last_action=datetime.datetime.now())
+        c2 = Character.objects.create(username='test_char2', last_action=datetime.datetime.now())
+
+        # Create a ModelForm with RadioSelect widget for a ForeignKey with blank=False
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                widgets = {'character': RadioSelect()}
+
+        # Test with a new form (no instance)
+        form = AwardForm()
+        choices = list(form.fields['character'].choices)
+
+        # The blank option should not be present for RadioSelect when blank=False
+        # Since the field has blank=False but is required, no empty label should appear
+        self.assertEqual(len(choices), 2)
+        self.assertEqual(choices[0][0], c1.pk)
+        self.assertEqual(choices[1][0], c2.pk)
+
+        # Verify that empty_label is None
+        self.assertIsNone(form.fields['character'].empty_label)
+
+    def test_radioselect_blank_true(self):
+        """
+        RadioSelect widget should present a blank option when blank=True.
+        """
+        # Create test data
+        c1 = Category.objects.create(name='RadioTest1', slug='radiotest1', url='radiotest1')
+        c2 = Category.objects.create(name='RadioTest2', slug='radiotest2', url='radiotest2')
+
+        # Create a form with RadioSelect and required=False (blank=True)
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.filter(slug__startswith='radiotest'),
+            widget=RadioSelect(),
+            required=False
+        )
+        choices = list(field.choices)
+
+        # The blank option should be present for RadioSelect when required=False
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][0], '')
+        self.assertEqual(choices[0][1], '---------')
+        self.assertEqual(choices[1][0], c1.pk)
+        self.assertEqual(choices[2][0], c2.pk)
+
+    def test_select_blank_false(self):
+        """
+        Regular Select widget should still present a blank option even when
+        blank=False (for backwards compatibility).
+        """
+        # Create test data
+        c1 = Character.objects.create(username='test_char3', last_action=datetime.datetime.now())
+        c2 = Character.objects.create(username='test_char4', last_action=datetime.datetime.now())
+
+        # Create a ModelForm with default Select widget for a ForeignKey with blank=False
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+
+        # Test with a new form (no instance)
+        form = AwardForm()
+        choices = list(form.fields['character'].choices)
+
+        # The blank option SHOULD be present for Select widget for backwards compatibility
+        # This is the existing behavior we want to preserve
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][0], '')
+        self.assertEqual(choices[0][1], '---------')
