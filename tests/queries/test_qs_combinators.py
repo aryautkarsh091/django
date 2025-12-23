@@ -228,3 +228,31 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_ordering_with_derived_queryset(self):
+        """
+        Test that creating a derived queryset from a union with ordering
+        doesn't break the original queryset when re-evaluated.
+
+        Regression test for #30385.
+        """
+        # Create union queryset with ordering
+        qs = (
+            Number.objects.filter(num__in=[1, 2])
+            .union(Number.objects.filter(num__in=[8, 9]))
+            .order_by('num')
+        )
+
+        # Evaluate it once - should work
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
+        self.assertNumbersEqual(qs, [1, 2, 8, 9])
+
+        # Create derived queryset that modifies the query
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        list(derived_qs)  # Evaluate derived queryset
+
+        # Re-evaluate original queryset - this should still work
+        result2 = list(qs)
+        self.assertEqual(len(result2), 4)
+        self.assertNumbersEqual(qs, [1, 2, 8, 9])
