@@ -731,7 +731,62 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests."
+            "test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes (inner classes).
+        """
+        class Outer:
+            class Inner:
+                pass
+
+        string, imports = MigrationWriter.serialize(Outer.Inner)
+        self.assertEqual(
+            string,
+            "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.Outer.Inner"
+        )
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_serialize_nested_class_as_field_default(self):
+        """
+        Test that nested classes used in field defaults are serialized correctly.
+        Regression test for #27910.
+        """
+        class Outer:
+            class Inner:
+                pass
+
+        field = models.CharField(default=Outer.Inner, max_length=20)
+        string = MigrationWriter.serialize(field)[0]
+        self.assertIn(
+            "migrations.test_writer.WriterTests."
+            "test_serialize_nested_class_as_field_default.<locals>.Outer.Inner",
+            string
+        )
+
+    def test_serialize_inner_class_field(self):
+        """
+        Test that inner classes that are subclasses of Field serialize correctly.
+        Regression test for #27910.
+        """
+        class Outer:
+            class InnerCharField(models.CharField):
+                pass
+
+        # Test the field itself serializes correctly
+        field = Outer.InnerCharField(max_length=20)
+        string = MigrationWriter.serialize(field)[0]
+        # The field should be serialized with its full qualified name
+        self.assertIn(
+            "migrations.test_writer.WriterTests."
+            "test_serialize_inner_class_field.<locals>.Outer.InnerCharField",
+            string
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
