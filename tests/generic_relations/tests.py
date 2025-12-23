@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldError
 from django.db import IntegrityError
@@ -7,8 +9,8 @@ from django.test import SimpleTestCase, TestCase
 from .models import (
     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ModelWithUUID, ProxyRelatedModel, Rock, TaggedItem, UUIDTaggedItem,
+    ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +629,74 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class UUIDPrimaryKeyTests(TestCase):
+    """Tests for GenericForeignKey with UUID primary keys."""
+
+    def test_uuid_pk_prefetch_related(self):
+        """Test that prefetch_related works with UUID primary keys."""
+        # Create instances
+        obj1 = ModelWithUUID.objects.create(name='Object 1')
+        obj2 = ModelWithUUID.objects.create(name='Object 2')
+
+        # Create tags for the instances
+        tag1 = obj1.tags.create(tag='tag1')
+        tag2 = obj2.tags.create(tag='tag2')
+
+        # Test prefetch_related on the GenericForeignKey
+        tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+
+        # This should not be None
+        self.assertEqual(tags[0].content_object.name, 'Object 1')
+        self.assertEqual(tags[1].content_object.name, 'Object 2')
+
+    def test_uuid_pk_access_without_prefetch(self):
+        """Test that accessing content_object works without prefetch."""
+        obj = ModelWithUUID.objects.create(name='Test Object')
+        tag = obj.tags.create(tag='test')
+
+        # Retrieve tag and access content_object
+        tag = UUIDTaggedItem.objects.get(pk=tag.pk)
+        self.assertEqual(tag.content_object.name, 'Test Object')
+        self.assertIsNotNone(tag.content_object)
+
+    def test_uuid_pk_prefetch_returns_correct_objects(self):
+        """
+        Test that prefetch_related returns the correct objects and doesn't
+        mix them up when dealing with UUID primary keys.
+        """
+        # Create multiple objects
+        objs = [
+            ModelWithUUID.objects.create(name=f'Object {i}')
+            for i in range(5)
+        ]
+
+        # Create tags for each object
+        for i, obj in enumerate(objs):
+            obj.tags.create(tag=f'tag{i}')
+
+        # Prefetch and verify each tag has the correct content_object
+        tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+        for i, tag in enumerate(tags):
+            self.assertIsNotNone(tag.content_object)
+            self.assertEqual(tag.content_object.name, f'Object {i}')
+            self.assertIsInstance(tag.content_object.id, uuid.UUID)
+
+    def test_mixed_pk_types_prefetch(self):
+        """
+        Test that prefetch_related works correctly when querying tags
+        for objects with different PK types (regression test).
+        """
+        # Create a UUID-PK object and tag it
+        uuid_obj = ModelWithUUID.objects.create(name='UUID Object')
+        uuid_tag = uuid_obj.tags.create(tag='uuid-tag')
+
+        # Query and prefetch - should work without errors
+        tags = UUIDTaggedItem.objects.filter(tag='uuid-tag').prefetch_related('content_object')
+        tag = tags[0]
+
+        self.assertIsNotNone(tag.content_object)
+        self.assertEqual(tag.content_object.name, 'UUID Object')
+        # Verify the ID matches (stored as string, but object has UUID)
+        self.assertEqual(str(tag.content_object.id), str(tag.object_id))
