@@ -1130,3 +1130,38 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_array_checked_state(self):
+        # Test that CheckboxInput widgets in a SplitArrayWidget maintain
+        # independent checked states (regression test for bug where first
+        # True value would cause all subsequent checkboxes to be checked)
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('field', [False, True, False, True, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify correct checked states
+        self.assertIs(subwidgets[0]['attrs'].get('checked'), None)  # False -> no 'checked' attr
+        self.assertIs(subwidgets[1]['attrs'].get('checked'), True)  # True -> 'checked': True
+        self.assertIs(subwidgets[2]['attrs'].get('checked'), None)  # False -> no 'checked' attr
+        self.assertIs(subwidgets[3]['attrs'].get('checked'), True)  # True -> 'checked': True
+        self.assertIs(subwidgets[4]['attrs'].get('checked'), None)  # False -> no 'checked' attr
+
+    def test_checkbox_array_all_true(self):
+        # Test all checkboxes checked
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('field', [True, True, True])
+        subwidgets = context['widget']['subwidgets']
+
+        for i, subwidget in enumerate(subwidgets):
+            with self.subTest(i=i):
+                self.assertIs(subwidget['attrs'].get('checked'), True)
+
+    def test_checkbox_array_all_false(self):
+        # Test all checkboxes unchecked
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('field', [False, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        for i, subwidget in enumerate(subwidgets):
+            with self.subTest(i=i):
+                self.assertIs(subwidget['attrs'].get('checked'), None)
