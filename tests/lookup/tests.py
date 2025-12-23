@@ -11,7 +11,8 @@ from django.test import TestCase, skipUnlessDBFeature
 from django.utils.deprecation import RemovedInDjango40Warning
 
 from .models import (
-    Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
+    Article, ArticleWithUniqueConstraint, Author, Freebie, Game,
+    IsNullWithNoneAsRHS, Player, Season, Tag,
 )
 
 
@@ -193,6 +194,55 @@ class LookupTests(TestCase):
         msg = "in_bulk()'s field_name must be a unique field but 'author' isn't."
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
+
+    def test_in_bulk_unique_constraint_field(self):
+        # Test that in_bulk() works with fields that have UniqueConstraint
+        # instead of unique=True
+        au1 = ArticleWithUniqueConstraint.objects.create(
+            headline='Article 1',
+            slug='a1',
+        )
+        au2 = ArticleWithUniqueConstraint.objects.create(
+            headline='Article 2',
+            slug='a2',
+        )
+        au3 = ArticleWithUniqueConstraint.objects.create(
+            headline='Article 3',
+            slug='a3',
+        )
+
+        self.assertEqual(
+            ArticleWithUniqueConstraint.objects.in_bulk(
+                [au1.slug, au2.slug, au3.slug],
+                field_name='slug'
+            ),
+            {
+                au1.slug: au1,
+                au2.slug: au2,
+                au3.slug: au3,
+            }
+        )
+
+        # Test without id_list (all objects)
+        self.assertEqual(
+            ArticleWithUniqueConstraint.objects.in_bulk(field_name='slug'),
+            {
+                au1.slug: au1,
+                au2.slug: au2,
+                au3.slug: au3,
+            }
+        )
+
+    def test_in_bulk_non_unique_field_still_fails(self):
+        # Test that non-unique fields still raise ValueError,
+        # even when a model has UniqueConstraint
+        ArticleWithUniqueConstraint.objects.create(
+            headline='Article 1',
+            slug='a1',
+        )
+        msg = "in_bulk()'s field_name must be a unique field but 'headline' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithUniqueConstraint.objects.in_bulk(['Article 1'], field_name='headline')
 
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --
