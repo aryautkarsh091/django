@@ -79,6 +79,70 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_sql_with_or(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        table name qualification (uses SimpleCol, not Col).
+        Regression test for issue where OR'd Q objects incorrectly included
+        table aliases in the generated CHECK constraint SQL.
+        """
+        from django.db import connection
+
+        # Define a constraint with OR operator similar to the issue description
+        # Using fields that exist in Product model
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=100, discounted_price__isnull=False) |
+                  models.Q(price__lte=100),
+            name='test_or_constraint'
+        )
+
+        # Get the SQL for the constraint
+        schema_editor = connection.schema_editor()
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+
+        # The SQL should not contain table name qualifications
+        # Look for patterns like "table"."field" or table.field
+        import re
+        # Pattern to detect table qualified column references (e.g. "table"."column" or table.column)
+        table_qualified_pattern = r'\w+\.\s*["\']?\w+["\']?'
+        matches = re.findall(table_qualified_pattern, check_sql)
+        # Filter out SQL keywords like "IS NULL", "IS NOT"
+        qualified_columns = [m for m in matches if not any(keyword in m.upper() for keyword in ['IS ', 'NOT '])]
+
+        # There should be no qualified column references
+        self.assertEqual(len(qualified_columns), 0,
+                        f"Found table-qualified columns in SQL: {qualified_columns}")
+
+    def test_check_constraint_sql_with_nested_or(self):
+        """
+        Test that CheckConstraint with nested OR/AND operators generates
+        SQL without table name qualification consistently for all fields.
+        """
+        from django.db import connection
+
+        # Define a constraint with nested OR and AND using Product fields
+        constraint = models.CheckConstraint(
+            check=(models.Q(price__isnull=False) & models.Q(discounted_price__isnull=False)) |
+                  models.Q(name__isnull=False),
+            name='complex_constraint'
+        )
+
+        # Get the SQL for the constraint
+        schema_editor = connection.schema_editor()
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+
+        # Check that there are no table qualifications
+        # The SQL should not contain patterns like "product"."price" or product.price
+        import re
+        table_qualified_pattern = r'\w+\.\s*["\']?\w+["\']?'
+        matches = re.findall(table_qualified_pattern, check_sql)
+        # Filter out SQL keywords like "IS NULL", "IS NOT"
+        qualified_columns = [m for m in matches if not any(keyword in m.upper() for keyword in ['IS ', 'NOT '])]
+
+        # There should be no qualified column references
+        self.assertEqual(len(qualified_columns), 0,
+                        f"Found table-qualified columns in SQL: {qualified_columns}")
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
