@@ -10,7 +10,8 @@ from django.core import checks
 from django.test import SimpleTestCase, override_settings
 
 from .models import (
-    Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    Album, Author, Book, City, Influence, PositionedItem, Song, State,
+    TwoAlbumFKAndAnE,
 )
 
 
@@ -347,6 +348,53 @@ class SystemChecksTestCase(SimpleTestCase):
         """
         errors = ValidFormFieldsets(Song, AdminSite()).check()
         self.assertEqual(errors, [])
+
+    def test_list_display_with_instance_only_field(self):
+        """
+        Fields that are only accessible via instances (like django-positions'
+        PositionField) should not raise admin.E108 error. This tests the fix
+        for ticket #30483.
+        """
+        class PositionedItemAdmin(admin.ModelAdmin):
+            list_display = ['name', 'position']
+
+        errors = PositionedItemAdmin(PositionedItem, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_with_manytomany(self):
+        """
+        ManyToManyField in list_display should raise admin.E109 error.
+        """
+        class BookAdmin(admin.ModelAdmin):
+            list_display = ['name', 'authors']
+
+        errors = BookAdmin(Book, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' must not be a ManyToManyField.",
+                obj=BookAdmin,
+                id='admin.E109',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_with_nonexistent_field(self):
+        """
+        Non-existent field in list_display should raise admin.E108 error.
+        """
+        class BookAdmin(admin.ModelAdmin):
+            list_display = ['name', 'nonexistent']
+
+        errors = BookAdmin(Book, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' refers to 'nonexistent', which is not a callable, "
+                "an attribute of 'BookAdmin', or an attribute or method on 'admin_checks.Book'.",
+                obj=BookAdmin,
+                id='admin.E108',
+            )
+        ]
+        self.assertEqual(errors, expected)
 
     def test_fieldsets_fields_non_tuple(self):
         """

@@ -7,6 +7,19 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 
 
+class DescriptorOnlyField(models.IntegerField):
+    """
+    A field that raises an exception when accessed on the model class,
+    but works fine when accessed on instances. This simulates fields like
+    django-positions' PositionField.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # When accessed on the class, raise an exception
+            raise AttributeError("This field is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
 class Album(models.Model):
     title = models.CharField(max_length=150)
 
@@ -64,3 +77,9 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+class PositionedItem(models.Model):
+    """Model to test fields that are only accessible via instances."""
+    name = models.CharField(max_length=100)
+    position = DescriptorOnlyField(default=0)
