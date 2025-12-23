@@ -1216,6 +1216,46 @@ class Queries1Tests(TestCase):
             [self.a3, self.a4],
         )
 
+    def test_self_referential_foreign_key_ordering_by_id(self):
+        """
+        Ordering by a self-referential foreign key's _id field should not
+        apply the model's default ordering, and should not add unnecessary
+        joins. Refs #?????.
+        """
+        # Tag has self-referential FK 'parent' and default ordering ['-name']
+        # Note has FK to Tag
+        self.n1.tag = self.t1
+        self.n1.save()
+        self.n2.tag = self.t2
+        self.n2.save()
+        self.n3.tag = self.t3
+        self.n3.save()
+
+        # Test order_by('tag__parent_id') - should order by parent_id ASC
+        # without applying Tag's default ordering
+        qs = Note.objects.filter(tag__name__in=['t2', 't3']).order_by('tag__parent_id')
+        sql = str(qs.query)
+        # Should have exactly one JOIN (to Tag), not two
+        self.assertEqual(sql.count('JOIN'), 1)
+        # Should order by parent_id ASC, not apply Tag's default DESC ordering
+        self.assertIn('parent_id', sql)
+        self.assertNotIn('DESC', sql)
+        # Verify actual results
+        result = list(qs)
+        self.assertEqual(result, [self.n2, self.n3])
+
+        # Test order_by('-tag__parent_id') - should order by parent_id DESC
+        qs = Note.objects.filter(tag__name__in=['t2', 't3']).order_by('-tag__parent_id')
+        sql = str(qs.query)
+        # Should have exactly one JOIN
+        self.assertEqual(sql.count('JOIN'), 1)
+        # Should order by parent_id DESC
+        self.assertIn('parent_id', sql)
+        self.assertIn('DESC', sql)
+        # Verify actual results
+        result = list(qs)
+        self.assertEqual(result, [self.n3, self.n2])
+
 
 class Queries2Tests(TestCase):
     @classmethod
