@@ -126,3 +126,19 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """
+    Parent model for testing deletion with problematic Unicode data.
+    """
+    pass
+
+
+class Referrer(models.Model):
+    """
+    Model with a text field that may contain invalid Unicode data.
+    Used to test that deletion only fetches required fields.
+    """
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    data = models.TextField()  # May contain problematic data

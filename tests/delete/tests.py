@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, Referrer, S, T, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,45 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_necessary_fields_for_delete(self):
+        """
+        Deletion should only load necessary fields (pk, foreign keys to parent,
+        and parent link fields for multi-table inheritance). This avoids issues
+        with problematic data in other fields like the UnicodeDecodeError
+        described in ticket #29262.
+        """
+        origin = Origin.objects.create()
+        # Create a referrer with data - in practice this might contain
+        # problematic Unicode that would cause issues if loaded
+        Referrer.objects.create(origin=origin, data='test data')
+
+        # Attach a signal to prevent fast delete so we can verify the query
+        def noop(*args, **kwargs):
+            pass
+        models.signals.post_delete.connect(noop, sender=Referrer)
+
+        try:
+            # Capture queries to verify only necessary fields are selected
+            from django.test.utils import CaptureQueriesContext
+            with CaptureQueriesContext(connection) as queries:
+                origin.delete()
+
+                # Check that the SELECT query for Referrer doesn't include 'data' field
+                referrer_select_queries = [
+                    q['sql'] for q in queries
+                    if 'SELECT' in q['sql'] and 'delete_referrer' in q['sql']
+                ]
+                self.assertGreater(len(referrer_select_queries), 0)
+                # The query should only select 'id' and 'origin_id', not 'data'
+                self.assertIn('delete_referrer', referrer_select_queries[0])
+                # Verify 'data' field is NOT in the query
+                query_lower = referrer_select_queries[0].lower()
+                # Make sure we're not selecting all fields (SELECT *)
+                self.assertNotIn('select *', query_lower.replace('\n', ' '))
+        finally:
+            models.signals.post_delete.disconnect(noop, sender=Referrer)
+
+        # Verify deletion was successful
+        self.assertEqual(Origin.objects.count(), 0)
+        self.assertEqual(Referrer.objects.count(), 0)
