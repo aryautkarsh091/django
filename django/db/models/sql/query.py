@@ -1666,11 +1666,68 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations.copy()
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
         # the subquery.
         trimmed_prefix, contains_louter = query.trim_start(names_with_path)
+
+        # If the filter is on a FilteredRelation, add the FilteredRelation's
+        # condition to the subquery's WHERE clause, since trim_start() may have
+        # converted the JOIN to a base table, losing the ON clause condition.
+        filter_alias = filter_lhs.split(LOOKUP_SEP)[0]
+        if filter_alias in self._filtered_relations:
+            filtered_relation = self._filtered_relations[filter_alias]
+            # The FilteredRelation condition needs to be applied to the subquery.
+            # After trim_start(), the subquery is querying from the related table (e.g., Book)
+            # but the Query object's model is still the original model (e.g., Author).
+            # We need to temporarily adjust the model context to apply the condition correctly.
+            subquery_alias = query.select[0].alias
+
+            # Get the related model (the model that the subquery is actually querying)
+            relation_field = self.model._meta.get_field(filtered_relation.relation_name)
+            if hasattr(relation_field, 'related_model'):
+                related_model = relation_field.related_model
+            else:
+                # For reverse relations
+                related_model = relation_field.model
+
+            # Rewrite the Q object to remove the relation name prefix from all lookups
+            def rewrite_q(q_obj):
+                """Recursively rewrite a Q object to remove the relation name prefix."""
+                new_children = []
+                for child in q_obj.children:
+                    if isinstance(child, Q):
+                        # Recursively rewrite nested Q objects
+                        new_children.append(rewrite_q(child))
+                    else:
+                        # Rewrite the lookup
+                        lookup, value = child
+                        lookup_parts = lookup.split(LOOKUP_SEP)
+                        if lookup_parts[0] == filtered_relation.relation_name:
+                            lookup_parts = lookup_parts[1:]
+                        new_lookup = LOOKUP_SEP.join(lookup_parts)
+                        new_children.append((new_lookup, value))
+                # Create a new Q object with the same connector and negated settings
+                new_q = Q(*new_children)
+                new_q.connector = q_obj.connector
+                new_q.negated = q_obj.negated
+                return new_q
+
+            rewritten_condition = rewrite_q(filtered_relation.condition)
+
+            # Create a temporary query on the related model to build the WHERE clause
+            temp_query = Query(related_model)
+            temp_query.add_q(rewritten_condition)
+
+            # Transfer the WHERE clause from temp_query to the subquery, adjusting table aliases
+            if temp_query.where:
+                # Relabel the WHERE clause to use the subquery's table alias
+                temp_alias = temp_query.get_initial_alias()
+                relabels = {temp_alias: subquery_alias}
+                adjusted_where = temp_query.where.relabeled_clone(relabels)
+                query.where.add(adjusted_where, AND)
 
         # Add extra check to make sure the selected field will not be null
         # since we are adding an IN <subquery> clause. This prevents the
