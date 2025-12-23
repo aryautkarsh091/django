@@ -194,3 +194,22 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+class OrderedByExpressionGrandParent(models.Model):
+    """Model with ordering that uses expressions."""
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = [models.F('name').asc()]
+
+
+class OrderedByExpressionParent(OrderedByExpressionGrandParent):
+    """Child model inheriting from parent with expression ordering."""
+    pass
+
+
+class RelatedToOrderedByExpression(models.Model):
+    """Model with FK to a model with expression ordering."""
+    parent = models.ForeignKey(OrderedByExpressionParent, models.CASCADE)
+    value = models.IntegerField()

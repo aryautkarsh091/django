@@ -7,8 +7,9 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, OrderedByExpressionGrandParent, OrderedByExpressionParent,
+    ParkingLot, Place, Post, RelatedToOrderedByExpression, Restaurant,
+    Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +523,38 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class ModelInheritanceOrderingTests(TestCase):
+    """Tests for models with expression-based ordering in multi-table inheritance."""
+
+    def test_ordering_with_expression_in_parent_model(self):
+        """
+        Regression test for #XXXXX -- ordering a queryset for a model with a
+        ForeignKey to a parent model that has Meta.ordering with expressions
+        should not crash.
+        """
+        # Create parent objects with expression-based ordering
+        parent1 = OrderedByExpressionParent.objects.create(name="Parent B")
+        parent2 = OrderedByExpressionParent.objects.create(name="Parent A")
+
+        # Create related objects
+        related1 = RelatedToOrderedByExpression.objects.create(
+            parent=parent1,
+            value=1
+        )
+        related2 = RelatedToOrderedByExpression.objects.create(
+            parent=parent2,
+            value=2
+        )
+
+        # This should not crash when ordering by 'parent', which triggers
+        # the parent model's Meta.ordering with expressions
+        queryset = RelatedToOrderedByExpression.objects.order_by('parent')
+
+        # Force evaluation of the queryset - the main test is that this
+        # doesn't raise a TypeError trying to subscript an OrderBy object
+        result = list(queryset)
+
+        # Verify we can still get the results
+        self.assertEqual(len(result), 2)
