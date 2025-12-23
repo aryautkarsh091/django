@@ -164,6 +164,30 @@ class CommandTests(SimpleTestCase):
         finally:
             BaseCommand.check = saved_check
 
+    def test_skip_checks_from_command_line(self):
+        """
+        --skip-checks can be passed from the command line to skip system checks.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test without --skip-checks, checks should run
+            out = StringIO()
+            management.ManagementUtility(['manage.py', 'dance']).execute()
+            self.assertEqual(self.counter, 1)
+
+            # Test with --skip-checks, checks should not run
+            self.counter = 0
+            management.ManagementUtility(['manage.py', 'dance', '--skip-checks']).execute()
+            self.assertEqual(self.counter, 0)
+        finally:
+            BaseCommand.check = saved_check
+
     def test_check_migrations(self):
         requires_migrations_checks = dance.Command.requires_migrations_checks
         self.assertIs(requires_migrations_checks, False)
