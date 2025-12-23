@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -257,6 +257,43 @@ class Collector:
             **{"%s__in" % related.field.name: objs}
         )
 
+    def get_grouped_fast_deletes(self):
+        """
+        Group fast delete querysets by model and combine them with OR.
+        Returns a list of querysets where querysets for the same model are combined.
+        """
+        # Group querysets by model
+        grouped = defaultdict(list)
+        for qs in self.fast_deletes:
+            grouped[qs.model].append(qs)
+
+        # For each model, combine querysets with OR
+        result = []
+        for model, querysets in grouped.items():
+            if len(querysets) == 1:
+                # No need to combine if there's only one
+                result.append(querysets[0])
+            else:
+                # Combine multiple querysets by merging their where clauses with OR
+                # Start with the first queryset as base
+                base_qs = model._base_manager.using(self.using).all()
+                base_query = base_qs.query
+
+                # Create a new where node with OR connector
+                from django.db.models.sql.where import WhereNode
+                combined_where = WhereNode(connector='OR')
+
+                # Add each queryset's where clause as a child
+                for qs in querysets:
+                    if qs.query.where:
+                        combined_where.add(qs.query.where, 'OR')
+
+                # Set the combined where clause on the base query
+                base_query.where = combined_where
+                result.append(base_qs)
+
+        return result
+
     def instances_with_model(self):
         for model, instances in self.data.items():
             for obj in instances:
@@ -309,8 +346,8 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
+            # fast deletes - group by model and combine with OR to reduce queries
+            for qs in self.get_grouped_fast_deletes():
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 

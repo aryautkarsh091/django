@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, Entry, HiddenUser, HiddenUserProfile, M,
+    M2MFrom, M2MTo, MRNull, Note, Origin, Parent, Person, R, RChild,
+    RChildChild, Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one related fast delete
+        # (combined with OR for all batches) instead of one per batch.
+        fetches_to_mem = 1 + 1  # 1 for select, 1 for combined delete
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -351,12 +351,14 @@ class DeletionTests(TestCase):
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
 
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances combined)
+        # + 1 (select related `U` instances - fast delete combined with OR)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1  # Combined select for T
+        expected_num_queries += 1  # Combined fast delete for U
+        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE)  # Delete T in batches
+        expected_num_queries += 1  # Delete S
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +584,102 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class CombinedFastDeleteTests(TestCase):
+    """Tests for combining fast delete queries for the same table."""
+
+    def test_combine_m2m_self_delete(self):
+        """
+        Fast delete queries for ManyToMany self-references should be combined.
+        For Person.friends (a ManyToMany to self), deleting a Person should
+        result in a single DELETE query to the through table instead of two
+        (one for from_person_id and one for to_person_id).
+        """
+        person = Person.objects.create()
+        person2 = Person.objects.create()
+        person.friends.add(person2)
+
+        # Before the optimization: 3 queries
+        # 1. DELETE FROM person_friends WHERE from_person_id = :id
+        # 2. DELETE FROM person_friends WHERE to_person_id = :id
+        # 3. DELETE FROM person WHERE id = :id
+        #
+        # After the optimization: 2 queries
+        # 1. DELETE FROM person_friends WHERE from_person_id = :id OR to_person_id = :id
+        # 2. DELETE FROM person WHERE id = :id
+
+        # We expect 2 queries: 1 for the through table (combined), 1 for person
+        with self.assertNumQueries(2):
+            person.delete()
+
+        # person should be deleted, but person2 should still exist
+        self.assertFalse(Person.objects.filter(pk=person.pk).exists())
+        self.assertTrue(Person.objects.filter(pk=person2.pk).exists())
+        # The friendship relation should be deleted
+        self.assertFalse(Person.friends.through.objects.exists())
+
+    def test_combine_multiple_fk_delete(self):
+        """
+        Fast delete queries for multiple foreign keys to the same model should
+        be combined. For Entry with created_by and updated_by both pointing to
+        Note, deleting a Note should result in a single DELETE query to Entry
+        instead of two.
+        """
+        note = Note.objects.create()
+        Entry.objects.create(created_by=note, updated_by=note)
+        Entry.objects.create(created_by=note, updated_by=note)
+
+        # Before the optimization: 3 queries
+        # 1. DELETE FROM entry WHERE created_by_id = :id
+        # 2. DELETE FROM entry WHERE updated_by_id = :id
+        # 3. DELETE FROM note WHERE id = :id
+        #
+        # After the optimization: 2 queries
+        # 1. DELETE FROM entry WHERE created_by_id = :id OR updated_by_id = :id
+        # 2. DELETE FROM note WHERE id = :id
+
+        # We expect 2 queries: 1 for entries (combined), 1 for note
+        with self.assertNumQueries(2):
+            note.delete()
+
+        self.assertFalse(Entry.objects.exists())
+        self.assertFalse(Note.objects.filter(pk=note.pk).exists())
+
+    def test_combine_different_fk_notes(self):
+        """
+        Test combining deletes when different notes are in created_by and updated_by.
+        """
+        note1 = Note.objects.create()
+        note2 = Note.objects.create()
+        Entry.objects.create(created_by=note1, updated_by=note2)
+        Entry.objects.create(created_by=note1, updated_by=note2)
+
+        # Deleting note1 should combine the created_by and updated_by queries
+        with self.assertNumQueries(2):
+            note1.delete()
+
+        # Entries should still exist (only created_by was deleted, updated_by is null or cascade)
+        # Actually, with CASCADE, entries should be deleted
+        self.assertFalse(Entry.objects.exists())
+
+    def test_collector_groups_fast_deletes(self):
+        """
+        Test that the Collector.get_grouped_fast_deletes() method correctly
+        groups querysets by model.
+        """
+        note = Note.objects.create()
+        Entry.objects.create(created_by=note, updated_by=note)
+
+        collector = Collector(using='default')
+        collector.collect([note])
+
+        # Get the grouped fast deletes
+        grouped = collector.get_grouped_fast_deletes()
+
+        # Count how many querysets target the Entry model
+        entry_qs_count = sum(1 for qs in grouped if qs.model == Entry)
+
+        # After grouping, there should be only 1 queryset for Entry (combined)
+        # even though there are 2 foreign keys
+        self.assertEqual(entry_qs_count, 1)
