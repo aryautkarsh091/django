@@ -139,6 +139,60 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_primary_key_with_default(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        where the pk field has a default should perform an UPDATE if
+        the object already exists, not an INSERT.
+        """
+        # Create an initial object
+        obj = PrimaryKeyWithDefault()
+        obj.save()
+        pk_value = obj.pk
+
+        # Create a new instance with the same pk - should UPDATE
+        obj2 = PrimaryKeyWithDefault(uuid=pk_value)
+        obj2.save()  # Should not raise IntegrityError
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, pk_value)
+
+    def test_save_with_explicit_primary_key_with_default_creates_new(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        that doesn't exist in the database should perform an INSERT.
+        """
+        import uuid
+        new_uuid = uuid.uuid4()
+
+        # Create an instance with a new pk that doesn't exist
+        obj = PrimaryKeyWithDefault(uuid=new_uuid)
+        obj.save()
+
+        # Verify the object was created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, new_uuid)
+
+    def test_save_with_pk_attribute_vs_field_name(self):
+        """
+        Test that the fix works whether pk is set via 'uuid' or 'pk' attribute.
+        """
+        import uuid
+
+        # Create first object
+        obj1 = PrimaryKeyWithDefault()
+        obj1.save()
+        uuid1 = obj1.uuid
+
+        # Test setting via 'pk' attribute
+        obj2 = PrimaryKeyWithDefault(pk=uuid1)
+        obj2.save()
+
+        # Should not raise IntegrityError and should update the existing record
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, uuid1)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

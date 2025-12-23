@@ -398,6 +398,9 @@ class ModelState:
     # explicit (non-auto) PKs. This impacts validation only; it has no effect
     # on the actual save.
     adding = True
+    # If true, the primary key value was explicitly provided by the user during
+    # instance initialization, rather than being generated from a default value.
+    pk_explicitly_set = False
     fields_cache = ModelStateFieldsCacheDescriptor()
 
 
@@ -414,6 +417,10 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+        # Track whether the PK was explicitly provided by the user or came from
+        # a default value. This is used to determine whether to attempt an UPDATE
+        # before INSERT when saving a new instance.
+        pk_explicitly_set = False
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -433,6 +440,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key:
+                    pk_explicitly_set = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -440,6 +449,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key:
+                    pk_explicitly_set = True
                 kwargs.pop(field.name, None)
 
         # Now we're left with the unprocessed fields that *must* come from
@@ -456,15 +467,21 @@ class Model(metaclass=ModelBase):
                         # Assume object instance was passed in.
                         rel_obj = kwargs.pop(field.name)
                         is_related_object = True
+                        if field.primary_key:
+                            pk_explicitly_set = True
                     except KeyError:
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            if field.primary_key:
+                                pk_explicitly_set = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        if field.primary_key:
+                            pk_explicitly_set = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -494,12 +511,24 @@ class Model(metaclass=ModelBase):
                     if prop in property_names or opts.get_field(prop):
                         if kwargs[prop] is not _DEFERRED:
                             _setattr(self, prop, kwargs[prop])
+                        # Check if this is the 'pk' property or a primary key field
+                        if prop == 'pk':
+                            pk_explicitly_set = True
+                        else:
+                            try:
+                                field = opts.get_field(prop)
+                                if field.primary_key:
+                                    pk_explicitly_set = True
+                            except (AttributeError, FieldDoesNotExist):
+                                pass
                         del kwargs[prop]
                 except (AttributeError, FieldDoesNotExist):
                     pass
             for kwarg in kwargs:
                 raise TypeError("%s() got an unexpected keyword argument '%s'" % (cls.__name__, kwarg))
         super().__init__()
+        # Store whether pk was explicitly set
+        self._state.pk_explicitly_set = pk_explicitly_set
         post_init.send(sender=cls, instance=self)
 
     @classmethod
@@ -847,10 +876,12 @@ class Model(metaclass=ModelBase):
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default
+        # but was not explicitly set by the user.
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
