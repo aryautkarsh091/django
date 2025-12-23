@@ -5,7 +5,7 @@ import threading
 
 from django.conf import settings
 from django.core.mail.backends.base import BaseEmailBackend
-from django.core.mail.message import sanitize_address
+from django.core.mail.message import punycode_domain, sanitize_address
 from django.core.mail.utils import DNS_NAME
 
 
@@ -50,7 +50,8 @@ class EmailBackend(BaseEmailBackend):
 
         # If local_hostname is not specified, socket.getfqdn() gets used.
         # For performance, we use the cached FQDN for local_hostname.
-        connection_params = {'local_hostname': DNS_NAME.get_fqdn()}
+        # Convert to punycode to ensure ASCII-compatible encoding for SMTP.
+        connection_params = {'local_hostname': punycode_domain(DNS_NAME.get_fqdn())}
         if self.timeout is not None:
             connection_params['timeout'] = self.timeout
         if self.use_ssl:

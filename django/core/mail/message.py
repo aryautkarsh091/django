@@ -71,6 +71,35 @@ def forbid_multi_line_headers(name, val, encoding):
     return name, val
 
 
+def split_domain_port(domain):
+    """
+    Split a domain:port string into domain and port components.
+    Returns (domain, port) where port is None if not present.
+    """
+    if ':' in domain:
+        domain, port = domain.rsplit(':', 1)
+        return domain, port
+    return domain, None
+
+
+def punycode_domain(domain):
+    """
+    Convert a domain name to ASCII-compatible encoding (punycode).
+    Handles domains with or without port numbers.
+    """
+    domain = str(domain)  # Convert CachedDnsName or other objects to string
+    domain_part, port = split_domain_port(domain)
+
+    try:
+        domain_part.encode('ascii')
+    except UnicodeEncodeError:
+        domain_part = domain_part.encode('idna').decode('ascii')
+
+    if port:
+        return f"{domain_part}:{port}"
+    return domain_part
+
+
 def sanitize_address(addr, encoding):
     """
     Format a pair of (name, address) or an email address string.
@@ -257,7 +286,9 @@ class EmailMessage:
             msg['Date'] = formatdate(localtime=settings.EMAIL_USE_LOCALTIME)
         if 'message-id' not in header_names:
             # Use cached DNS_NAME for performance
-            msg['Message-ID'] = make_msgid(domain=DNS_NAME)
+            # Convert domain to ASCII-compatible encoding (punycode) to avoid
+            # UnicodeEncodeError when the email encoding is non-unicode
+            msg['Message-ID'] = make_msgid(domain=punycode_domain(DNS_NAME))
         for name, value in self.extra_headers.items():
             if name.lower() != 'from':  # From is already handled
                 msg[name] = value
