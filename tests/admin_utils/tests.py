@@ -14,7 +14,7 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -185,6 +185,36 @@ class UtilsTests(SimpleTestCase):
 
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12345')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are properly formatted as JSON in the admin when readonly.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test', '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, 'null'),
+        ]
+        for value, expected_json in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_json)
+
+    def test_json_display_for_field_with_invalid_json(self):
+        """
+        InvalidJSONInput instances should be returned as-is without json.dumps().
+        """
+        from django.forms.fields import InvalidJSONInput
+
+        invalid_json_str = "{'foo': 'bar'}"
+        invalid_json_input = InvalidJSONInput(invalid_json_str)
+        display_value = display_for_field(invalid_json_input, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, invalid_json_str)
 
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_number_formats_with_thousand_separator_display_for_field(self):
