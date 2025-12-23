@@ -403,6 +403,87 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_distinct_aggregates(self):
+        """
+        Aggregates can take a distinct argument and it should work correctly.
+        """
+        # Test Avg with distinct
+        # Books have prices: 30.00, 23.09, 29.69, 29.69, 82.80, 75.00
+        # Distinct prices are: 30.00, 23.09, 29.69, 82.80, 75.00 (5 distinct values)
+        # Average of all: (30.00 + 23.09 + 29.69 + 29.69 + 82.80 + 75.00) / 6 = 45.045
+        # Average of distinct: (30.00 + 23.09 + 29.69 + 82.80 + 75.00) / 5 = 48.116
+        avg_all = Book.objects.aggregate(Avg("price"))
+        avg_distinct = Book.objects.aggregate(Avg("price", distinct=True))
+        self.assertEqual(avg_all["price__avg"], Decimal('45.045'))
+        self.assertAlmostEqual(float(avg_distinct["price__avg"]), 48.116, places=2)
+
+        # Test Sum with distinct
+        # Sum of all prices: 270.27
+        # Sum of distinct prices: 240.58
+        sum_all = Book.objects.aggregate(Sum("price"))
+        sum_distinct = Book.objects.aggregate(Sum("price", distinct=True))
+        self.assertEqual(sum_all["price__sum"], Decimal('270.27'))
+        self.assertEqual(sum_distinct["price__sum"], Decimal('240.58'))
+
+        # Test Min with distinct (should be same as without distinct)
+        min_all = Book.objects.aggregate(Min("price"))
+        min_distinct = Book.objects.aggregate(Min("price", distinct=True))
+        self.assertEqual(min_all["price__min"], Decimal('23.09'))
+        self.assertEqual(min_distinct["price__min"], Decimal('23.09'))
+
+        # Test Max with distinct (should be same as without distinct)
+        max_all = Book.objects.aggregate(Max("price"))
+        max_distinct = Book.objects.aggregate(Max("price", distinct=True))
+        self.assertEqual(max_all["price__max"], Decimal('82.80'))
+        self.assertEqual(max_distinct["price__max"], Decimal('82.80'))
+
+    def test_distinct_aggregates_with_expression(self):
+        """
+        Test DISTINCT aggregates with Case expressions.
+        """
+        # Test Avg with distinct and Case expression
+        aggs = Book.objects.aggregate(
+            avg_rating=Avg(Case(When(pages__gt=300, then='rating')), distinct=True),
+        )
+        # Ratings for books with pages > 300: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0 (4 values)
+        # Average: (4.5 + 3.0 + 4.0 + 5.0) / 4 = 4.125
+        self.assertAlmostEqual(float(aggs['avg_rating']), 4.125, places=2)
+
+        # Test Sum with distinct and Case expression
+        aggs = Book.objects.aggregate(
+            sum_rating=Sum(Case(When(pages__gt=300, then='rating')), distinct=True),
+        )
+        # Sum of distinct ratings: 4.5 + 3.0 + 4.0 + 5.0 = 16.5
+        self.assertEqual(float(aggs['sum_rating']), 16.5)
+
+    def test_distinct_aggregates_sql_generation(self):
+        """
+        Test that DISTINCT keyword is properly generated in SQL for aggregates.
+        """
+        with CaptureQueriesContext(connection) as ctx:
+            Book.objects.aggregate(
+                avg_price=Avg('price', distinct=True),
+                sum_price=Sum('price', distinct=True),
+            )
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertIn('AVG(DISTINCT', sql)
+        self.assertIn('SUM(DISTINCT', sql)
+
+        # Test that non-distinct aggregates don't have DISTINCT
+        with CaptureQueriesContext(connection) as ctx:
+            Book.objects.aggregate(
+                avg_price=Avg('price'),
+                sum_price=Sum('price'),
+            )
+        sql = ctx.captured_queries[0]['sql'].upper()
+        # Make sure AVG( is there but not AVG(DISTINCT
+        self.assertIn('AVG(', sql)
+        self.assertIn('SUM(', sql)
+        # Check that DISTINCT is not between function and column for these
+        self.assertNotIn('AVG(DISTINCT', sql)
+        self.assertNotIn('SUM(DISTINCT', sql)
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
