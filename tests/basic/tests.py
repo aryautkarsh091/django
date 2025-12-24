@@ -139,6 +139,41 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_when_field_has_default(self):
+        """
+        When explicitly setting a PK value that already exists, save() should
+        attempt an UPDATE first, not force an INSERT (even if PK has a default).
+        This is the expected behavior for loaddata and similar scenarios.
+        Regression test for ticket #31426.
+        """
+        # Create an instance
+        obj = PrimaryKeyWithDefault.objects.create()
+        original_pk = obj.pk
+
+        # Create a new instance with the same explicit PK
+        obj2 = PrimaryKeyWithDefault(uuid=original_pk)
+        # This should UPDATE, not INSERT (would fail with IntegrityError)
+        obj2.save()
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+    def test_save_with_explicit_pk_new_object_when_field_has_default(self):
+        """
+        When explicitly setting a new PK value that doesn't exist yet,
+        save() should still work properly and do an INSERT.
+        """
+        from uuid import uuid4
+        new_uuid = uuid4()
+
+        # Create instance with explicit PK that doesn't exist yet
+        obj = PrimaryKeyWithDefault(uuid=new_uuid)
+        obj.save()
+
+        # Verify the object was created with the specified PK
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, new_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
