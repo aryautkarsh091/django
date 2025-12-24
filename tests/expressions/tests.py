@@ -1648,6 +1648,39 @@ class FTimeDeltaTests(TestCase):
         e0 = Experiment.objects.get(name='e0')
         self.assertEqual(e0.start, expected_start)
 
+    def test_duration_expressions(self):
+        """
+        Test duration-only expressions (e.g., F('duration_field') + timedelta).
+        This is a regression test for a bug where such expressions failed on
+        SQLite and MySQL with decimal.InvalidOperation.
+        """
+        # Create a test experiment
+        start = datetime.datetime(2016, 2, 3, 15, 0, 0)
+        end = datetime.datetime(2016, 2, 5, 15, 0, 0)
+        experiment = Experiment.objects.create(
+            name='Duration Test',
+            assigned=start.date(),
+            start=start,
+            end=end,
+            completed=end.date(),
+            estimated_time=end - start,
+        )
+
+        # Test annotating with F('estimated_time') + timedelta
+        delta = datetime.timedelta(days=1)
+        results = list(Experiment.objects.filter(name='Duration Test').annotate(
+            duration=F('estimated_time') + delta
+        ))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].duration, experiment.estimated_time + delta)
+
+        # Test with subtraction
+        results = list(Experiment.objects.filter(name='Duration Test').annotate(
+            duration=F('estimated_time') - delta
+        ))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].duration, experiment.estimated_time - delta)
+
 
 class ValueTests(TestCase):
     def test_update_TimeField_using_Value(self):

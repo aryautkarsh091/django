@@ -580,6 +580,12 @@ class BaseDatabaseOperations:
 
     def convert_durationfield_value(self, value, expression, connection):
         if value is not None:
+            # When value is a string (duration-only expressions on SQLite/MySQL),
+            # parse it as a duration string
+            if isinstance(value, str):
+                from django.utils.dateparse import parse_duration
+                return parse_duration(value)
+            # Otherwise, assume value is a number representing microseconds
             return datetime.timedelta(0, 0, value)
 
     def check_expression_support(self, expression):
