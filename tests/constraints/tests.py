@@ -79,6 +79,33 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_condition_sql_generates_no_table_alias(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        table name qualifications. This is a regression test for a bug where
+        nested Q objects with OR connectors would generate fully qualified
+        column names (e.g., "table"."column") in some parts of the expression
+        but not others, causing issues on SQLite and Oracle.
+        """
+        check = models.Q(price__gt=5, name__isnull=False) | models.Q(price__isnull=True)
+        constraint = models.CheckConstraint(check=check, name='price_check')
+        # Manually construct schema editor to get SQL
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+        schema_editor = DatabaseSchemaEditor(connection, atomic=False)
+        # Get the SQL without entering context manager
+        from django.db.models.sql.query import Query
+        query = Query(model=Product)
+        where = query.build_where(check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+        # SQL should not contain table name qualifications
+        self.assertNotIn('constraints_product', sql.lower())
+        self.assertNotIn(Product._meta.db_table, sql)
+        # Verify both parts of the OR condition are present
+        self.assertIn('price', sql.lower())
+        self.assertIn('name', sql.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
