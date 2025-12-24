@@ -492,6 +492,54 @@ class AggregateTestCase(TestCase):
         age_sum = distinct_authors.aggregate(Sum('age'))
         self.assertEqual(age_sum['age__sum'], 103)
 
+    def test_sum_with_distinct_kwarg(self):
+        """
+        Sum should support the distinct keyword argument.
+        """
+        # Multiple books have the same rating (4.0)
+        # Without distinct: Sum all ratings
+        vals = Book.objects.aggregate(Sum('rating'))
+        self.assertEqual(vals['rating__sum'], Approximate(24.5, places=1))
+
+        # With distinct: Sum only unique ratings
+        # Unique ratings: 4.5, 3.0, 4.0, 5.0 = 16.5
+        vals = Book.objects.aggregate(Sum('rating', distinct=True))
+        self.assertEqual(vals['rating__sum'], Approximate(16.5, places=1))
+
+    def test_avg_with_distinct_kwarg(self):
+        """
+        Avg should support the distinct keyword argument.
+        """
+        # Multiple books have the same rating (4.0)
+        # Without distinct: Average of all ratings
+        vals = Book.objects.aggregate(Avg('rating'))
+        self.assertEqual(vals['rating__avg'], Approximate(4.08, places=2))
+
+        # With distinct: Average of only unique ratings
+        # Unique ratings: 4.5, 3.0, 4.0, 5.0 => avg = 16.5 / 4 = 4.125
+        vals = Book.objects.aggregate(Avg('rating', distinct=True))
+        self.assertEqual(vals['rating__avg'], Approximate(4.125, places=2))
+
+    def test_min_with_distinct_kwarg(self):
+        """
+        Min should support the distinct keyword argument (even though it's redundant).
+        """
+        # Min should work the same with or without distinct
+        vals_without = Book.objects.aggregate(Min('rating'))
+        vals_with = Book.objects.aggregate(Min('rating', distinct=True))
+        self.assertEqual(vals_without['rating__min'], 3.0)
+        self.assertEqual(vals_with['rating__min'], 3.0)
+
+    def test_max_with_distinct_kwarg(self):
+        """
+        Max should support the distinct keyword argument (even though it's redundant).
+        """
+        # Max should work the same with or without distinct
+        vals_without = Book.objects.aggregate(Max('rating'))
+        vals_with = Book.objects.aggregate(Max('rating', distinct=True))
+        self.assertEqual(vals_without['rating__max'], 5.0)
+        self.assertEqual(vals_with['rating__max'], 5.0)
+
     def test_filtering(self):
         p = Publisher.objects.create(name='Expensive Publisher', num_awards=0)
         Book.objects.create(
