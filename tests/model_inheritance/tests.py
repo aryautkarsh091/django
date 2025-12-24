@@ -522,3 +522,94 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritancePKResetTests(TestCase):
+    """
+    Test that resetting the primary key on a child model works correctly
+    in multi-table inheritance scenarios.
+    """
+    def test_reset_primary_key_on_child_model(self):
+        """
+        Test that setting pk=None on a child model creates a new object
+        instead of overwriting the existing one.
+        """
+        # Create the first restaurant object with rating=5
+        restaurant = Restaurant.objects.create(
+            name="Test Restaurant",
+            address="123 Test St",
+            serves_hot_dogs=True,
+            serves_pizza=False,
+            rating=5,
+        )
+        original_pk = restaurant.pk
+        original_place_pk = restaurant.place_ptr_id
+
+        # Get the object back through the parent class
+        place = Place.objects.get(pk=original_pk)
+        obj1 = place.restaurant
+
+        # Verify we got the right object
+        self.assertEqual(obj1.pk, original_pk)
+        self.assertEqual(obj1.rating, 5)
+
+        # Reset the primary key and rating
+        obj1.pk = None
+        obj1.place_ptr_id = None
+        obj1.rating = 3
+
+        # Save should create a NEW object
+        obj1.save()
+
+        # The new object should have a different pk
+        self.assertIsNotNone(obj1.pk)
+        self.assertNotEqual(obj1.pk, original_pk)
+
+        # The original object should still exist with rating=5
+        original_obj = Restaurant.objects.get(pk=original_pk)
+        self.assertEqual(original_obj.rating, 5)
+
+        # The new object should have rating=3
+        new_obj = Restaurant.objects.get(pk=obj1.pk)
+        self.assertEqual(new_obj.rating, 3)
+
+        # There should be 2 restaurants now
+        self.assertEqual(Restaurant.objects.count(), 2)
+
+    def test_reset_primary_key_with_multiple_inheritance_levels(self):
+        """
+        Test that resetting pk works correctly with multiple levels of inheritance.
+        """
+        # Create an Italian restaurant
+        italian = ItalianRestaurant.objects.create(
+            name="Italian Place",
+            address="456 Test Ave",
+            serves_hot_dogs=False,
+            serves_pizza=True,
+            serves_gnocchi=True,
+            rating=4,
+        )
+        original_pk = italian.pk
+
+        # Reset and save
+        italian.pk = None
+        italian.place_ptr_id = None
+        italian.restaurant_ptr_id = None
+        italian.rating = 2
+
+        italian.save()
+
+        # Should create a new object
+        self.assertIsNotNone(italian.pk)
+        self.assertNotEqual(italian.pk, original_pk)
+
+        # Original should still exist
+        original = ItalianRestaurant.objects.get(pk=original_pk)
+        self.assertEqual(original.rating, 4)
+
+        # New object should have new rating
+        new = ItalianRestaurant.objects.get(pk=italian.pk)
+        self.assertEqual(new.rating, 2)
+
+        # Should have 2 Italian restaurants
+        self.assertEqual(ItalianRestaurant.objects.count(), 2)
