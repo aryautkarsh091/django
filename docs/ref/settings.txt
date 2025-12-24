@@ -2395,11 +2395,23 @@ from URL paths, so patterns shouldn't include them, e.g.
 
 .. versionadded:: 3.0
 
-Default: ``None``
+.. versionchanged:: 3.1
+
+    The default value was changed from ``None`` to ``'same-origin'``.
+
+Default: ``'same-origin'``
 
 If configured, the :class:`~django.middleware.security.SecurityMiddleware` sets
 the :ref:`referrer-policy` header on all responses that do not already have it
 to the value provided.
+
+.. note::
+
+    The default ``'same-origin'`` policy provides a good balance between
+    security and functionality. It sends the full URL when navigating within
+    the same origin, but only sends the origin when navigating to external
+    sites, helping to protect user privacy. Set it to ``None`` if you need to
+    disable the ``Referrer-Policy`` header.
 
 .. setting:: SECURE_SSL_HOST
 
