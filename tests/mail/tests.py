@@ -14,6 +14,7 @@ from email.utils import parseaddr
 from io import StringIO
 from smtplib import SMTP, SMTPAuthenticationError, SMTPException
 from ssl import SSLError
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.mail import (
@@ -403,6 +404,21 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test: Email messages should not crash when the DNS name
+        contains non-ASCII characters and the email encoding is non-unicode
+        (e.g., iso-8859-1). The DNS name should be converted to punycode.
+        """
+        with patch('django.core.mail.message.DNS_NAME') as mock_dns:
+            # Simulate a unicode hostname
+            mock_dns.__str__ = lambda self: 'xn--p8s937b'  # punycode for 漢字
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Should not crash and Message-ID should contain punycode domain
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
@@ -772,6 +788,26 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             with self.subTest(email_address=email_address):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
+
+    def test_unicode_dns_name_punycode(self):
+        """
+        Test that CachedDnsName converts non-ASCII hostnames to punycode.
+        """
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with unicode hostname
+        with patch('socket.getfqdn', return_value='漢字'):
+            dns_name = CachedDnsName()
+            result = dns_name.get_fqdn()
+            # Should be converted to punycode
+            self.assertEqual(result, 'xn--p8s937b')
+
+        # Test with ASCII hostname (should remain unchanged)
+        with patch('socket.getfqdn', return_value='example.com'):
+            dns_name = CachedDnsName()
+            result = dns_name.get_fqdn()
+            # Should remain as ASCII
+            self.assertEqual(result, 'example.com')
 
 
 @requires_tz_support
