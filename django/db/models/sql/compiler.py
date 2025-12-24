@@ -343,6 +343,11 @@ class SQLCompiler:
         for expr, is_ref in order_by:
             resolved = expr.resolve_expression(self.query, allow_joins=True, reuse=None)
             if self.query.combinator:
+                # Make a copy of the expression before mutating it to avoid
+                # modifying the original expression, which could be shared
+                # between multiple querysets (e.g., when using union with
+                # order_by and then creating a derived queryset with values_list).
+                resolved = resolved.copy()
                 src = resolved.get_source_expressions()[0]
                 # Relabel order by columns to raw numbers if this is a combined
                 # query; necessary since the columns can't be referenced by the

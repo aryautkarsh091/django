@@ -223,6 +223,40 @@ class QuerySetSetOperationTests(TestCase):
         # switched order, now 'exists' again:
         list(qs2.union(qs1).order_by('num'))
 
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Regression test for #30628. Evaluating a union queryset with ordering
+        should work even after creating a derived queryset with different
+        ordering. The bug was that the original queryset's ordering expression
+        was being mutated when the derived queryset was compiled.
+        """
+        qs1 = ReservedName.objects.create(name='rn1', order=1)
+        qs2 = ReservedName.objects.create(name='rn2', order=2)
+        qs3 = ReservedName.objects.create(name='rn3', order=3)
+        qs4 = ReservedName.objects.create(name='rn4', order=4)
+
+        # Create a union queryset with order_by
+        qs = (
+            ReservedName.objects.filter(pk__in=[qs1.pk, qs2.pk])
+            .union(ReservedName.objects.filter(pk__in=[qs3.pk, qs4.pk]))
+            .order_by('order')
+        )
+
+        # Evaluate it once - should work
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
+
+        # Create a derived queryset with order_by() to clear ordering
+        # and use values_list
+        qs_derived = qs.order_by().values_list('pk', flat=True)
+        list(qs_derived)  # Evaluate the derived queryset
+
+        # Now evaluate the original queryset again - should still work
+        # Previously this would raise: ORDER BY position X is not in select list
+        result2 = list(qs)
+        self.assertEqual(len(result2), 4)
+        self.assertEqual(result1, result2)
+
     @skipUnlessDBFeature('supports_select_difference', 'supports_select_intersection')
     def test_qs_with_subcompound_qs(self):
         qs1 = Number.objects.all()
