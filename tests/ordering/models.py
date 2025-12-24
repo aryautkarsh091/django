@@ -59,3 +59,34 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ParentWithExpressionOrdering(models.Model):
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = [OrderBy(models.F('name'))]
+
+
+class ChildOfParentWithExpressionOrdering(models.Model):
+    parent = models.ForeignKey(ParentWithExpressionOrdering, models.CASCADE)
+    title = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('parent',)
+
+
+class ParentWithMixedOrdering(models.Model):
+    name = models.CharField(max_length=100)
+    rank = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = ['-rank', OrderBy(models.F('name'))]
+
+
+class ChildOfParentWithMixedOrdering(models.Model):
+    parent = models.ForeignKey(ParentWithMixedOrdering, models.CASCADE)
+    title = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('parent',)

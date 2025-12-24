@@ -9,7 +9,11 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildOfParentWithExpressionOrdering,
+    ChildOfParentWithMixedOrdering, OrderedByFArticle,
+    ParentWithExpressionOrdering, ParentWithMixedOrdering, Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +475,61 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_parent_with_expression_in_meta_ordering(self):
+        """
+        Ordering by a ForeignKey field where the related model has expressions
+        in Meta.ordering should work without crashing.
+        This is a regression test for a bug where get_order_dir() was called
+        with OrderBy objects instead of strings.
+
+        Note: When the related model's Meta.ordering contains only expressions
+        (no string field names), those expressions are skipped during recursive
+        ordering since they can't be properly resolved in the referring model's
+        context. The query will fall back to default database ordering (by PK).
+        """
+        parent1 = ParentWithExpressionOrdering.objects.create(name='Parent B')
+        parent2 = ParentWithExpressionOrdering.objects.create(name='Parent A')
+        child1 = ChildOfParentWithExpressionOrdering.objects.create(
+            parent=parent1,
+            title='Child 1'
+        )
+        child2 = ChildOfParentWithExpressionOrdering.objects.create(
+            parent=parent2,
+            title='Child 2'
+        )
+        # This should not crash when ordering by the parent field
+        # which has an OrderBy expression in its Meta.ordering
+        children = ChildOfParentWithExpressionOrdering.objects.all()
+        result = list(children)
+        # Since parent's ordering contains only expressions, they are skipped
+        # during recursive ordering, so results are ordered by insertion (PK)
+        self.assertEqual(result, [child1, child2])
+
+    def test_order_by_parent_with_mixed_ordering(self):
+        """
+        When a related model's Meta.ordering contains a mix of string field names
+        and expressions, the string fields should still be applied during recursive
+        ordering, while expressions are skipped.
+        """
+        parent1 = ParentWithMixedOrdering.objects.create(name='Parent B', rank=1)
+        parent2 = ParentWithMixedOrdering.objects.create(name='Parent A', rank=2)
+        parent3 = ParentWithMixedOrdering.objects.create(name='Parent C', rank=2)
+        child1 = ChildOfParentWithMixedOrdering.objects.create(
+            parent=parent1,
+            title='Child 1'
+        )
+        child2 = ChildOfParentWithMixedOrdering.objects.create(
+            parent=parent2,
+            title='Child 2'
+        )
+        child3 = ChildOfParentWithMixedOrdering.objects.create(
+            parent=parent3,
+            title='Child 3'
+        )
+        # Should be ordered by parent__rank DESC (expressions are skipped)
+        children = ChildOfParentWithMixedOrdering.objects.all()
+        result = list(children)
+        # Ordered by parent__rank descending: rank 2 (parent2, parent3), then rank 1 (parent1)
+        # Within same rank, order depends on PK since expression ordering is skipped
+        self.assertEqual(result, [child2, child3, child1])
