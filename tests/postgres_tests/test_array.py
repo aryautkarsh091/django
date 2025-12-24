@@ -1130,3 +1130,37 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_attrs_not_persisted(self):
+        """
+        Test that CheckboxInput widgets in a SplitArrayField maintain their
+        correct checked state and don't get incorrectly checked after the
+        first True value. Regression test for a bug where the attrs dict
+        was mutated by CheckboxInput.get_context().
+        """
+        # Create a widget with CheckboxInput (BooleanField uses CheckboxInput)
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+
+        # Test with a pattern: [False, True, False, True, False]
+        test_values = [False, True, False, True, False]
+
+        # Get the widget context
+        context = widget.get_context('test_field', test_values, attrs={'id': 'test'})
+
+        # Check each subwidget's attrs for correct 'checked' state
+        subwidgets = context['widget']['subwidgets']
+
+        for i, expected_value in enumerate(test_values):
+            subwidget = subwidgets[i]
+            # If the value is True, the attrs should have 'checked': True
+            # If the value is False, the attrs should NOT have 'checked' key or it should be False
+            if expected_value:
+                self.assertIn('checked', subwidget['attrs'],
+                            f"Subwidget {i} should have 'checked' in attrs when value is True")
+                self.assertTrue(subwidget['attrs']['checked'],
+                              f"Subwidget {i} should be checked when value is True")
+            else:
+                # False values should not have 'checked' in attrs or it should be False
+                checked = subwidget['attrs'].get('checked', False)
+                self.assertFalse(checked,
+                              f"Subwidget {i} should not be checked when value is False, but got checked={checked}")

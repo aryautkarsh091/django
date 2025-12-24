@@ -183,3 +183,36 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_multiwidget_attrs_not_persisted(self):
+        """
+        Test that CheckboxInput widgets in a MultiWidget maintain their
+        correct checked state and don't get incorrectly checked after the
+        first True value. Regression test for a bug where the attrs dict
+        was mutated by CheckboxInput.get_context().
+        """
+        from django.forms import CheckboxInput
+
+        # Create a MultiWidget with CheckboxInputs
+        widget = MultiWidget(
+            widgets=[CheckboxInput(), CheckboxInput(), CheckboxInput()],
+            attrs={}
+        )
+
+        # Test with a pattern: [True, False, True]
+        test_values = [True, False, True]
+
+        # Get the widget context (no id attribute to trigger the bug path)
+        context = widget.get_context('test_field', test_values)
+
+        # Check each subwidget's attrs for correct 'checked' state
+        subwidgets = context['widget']['subwidgets']
+
+        for i, expected_value in enumerate(test_values):
+            subwidget = subwidgets[i]
+            # Check the 'checked' state in attrs
+            is_checked = subwidget['attrs'].get('checked', False)
+            self.assertEqual(
+                is_checked, expected_value,
+                f"Subwidget {i} checked state is {is_checked} but expected {expected_value}"
+            )
