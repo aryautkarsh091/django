@@ -1423,6 +1423,9 @@ class SQLDeleteCompiler(SQLCompiler):
         Create the SQL for this query. Return the SQL string and list of
         parameters.
         """
+        # Ensure the base table alias exists
+        if all(self.query.alias_refcount[a] == 0 for a in self.query.alias_map):
+            self.query.get_initial_alias()
         if self.single_alias:
             return self._as_sql(self.query)
         innerq = self.query.clone()
