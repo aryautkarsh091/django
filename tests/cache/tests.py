@@ -1040,6 +1040,46 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_handles_empty_result(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql returns no rows.
+        This can happen in edge cases or race conditions where data is deleted
+        between queries.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.db import connections
+
+        # Create a test cache instance
+        test_cache = DatabaseCache('test cache table', {
+            'MAX_ENTRIES': 10,
+            'CULL_FREQUENCY': 2,
+        })
+
+        db = 'default'
+        connection = connections[db]
+
+        with connection.cursor() as cursor:
+            # Mock cache_key_culling_sql to return a query that yields no results
+            original_culling_sql = connection.ops.cache_key_culling_sql
+
+            def mock_culling_sql():
+                # Return a query that will produce no results
+                table = connection.ops.quote_name('test cache table')
+                return f"SELECT cache_key FROM {table} WHERE 1=0 LIMIT 1 OFFSET %s"
+
+            try:
+                connection.ops.cache_key_culling_sql = mock_culling_sql
+
+                # Add enough entries to trigger culling
+                for i in range(15):
+                    test_cache.set(f'key{i}', f'value{i}', 1000)
+
+                # If the bug exists, this would have crashed with:
+                # TypeError: 'NoneType' object is not subscriptable
+                # The test passes if no exception is raised
+            finally:
+                connection.ops.cache_key_culling_sql = original_culling_sql
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
