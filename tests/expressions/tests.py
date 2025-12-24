@@ -1699,6 +1699,47 @@ class ValueTests(TestCase):
         with self.assertRaisesMessage(ValueError, msg):
             ExpressionList()
 
+    def test_expression_wrapper_with_constant_in_group_by(self):
+        # Test that ExpressionWrapper correctly delegates get_group_by_cols()
+        # to the wrapped expression. Constant expressions like Value should
+        # not appear in GROUP BY clauses.
+        # Create some test data
+        ceo1 = Employee.objects.create(firstname='Alice', lastname='Test', salary=100)
+        ceo2 = Employee.objects.create(firstname='Bob', lastname='Test', salary=200)
+        Company.objects.create(
+            name='Test Company 1',
+            num_employees=10,
+            num_chairs=10,
+            ceo=ceo1
+        )
+        Company.objects.create(
+            name='Test Company 2',
+            num_employees=20,
+            num_chairs=15,
+            ceo=ceo2
+        )
+        # This query should work without raising a database error.
+        # The constant Value(3) wrapped in ExpressionWrapper should not be
+        # included in the GROUP BY clause.
+        result = list(Company.objects.annotate(
+            const_value=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('const_value', 'name').annotate(
+            total_employees=Sum('num_employees')
+        ))
+        self.assertEqual(len(result), 2)
+        # Verify the constant value is correctly included in results
+        for row in result:
+            self.assertEqual(row['const_value'], 3)
+        # Verify that the aggregation worked correctly
+        self.assertIn(
+            {'const_value': 3, 'name': 'Test Company 1', 'total_employees': 10},
+            result
+        )
+        self.assertIn(
+            {'const_value': 3, 'name': 'Test Company 2', 'total_employees': 20},
+            result
+        )
+
 
 class FieldTransformTests(TestCase):
 
