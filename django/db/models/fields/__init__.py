@@ -2,6 +2,7 @@ import collections.abc
 import copy
 import datetime
 import decimal
+import enum
 import operator
 import uuid
 import warnings
@@ -1010,7 +1011,17 @@ class CharField(Field):
     def to_python(self, value):
         if isinstance(value, str) or value is None:
             return value
+        if isinstance(value, enum.Enum):
+            return value.value
         return str(value)
+
+    def pre_save(self, model_instance, add):
+        value = super().pre_save(model_instance, add)
+        # Convert enum values to their underlying value
+        if isinstance(value, enum.Enum):
+            value = value.value
+            setattr(model_instance, self.attname, value)
+        return value
 
     def get_prep_value(self, value):
         value = super().get_prep_value(value)
@@ -1769,6 +1780,8 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -1777,6 +1790,14 @@ class IntegerField(Field):
                 code='invalid',
                 params={'value': value},
             )
+
+    def pre_save(self, model_instance, add):
+        value = super().pre_save(model_instance, add)
+        # Convert enum values to their underlying value
+        if isinstance(value, enum.Enum):
+            value = value.value
+            setattr(model_instance, self.attname, value)
+        return value
 
     def formfield(self, **kwargs):
         return super().formfield(**{
