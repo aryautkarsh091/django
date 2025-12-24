@@ -223,6 +223,51 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
 
+    def test_index_ordering_whitespace(self):
+        """
+        Indexes with descending fields should have proper whitespace before DESC.
+        """
+        index = Index(
+            name='test_whitespace_ordering',
+            fields=['-headline'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should be '"headline" DESC', not '"headline"DESC'
+            self.assertIn('"headline" DESC', sql)
+            self.assertNotIn('"headline"DESC', sql)
+
+    def test_ops_class_ascending_whitespace(self):
+        """
+        Indexes with opclasses on ascending fields should not have trailing whitespace.
+        """
+        index = Index(
+            name='test_whitespace_opclass',
+            fields=['headline'],
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should be '"headline" text_pattern_ops)', not '"headline" text_pattern_ops )'
+            self.assertIn('"headline" text_pattern_ops)', sql)
+            self.assertNotIn('"headline" text_pattern_ops )', sql)
+
+    def test_ops_class_descending_whitespace(self):
+        """
+        Indexes with opclasses and descending fields should have proper whitespace.
+        """
+        index = Index(
+            name='test_whitespace_opclass_desc',
+            fields=['-headline'],
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should be '"headline" text_pattern_ops DESC', not '"headline" text_pattern_ops  DESC'
+            self.assertIn('"headline" text_pattern_ops DESC', sql)
+            # Ensure no double spaces
+            self.assertNotIn('  ', sql.split('(')[1].split(')')[0])
+
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
 class SchemaIndexesMySQLTests(TransactionTestCase):
