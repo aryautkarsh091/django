@@ -226,6 +226,46 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_username_none(self):
+        """
+        Passing username=None to authenticate() returns None early without
+        hitting the database or running the password hasher.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_password_none(self):
+        """
+        Passing password=None to authenticate() returns None early without
+        hitting the database or running the password hasher.
+        """
+        backend = ModelBackend()
+        username = getattr(self.user, self.UserModel.USERNAME_FIELD)
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=username, password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_none_username_doesnt_run_hasher(self):
+        """
+        Passing username=None to authenticate() doesn't run the password hasher.
+        """
+        backend = ModelBackend()
+        CountingMD5PasswordHasher.calls = 0
+        backend.authenticate(None, username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_none_password_doesnt_run_hasher(self):
+        """
+        Passing password=None to authenticate() doesn't run the password hasher.
+        """
+        backend = ModelBackend()
+        username = getattr(self.user, self.UserModel.USERNAME_FIELD)
+        CountingMD5PasswordHasher.calls = 0
+        backend.authenticate(None, username=username, password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
