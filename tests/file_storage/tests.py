@@ -892,12 +892,32 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_none(self):
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        # When FILE_UPLOAD_PERMISSIONS is None, the file should respect umask
         self.assertEqual(mode, 0o666 & ~self.umask)
+
+    def test_file_upload_temp_file_permissions(self):
+        """
+        Test that files saved via TemporaryUploadedFile
+        (which uses os.rename) get the correct default permissions.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        temp_file = TemporaryUploadedFile("test.txt", "text/plain", 0, "utf-8")
+        temp_file.write(b"test data")
+        temp_file.seek(0)
+        fname = self.storage.save("temp_file", temp_file)
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
 
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
