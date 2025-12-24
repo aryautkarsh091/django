@@ -118,3 +118,37 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """Test trimming docstrings where the first line is not empty."""
+        # Standard Python docstring format with text on the first line
+        docstring = """test tests something.
+
+        This is a longer description
+        with multiple lines.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = (
+            'test tests something.\n\n'
+            'This is a longer description\n'
+            'with multiple lines.'
+        )
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """Test that parse_rst works with docstrings where first line is not empty."""
+        docstring = """Test function.
+
+        This is a test description.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error about "no content permitted"
+        result = parse_rst(trimmed, 'view', 'view:test')
+        self.assertIn('Test function', result)
+        self.assertIn('test description', result)
+
+    def test_trim_docstring_single_line(self):
+        """Test trimming single-line docstrings."""
+        docstring = """Single line docstring."""
+        trimmed = trim_docstring(docstring)
+        self.assertEqual(trimmed, 'Single line docstring.')
