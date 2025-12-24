@@ -24,6 +24,26 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db(dbinfo)
         return self.subprocess_args, self.pgpassword
 
+    def _run_it_with_ssl(self, dbinfo):
+        """
+        That function invokes the runshell command, while mocking
+        subprocess.run(). It returns a dict with the SSL-related environment
+        variables.
+        """
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.ssl_env = {
+                'PGPASSWORD': env.get('PGPASSWORD'),
+                'PGSSLMODE': env.get('PGSSLMODE'),
+                'PGSSLROOTCERT': env.get('PGSSLROOTCERT'),
+                'PGSSLCERT': env.get('PGSSLCERT'),
+                'PGSSLKEY': env.get('PGSSLKEY'),
+            }
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db(dbinfo)
+        return self.subprocess_args, self.ssl_env
+
     def test_basic(self):
         self.assertEqual(
             self._run_it({
@@ -94,3 +114,82 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db({})
         # dbshell restores the original handler.
         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+
+    def test_ssl_certificate(self):
+        """SSL certificates are passed through environment variables."""
+        args, ssl_env = self._run_it_with_ssl({
+            'database': 'dbname',
+            'user': 'someuser',
+            'host': 'somehost',
+            'port': '444',
+            'sslmode': 'verify-ca',
+            'sslrootcert': '/path/to/ca.crt',
+            'sslcert': '/path/to/client.crt',
+            'sslkey': '/path/to/client.key',
+        })
+        self.assertEqual(
+            args,
+            ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname']
+        )
+        self.assertEqual(ssl_env['PGSSLMODE'], 'verify-ca')
+        self.assertEqual(ssl_env['PGSSLROOTCERT'], '/path/to/ca.crt')
+        self.assertEqual(ssl_env['PGSSLCERT'], '/path/to/client.crt')
+        self.assertEqual(ssl_env['PGSSLKEY'], '/path/to/client.key')
+
+    def test_ssl_certificate_with_password(self):
+        """SSL certificates and password can be used together."""
+        args, ssl_env = self._run_it_with_ssl({
+            'database': 'dbname',
+            'user': 'someuser',
+            'password': 'somepassword',
+            'host': 'somehost',
+            'port': '444',
+            'sslmode': 'verify-full',
+            'sslrootcert': 'ca.crt',
+            'sslcert': 'client_cert_chain.crt',
+            'sslkey': 'client_key.key',
+        })
+        self.assertEqual(
+            args,
+            ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname']
+        )
+        self.assertEqual(ssl_env['PGPASSWORD'], 'somepassword')
+        self.assertEqual(ssl_env['PGSSLMODE'], 'verify-full')
+        self.assertEqual(ssl_env['PGSSLROOTCERT'], 'ca.crt')
+        self.assertEqual(ssl_env['PGSSLCERT'], 'client_cert_chain.crt')
+        self.assertEqual(ssl_env['PGSSLKEY'], 'client_key.key')
+
+    def test_ssl_mode_only(self):
+        """SSL mode can be specified without certificates."""
+        args, ssl_env = self._run_it_with_ssl({
+            'database': 'dbname',
+            'user': 'someuser',
+            'host': 'somehost',
+            'port': '444',
+            'sslmode': 'require',
+        })
+        self.assertEqual(
+            args,
+            ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname']
+        )
+        self.assertEqual(ssl_env['PGSSLMODE'], 'require')
+        self.assertIsNone(ssl_env['PGSSLROOTCERT'])
+        self.assertIsNone(ssl_env['PGSSLCERT'])
+        self.assertIsNone(ssl_env['PGSSLKEY'])
+
+    def test_no_ssl_parameters(self):
+        """Absence of SSL parameters doesn't set environment variables."""
+        args, ssl_env = self._run_it_with_ssl({
+            'database': 'dbname',
+            'user': 'someuser',
+            'host': 'somehost',
+            'port': '444',
+        })
+        self.assertEqual(
+            args,
+            ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname']
+        )
+        self.assertIsNone(ssl_env['PGSSLMODE'])
+        self.assertIsNone(ssl_env['PGSSLROOTCERT'])
+        self.assertIsNone(ssl_env['PGSSLCERT'])
+        self.assertIsNone(ssl_env['PGSSLKEY'])
