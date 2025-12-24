@@ -893,6 +893,26 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_with_isnull_lookup(self):
+        """Test that ordering with __isnull lookup is allowed."""
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            name = models.CharField(max_length=100)
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            name = models.CharField(max_length=100)
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ['supply__product__parent__isnull']
+
+        # The ordering should be valid - isnull is a built-in lookup
+        self.assertEqual(Stock.check(), [])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
