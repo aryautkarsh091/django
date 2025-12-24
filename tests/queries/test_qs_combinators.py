@@ -124,6 +124,46 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    def test_union_multiple_models_with_values_list_and_order(self):
+        ReservedName.objects.create(name='rn1', order=0)
+        qs = ReservedName.objects.all()
+        qs1 = qs.union(qs)
+        list1 = qs1.values_list('name', 'order').get()
+        list2 = qs1.values_list('order').get()
+        self.assertEqual(list1, ('rn1', 0))
+        self.assertEqual(list2, (0,))
+
+    def test_union_with_values_change(self):
+        ReservedName.objects.create(name='rn1', order=0)
+        qs = ReservedName.objects.all()
+        qs1 = qs.union(qs)
+        dict1 = qs1.values('name', 'order').get()
+        dict2 = qs1.values('order').get()
+        self.assertEqual(dict1, {'name': 'rn1', 'order': 0})
+        self.assertEqual(dict2, {'order': 0})
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_values_list_and_order_change(self):
+        ReservedName.objects.create(name='rn1', order=0)
+        qs = ReservedName.objects.all()
+        qs1 = qs.intersection(qs)
+        list1 = qs1.values_list('name', 'order').get()
+        list2 = qs1.values_list('order').get()
+        self.assertEqual(list1, ('rn1', 0))
+        self.assertEqual(list2, (0,))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_values_list_and_order_change(self):
+        ReservedName.objects.create(name='rn1', order=0)
+        ReservedName.objects.create(name='rn2', order=1)
+        qs = ReservedName.objects.all()
+        qs2 = ReservedName.objects.filter(order=1)
+        qs1 = qs.difference(qs2)
+        list1 = qs1.values_list('name', 'order').get()
+        list2 = qs1.values_list('order').get()
+        self.assertEqual(list1, ('rn1', 0))
+        self.assertEqual(list2, (0,))
+
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
             count=Value(0, IntegerField()),
