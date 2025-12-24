@@ -804,6 +804,68 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        """
+        Regression test for #31395. Users with view-only permission on an
+        auto-created ManyToManyField intermediate model should be able to view
+        existing relationships but not add, change, or delete them.
+        """
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View-only perm, so inline is shown with existing relationships
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+        # Only 1 form for existing instance, no extra forms for adding
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-TOTAL_FORMS" value="1" name="Author_books-TOTAL_FORMS">',
+            html=True
+        )
+        # Existing relationship is shown
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-0-id" value="%i" '
+            'name="Author_books-0-id">' % self.author_book_auto_m2m_intermediate_id,
+            html=True
+        )
+        # max_num = 0 means we can't add new relationships
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" name="Author_books-MAX_NUM_FORMS">',
+            html=True
+        )
+        # No delete checkbox since we don't have delete permission
+        self.assertNotContains(response, 'id="id_Author_books-0-DELETE"')
+
+    def test_inline_add_m2m_view_only_perm(self):
+        """
+        Regression test for #31395. Users with view-only permission on an
+        auto-created ManyToManyField intermediate model should not be able to
+        add instances on the add form.
+        """
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(reverse('admin:admin_inlines_author_add'))
+        # View-only perm on books, inline is shown but with 0 forms
+        # (no relationships exist yet, and user can't add any)
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-TOTAL_FORMS" value="0" name="Author_books-TOTAL_FORMS">',
+            html=True
+        )
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-INITIAL_FORMS" value="0" name="Author_books-INITIAL_FORMS">',
+            html=True
+        )
+        # max_num = 0 means we can't add new relationships
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" name="Author_books-MAX_NUM_FORMS">',
+            html=True
+        )
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
