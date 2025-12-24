@@ -1682,6 +1682,17 @@ Example usage::
 
     django-admin migrate --settings=mysite.settings
 
+.. django-admin-option:: --skip-checks
+
+Skips running system checks prior to running the command. This option is only
+available for commands that have ``requires_system_checks`` set to ``True``.
+This can be useful in development to run commands quickly when you know the
+system checks would fail but want to proceed anyway.
+
+Example usage::
+
+    django-admin migrate --skip-checks
+
 .. django-admin-option:: --traceback
 
 Displays a full stack trace when a :exc:`~django.core.management.CommandError`
