@@ -423,6 +423,7 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         CustomEmailField.objects.create_user(**data)
         form = AuthenticationForm(None, data)
         self.assertEqual(form.fields['username'].max_length, 255)
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), 255)
         self.assertEqual(form.errors, {})
 
     @override_settings(AUTH_USER_MODEL='auth_tests.IntegerUsernameUser')
@@ -435,6 +436,7 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         IntegerUsernameUser.objects.create_user(**data)
         form = AuthenticationForm(None, data)
         self.assertEqual(form.fields['username'].max_length, 254)
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), 254)
         self.assertEqual(form.errors, {})
 
     def test_username_field_label(self):
@@ -512,6 +514,16 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         for field_name, autocomplete in tests:
             with self.subTest(field_name=field_name, autocomplete=autocomplete):
                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
+
+    def test_username_field_maxlength_in_rendered_html(self):
+        """
+        Test that the maxlength HTML attribute is rendered in the username field.
+        This is a regression test for the issue where dynamically setting max_length
+        after widget initialization didn't update the widget's attributes.
+        """
+        form = AuthenticationForm()
+        username_field_html = form['username'].as_widget()
+        self.assertIn('maxlength="150"', username_field_html)
 
 
 class SetPasswordFormTest(TestDataMixin, TestCase):
