@@ -9,7 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from .models import (
     Author, Author2, AuthorAddress, AuthorWithAge, Bio, Book, Bookmark,
     BookReview, BookWithYear, Comment, Department, Employee, FavoriteAuthors,
-    House, LessonEntry, ModelIterableSubclass, Person, Qualification, Reader,
+    House, LessonEntry, ModelIterableSubclass, Person, Pet, Qualification, Reader,
     Room, TaggedItem, Teacher, WordEntry,
 )
 
@@ -1510,3 +1510,46 @@ class ReadPrefetchedObjectsCacheTests(TestCase):
         with self.assertNumQueries(4):
             # AuthorWithAge -> Author -> FavoriteAuthors, Book
             self.assertQuerysetEqual(authors, ['<AuthorWithAge: Rousseau>', '<AuthorWithAge: Voltaire>'])
+
+    def test_prefetch_GFK_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly with GenericForeignKey
+        when the related model uses a UUID primary key.
+        Regression test for issue where UUID PKs were not properly converted
+        when matching prefetched objects.
+        """
+        pet1 = Pet.objects.create(name='Fido')
+        pet2 = Pet.objects.create(name='Spot')
+
+        # We need to create a bookmark to satisfy the content_type_id NOT NULL constraint
+        bookmark = Bookmark.objects.create(url='http://example.com')
+        ct_bookmark = ContentType.objects.get_for_model(Bookmark)
+
+        # Create TaggedItems that reference pets with UUID PKs via the 'favorite' GFK
+        # (which uses a CharField for the object_id, suitable for UUID strings)
+        tag1 = TaggedItem.objects.create(
+            tag='dog1',
+            content_type=ct_bookmark,
+            object_id=bookmark.pk,
+            favorite=pet1
+        )
+        tag2 = TaggedItem.objects.create(
+            tag='dog2',
+            content_type=ct_bookmark,
+            object_id=bookmark.pk,
+            favorite=pet2
+        )
+
+        # Test without prefetch_related - should work
+        tag = TaggedItem.objects.get(pk=tag1.pk)
+        self.assertEqual(tag.favorite.name, 'Fido')
+
+        # Test with prefetch_related - this is the bug
+        with self.assertNumQueries(2):
+            tags = list(TaggedItem.objects.filter(tag__startswith='dog').prefetch_related('favorite'))
+
+        # Check that favorite is correctly populated for both tags
+        self.assertIsNotNone(tags[0].favorite)
+        self.assertIsNotNone(tags[1].favorite)
+        tag_names = {tags[0].favorite.name, tags[1].favorite.name}
+        self.assertEqual(tag_names, {'Fido', 'Spot'})
