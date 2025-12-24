@@ -272,6 +272,44 @@ class BulkCreateTests(TestCase):
         self.assertEqual(state_ca._state.adding, state_ny._state.adding)
         self.assertEqual(state_ca._state.db, state_ny._state.db)
 
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Test that batch_size parameter does not exceed the database's
+        calculated max_batch_size. The effective batch size should be the
+        minimum of the two.
+        """
+        # Mock bulk_batch_size to return a specific max value
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        original_bulk_batch_size = connection.ops.bulk_batch_size
+
+        def mock_bulk_batch_size(fields, objs):
+            # Return a max batch size of 5
+            return 5
+
+        try:
+            connection.ops.bulk_batch_size = mock_bulk_batch_size
+            with override_settings(DEBUG=True):
+                connection.queries_log.clear()
+                # Request batch_size of 10, but max is 5, so should use 5
+                TwoFields.objects.bulk_create(objs, batch_size=10)
+                # Should create 2 batches (10 objects / 5 per batch)
+                self.assertEqual(len(connection.queries), 2)
+
+            self.assertEqual(TwoFields.objects.count(), 10)
+            TwoFields.objects.all().delete()
+
+            with override_settings(DEBUG=True):
+                connection.queries_log.clear()
+                # Request batch_size of 3, which is less than max of 5
+                objs = [TwoFields(f1=i, f2=i + 1) for i in range(10, 16)]
+                TwoFields.objects.bulk_create(objs, batch_size=3)
+                # Should create 2 batches (6 objects / 3 per batch)
+                self.assertEqual(len(connection.queries), 2)
+
+            self.assertEqual(TwoFields.objects.count(), 6)
+        finally:
+            connection.ops.bulk_batch_size = original_bulk_batch_size
+
     @skipIfDBFeature('supports_ignore_conflicts')
     def test_ignore_conflicts_value_error(self):
         message = 'This database backend does not support ignoring conflicts.'
