@@ -17,4 +17,6 @@ urlpatterns += i18n_patterns(
     path('prefixed.xml', view, name='prefixed_xml'),
     re_path(_(r'^users/$'), view, name='users'),
     re_path(_(r'^account/'), include('i18n.patterns.urls.namespace', namespace='account')),
+    # URL with optional named group (for testing translate_url with missing optional parameters)
+    re_path(r'^article/(?P<year>\d{4})/(?:(?P<month>\d{2})/)?$', view, name='article'),
 )
