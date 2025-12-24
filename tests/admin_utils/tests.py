@@ -9,6 +9,7 @@ from django.contrib.admin.utils import (
     flatten_fieldsets, label_for_field, lookup_field, quote,
 )
 from django.db import DEFAULT_DB_ALIAS, models
+from django.forms.fields import InvalidJSONInput
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.formats import localize
 from django.utils.safestring import mark_safe
@@ -387,3 +388,57 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in the admin.
+        """
+        json_field = models.JSONField()
+
+        # Test dict value - should be displayed as valid JSON (with double quotes)
+        display_value = display_for_field({'foo': 'bar'}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test list value
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test nested structure
+        display_value = display_for_field({'a': {'b': 'c'}, 'd': [1, 2]}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"a": {"b": "c"}, "d": [1, 2]}')
+
+        # Test string value
+        display_value = display_for_field('test string', json_field, self.empty_value)
+        self.assertEqual(display_value, '"test string"')
+
+        # Test number value
+        display_value = display_for_field(42, json_field, self.empty_value)
+        self.assertEqual(display_value, '42')
+
+        # Test boolean values
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
+        display_value = display_for_field(False, json_field, self.empty_value)
+        self.assertEqual(display_value, 'false')
+
+        # Test null value
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder should use it for display.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, Decimal):
+                    return float(obj)
+                return super().default(obj)
+
+        json_field = models.JSONField(encoder=CustomEncoder)
+
+        # Test with Decimal value
+        display_value = display_for_field({'price': Decimal('19.99')}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"price": 19.99}')
