@@ -99,6 +99,18 @@ def simple_keyword_only_default(*, kwarg=42):
 
 
 @register.simple_tag
+def hello(*, greeting='hello'):
+    """Test keyword-only argument with default value."""
+    return "%s world" % greeting
+
+
+@register.simple_tag
+def hi(*, greeting):
+    """Test keyword-only argument without default."""
+    return "%s world" % greeting
+
+
+@register.simple_tag
 def simple_one_default(one, two='hi'):
     """Expected simple_one_default __doc__"""
     return "simple_one_default - Expected result: %s, %s" % (one, two)
