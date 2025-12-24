@@ -94,11 +94,38 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # Numbers smaller than the precision should be formatted as 0
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
                 self.assertEqual(nformat(Decimal(value), '.', decimal_pos), expected_value)
+
+    def test_extremely_small_decimals_with_decimal_pos(self):
+        """
+        Test that extremely small decimals (smaller than the precision) are
+        formatted as 0.00...00 instead of using exponential notation when
+        decimal_pos is provided.
+        """
+        # Test cases from the issue
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=5), '0.00000')
+
+        # Test with negative numbers
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('-1e-300'), '.', decimal_pos=3), '-0.000')
+
+        # Test with different decimal separators
+        self.assertEqual(nformat(Decimal('1e-200'), ',', decimal_pos=2), '0,00')
+
+        # Test that numbers just above the threshold still format correctly
+        self.assertEqual(nformat(Decimal('1e-2'), '.', decimal_pos=2), '0.01')
+        self.assertEqual(nformat(Decimal('1e-3'), '.', decimal_pos=2), '0.00')
+
+        # Test with zero decimal_pos should still work
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
 
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):

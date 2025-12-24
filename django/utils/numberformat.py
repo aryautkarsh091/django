@@ -31,6 +31,19 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
         # scientific notation to avoid high memory usage in {:f}'.format().
         _, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
+            # When decimal_pos is provided and the number is extremely small
+            # (smaller than what can be represented with the given precision),
+            # return 0 with the appropriate number of decimal places instead of
+            # exponential notation.
+            if decimal_pos is not None and exponent < 0:
+                # Check if the number would round to 0 with the given precision
+                # by comparing the magnitude of the exponent with decimal_pos
+                if abs(number) < Decimal(10) ** -decimal_pos:
+                    # Number is smaller than the precision, return 0.00...00
+                    int_part = '0'
+                    dec_part = decimal_sep + ('0' * decimal_pos) if decimal_pos else ''
+                    result = int_part + dec_part
+                    return mark_safe(('-' if number < 0 else '') + result)
             number = '{:e}'.format(number)
             coefficient, exponent = number.split('e')
             # Format the coefficient.
