@@ -149,6 +149,36 @@ class ChoicesTests(SimpleTestCase):
                 with self.subTest(member=member):
                     self.assertEqual(str(test[member.name]), str(member.value))
 
+    def test_choices_not_called_in_templates(self):
+        from django.template import Context, Engine
+        engine = Engine()
+
+        # Test that the enum class itself is not called in templates
+        # and we can access its members
+        template = engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        rendered = template.render(Context({'YearInSchool': YearInSchool}))
+        self.assertEqual(rendered, 'FR')
+
+        # Test comparison in templates works
+        template = engine.from_string('{% if year == YearInSchool.FRESHMAN %}yes{% else %}no{% endif %}')
+        rendered = template.render(Context({'year': 'FR', 'YearInSchool': YearInSchool}))
+        self.assertEqual(rendered, 'yes')
+
+        # Test accessing different members
+        template = engine.from_string('{{ YearInSchool.SENIOR }}')
+        rendered = template.render(Context({'YearInSchool': YearInSchool}))
+        self.assertEqual(rendered, 'SR')
+
+        # Test with IntegerChoices
+        template = engine.from_string('{{ Suit.DIAMOND }}')
+        rendered = template.render(Context({'Suit': Suit}))
+        self.assertEqual(rendered, '1')
+
+        # Test comparison with IntegerChoices
+        template = engine.from_string('{% if suit == Suit.DIAMOND %}yes{% else %}no{% endif %}')
+        rendered = template.render(Context({'suit': 1, 'Suit': Suit}))
+        self.assertEqual(rendered, 'yes')
+
 
 class Separator(bytes, models.Choices):
     FS = b'\x1c', 'File Separator'
