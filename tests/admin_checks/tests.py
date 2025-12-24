@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, override_settings
 
 from .models import (
     Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    ValidationTestModel,
 )
 
 
@@ -347,6 +348,59 @@ class SystemChecksTestCase(SimpleTestCase):
         """
         errors = ValidFormFieldsets(Song, AdminSite()).check()
         self.assertEqual(errors, [])
+
+    def test_list_display_with_descriptor_field(self):
+        """
+        Regression test for ticket #30392.
+
+        Fields that are accessible only via an instance (descriptors that
+        raise AttributeError when accessed on the model class) should not
+        incorrectly trigger admin.E108 validation error. The field should
+        be found via get_field() even if hasattr(model, item) returns False.
+        """
+        class ValidationTestModelAdmin(admin.ModelAdmin):
+            list_display = ['number', 'descriptor_field']
+
+        errors = ValidationTestModelAdmin(ValidationTestModel, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_missing_field(self):
+        """
+        Verify that we still properly report an E108 error when a field
+        truly doesn't exist (not accessible via get_field or getattr).
+        """
+        class ValidationTestModelAdmin(admin.ModelAdmin):
+            list_display = ['number', 'nonexistent_field']
+
+        errors = ValidationTestModelAdmin(ValidationTestModel, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' refers to 'nonexistent_field', which is not a callable, "
+                "an attribute of 'ValidationTestModelAdmin', or an attribute or method on "
+                "'admin_checks.ValidationTestModel'.",
+                obj=ValidationTestModelAdmin,
+                id='admin.E108',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_with_manytomany(self):
+        """
+        Verify that ManyToManyField validation (E109) still works properly
+        even when accessed via get_field instead of getattr on model.
+        """
+        class BookAdmin(admin.ModelAdmin):
+            list_display = ['name', 'authors']
+
+        errors = BookAdmin(Book, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' must not be a ManyToManyField.",
+                obj=BookAdmin,
+                id='admin.E109',
+            )
+        ]
+        self.assertEqual(errors, expected)
 
     def test_fieldsets_fields_non_tuple(self):
         """

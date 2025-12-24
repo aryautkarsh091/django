@@ -7,6 +7,19 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 
 
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that uses a descriptor which raises an exception
+    when accessed on the model class (not instance), similar to django-positions PositionField.
+    This is used to test the fix for bug #28490.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # When accessed on the class, raise an exception
+            raise AttributeError("DescriptorField can only be accessed via an instance")
+        return super().__get__(instance, owner)
+
+
 class Album(models.Model):
     title = models.CharField(max_length=150)
 
@@ -64,3 +77,12 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+class ValidationTestModel(models.Model):
+    """
+    Model with a descriptor field to test admin validation.
+    """
+    number = models.IntegerField(default=0)
+    # This field can only be accessed via an instance, not the model class
+    descriptor_field = DescriptorField(default=0)
