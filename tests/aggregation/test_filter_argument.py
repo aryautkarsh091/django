@@ -87,3 +87,27 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        # Test Count with both Case expression and distinct=True
+        from django.db.models import Value, IntegerField
+        agg = Count(
+            Case(When(age__gte=60, then='id'), output_field=IntegerField()),
+            distinct=True
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct non-null ids where age >= 60 (a2 with age 60, a3 with age 100)
+        self.assertEqual(result['count'], 2)
+
+    def test_count_distinct_with_case_and_filter(self):
+        # Test Count with Case expression, distinct=True, and filter parameter
+        from django.db.models import Value, IntegerField
+        agg = Count(
+            Case(When(age__gte=40, then='id'), output_field=IntegerField()),
+            distinct=True,
+            filter=Q(name__startswith='test')
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct ids where name starts with 'test' and age >= 40
+        # All three authors match (test/40, test2/60, test3/100)
+        self.assertEqual(result['count'], 3)
