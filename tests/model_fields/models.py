@@ -405,3 +405,24 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class FooBar(models.Model):
+    foo_bar = models.CharField("foo", choices=[(1, 'foo'), (2, 'bar')], max_length=10)
+
+    def __str__(self):
+        return self.get_foo_bar_display()
+
+    def get_foo_bar_display(self):
+        return "something"
+
+
+class FooBarSubclass(FooBar):
+    """Test that inherited models respect parent's get_FOO_display override."""
+    pass
+
+
+class FooBarSubclassOverride(FooBar):
+    """Test that subclasses can override parent's get_FOO_display."""
+    def get_foo_bar_display(self):
+        return "subclass override"

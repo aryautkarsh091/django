@@ -7,8 +7,9 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, Foo, FooBar, FooBarSubclass, FooBarSubclassOverride,
+    RenamedField, VerboseNameField, Whiz, WhizDelayed, WhizIter,
+    WhizIterEmpty,
 )
 
 
@@ -185,6 +186,32 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_FIELD_display(self):
+        """
+        User-defined get_FIELD_display() methods should not be overridden by
+        the auto-generated method.
+        """
+        foo_bar = FooBar(foo_bar=1)
+        self.assertEqual(foo_bar.get_foo_bar_display(), "something")
+        # Test with different values to ensure the override is consistent
+        foo_bar_2 = FooBar(foo_bar=2)
+        self.assertEqual(foo_bar_2.get_foo_bar_display(), "something")
+        # Ensure __str__ also uses the override
+        self.assertEqual(str(foo_bar), "something")
+
+    def test_overriding_FIELD_display_inheritance(self):
+        """
+        Subclasses should respect parent's get_FIELD_display() override,
+        and can also override it themselves.
+        """
+        # Test that subclass inherits parent's override
+        subclass = FooBarSubclass(foo_bar=1)
+        self.assertEqual(subclass.get_foo_bar_display(), "something")
+
+        # Test that subclass can override parent's override
+        subclass_override = FooBarSubclassOverride(foo_bar=1)
+        self.assertEqual(subclass_override.get_foo_bar_display(), "subclass override")
 
 
 class GetChoicesTests(SimpleTestCase):
