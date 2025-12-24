@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -70,6 +70,11 @@ class Collector:
         # fast_deletes is a list of queryset-likes that can be deleted without
         # fetching the objects into memory.
         self.fast_deletes = []
+
+        # Track metadata for each fast delete queryset to enable smart combining.
+        # Maps each queryset to (model, field_name) tuple for identifying
+        # querysets that can be safely combined.
+        self.fast_delete_fields = {}  # {id(qs): (model, field_name)}
 
         # Tracks deletion-order dependency for databases without transactions
         # or ability to defer constraint checks. Only concrete model classes
@@ -226,6 +231,9 @@ class Collector:
                     sub_objs = self.related_objects(related, batch)
                     if self.can_fast_delete(sub_objs, from_field=field):
                         self.fast_deletes.append(sub_objs)
+                        # Track the field name for this queryset to enable combining
+                        # querysets that filter on different fields of the same model
+                        self.fast_delete_fields[id(sub_objs)] = (sub_objs.model, related.field.name)
                     else:
                         related_model = related.related_model
                         # Non-referenced fields can be deferred if no signal
@@ -256,6 +264,55 @@ class Collector:
         return related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+
+    def get_combined_fast_deletes(self):
+        """
+        Group fast delete querysets by model and combine queries on the same
+        table using OR conditions to reduce the number of database roundtrips.
+
+        Only combines querysets that are filtering on different fields to avoid
+        combining batches of the same queryset.
+
+        Returns a list of querysets ready to be deleted.
+        """
+        # Group querysets by (model, field_name)
+        grouped = defaultdict(list)
+        for qs in self.fast_deletes:
+            # Get field metadata if available, otherwise use None as field name
+            metadata = self.fast_delete_fields.get(id(qs))
+            if metadata:
+                model, field_name = metadata
+                key = (model, field_name)
+            else:
+                # No metadata, treat as unique (don't combine)
+                key = (qs.model, id(qs))
+            grouped[key].append(qs)
+
+        # Now group by model to find querysets with different fields
+        by_model = defaultdict(dict)
+        for (model, field_name), querysets in grouped.items():
+            by_model[model][field_name] = querysets
+
+        combined = []
+        for model, fields_dict in by_model.items():
+            if len(fields_dict) == 1:
+                # Only one field for this model, don't combine (could be batches)
+                for querysets in fields_dict.values():
+                    combined.extend(querysets)
+            else:
+                # Multiple fields for this model, combine them
+                # Take the first queryset from each field's list
+                combined_qs = model._base_manager.using(self.using).none()
+                for field_name, querysets in fields_dict.items():
+                    # For each field, combine all its querysets (across batches)
+                    field_qs = querysets[0]
+                    for qs in querysets[1:]:
+                        field_qs = field_qs | qs
+                    combined_qs = combined_qs | field_qs
+
+                combined.append(combined_qs)
+
+        return combined
 
     def instances_with_model(self):
         for model, instances in self.data.items():
@@ -310,7 +367,7 @@ class Collector:
                     )
 
             # fast deletes
-            for qs in self.fast_deletes:
+            for qs in self.get_combined_fast_deletes():
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 

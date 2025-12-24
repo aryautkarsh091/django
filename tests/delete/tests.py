@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, DeleteUser, Entry, HiddenUser,
+    HiddenUserProfile, M, M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R,
+    RChild, RChildChild, Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -582,3 +582,90 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class CombinedFastDeleteTests(TestCase):
+    """
+    Tests for combining fast delete queries to reduce database roundtrips.
+    """
+
+    def test_combine_fast_delete_m2m_self(self):
+        """
+        Test that deleting a Person with a self-referential M2M relationship
+        combines the DELETE queries for both sides of the relationship.
+        """
+        person1 = Person.objects.create(name='Alice')
+        person2 = Person.objects.create(name='Bob')
+        person1.friends.add(person2)
+
+        # Deleting person1 should result in 2 queries:
+        # 1 query to delete from the M2M through table (combined from_id and to_id)
+        # 1 query to delete the person
+        self.assertNumQueries(2, person1.delete)
+        self.assertFalse(Person.objects.filter(pk=person1.pk).exists())
+        # person2 should still exist
+        self.assertTrue(Person.objects.filter(pk=person2.pk).exists())
+
+    def test_combine_fast_delete_multiple_fks(self):
+        """
+        Test that deleting a User with multiple FK relationships to the same
+        table combines the DELETE queries using OR.
+        """
+        user = DeleteUser.objects.create(name='User1')
+        Entry.objects.create(created_by=user, updated_by=user)
+        Entry.objects.create(created_by=user, updated_by=user)
+
+        # Deleting user should result in 2 queries:
+        # 1 query to delete from Entry (combined created_by and updated_by)
+        # 1 query to delete the user
+        self.assertNumQueries(2, user.delete)
+        self.assertFalse(DeleteUser.objects.filter(pk=user.pk).exists())
+        self.assertFalse(Entry.objects.exists())
+
+    def test_combine_fast_delete_multiple_fks_different_users(self):
+        """
+        Test that combining works correctly when different users are involved.
+        """
+        user1 = DeleteUser.objects.create(name='User1')
+        user2 = DeleteUser.objects.create(name='User2')
+        Entry.objects.create(created_by=user1, updated_by=user2)
+        Entry.objects.create(created_by=user2, updated_by=user1)
+
+        # Deleting user1 should result in 2 queries:
+        # 1 query to delete from Entry where created_by=user1 OR updated_by=user1
+        # 1 query to delete user1
+        self.assertNumQueries(2, user1.delete)
+        self.assertFalse(DeleteUser.objects.filter(pk=user1.pk).exists())
+        # user2 should still exist
+        self.assertTrue(DeleteUser.objects.filter(pk=user2.pk).exists())
+        # Entries should be deleted because of CASCADE
+        self.assertFalse(Entry.objects.exists())
+
+    def test_collector_combined_fast_deletes(self):
+        """
+        Test the Collector.get_combined_fast_deletes() method directly.
+        """
+        user = DeleteUser.objects.create(name='User1')
+        entry1 = Entry.objects.create(created_by=user, updated_by=user)
+        entry2 = Entry.objects.create(created_by=user, updated_by=user)
+
+        collector = Collector(using='default')
+        collector.collect([user])
+
+        # Check that fast_deletes contains multiple querysets for Entry
+        entry_querysets = [qs for qs in collector.fast_deletes if qs.model == Entry]
+        # Should have 2 querysets (one for created_by, one for updated_by)
+        self.assertEqual(len(entry_querysets), 2)
+
+        # Get combined fast deletes
+        combined = collector.get_combined_fast_deletes()
+
+        # After combining, should have only 1 queryset for Entry
+        combined_entry_querysets = [qs for qs in combined if qs.model == Entry]
+        self.assertEqual(len(combined_entry_querysets), 1)
+
+        # The combined queryset should match both entries
+        combined_qs = combined_entry_querysets[0]
+        self.assertEqual(combined_qs.count(), 2)
+        self.assertIn(entry1, combined_qs)
+        self.assertIn(entry2, combined_qs)
