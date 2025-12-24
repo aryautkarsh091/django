@@ -1608,6 +1608,42 @@ templates used by the :class:`ModelAdmin` views:
             def get_sortable_by(self, request):
                 return {*self.get_list_display(request)} - {'rank'}
 
+.. method:: ModelAdmin.get_inlines(request, obj=None)
+
+    The ``get_inlines`` method is given the ``HttpRequest`` and the ``obj``
+    being edited (or ``None`` on an add form) and is expected to return a
+    ``list`` or ``tuple`` of inline classes (not instances) that will be used
+    for the current request.
+
+    This is a hook that allows you to dynamically determine which inlines to
+    display based on the request or the object being edited. By default, it
+    returns the value of :attr:`inlines`.
+
+    For example, to show different inlines based on whether you're adding or
+    editing an object::
+
+        class MyModelAdmin(admin.ModelAdmin):
+            inlines = (MyInline, AnotherInline)
+
+            def get_inlines(self, request, obj=None):
+                if obj is None:
+                    # When adding, only show MyInline
+                    return [MyInline]
+                else:
+                    # When editing, show all inlines
+                    return self.inlines
+
+    Another example, to show different inlines based on the request user::
+
+        class MyModelAdmin(admin.ModelAdmin):
+            inlines = (MyInline, AnotherInline)
+
+            def get_inlines(self, request, obj=None):
+                if request.user.is_superuser:
+                    return self.inlines
+                else:
+                    return [MyInline]
+
 .. method:: ModelAdmin.get_inline_instances(request, obj=None)
 
     The ``get_inline_instances`` method is given the ``HttpRequest`` and the
