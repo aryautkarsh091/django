@@ -2245,6 +2245,46 @@ class SchemaTests(TransactionTestCase):
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
 
+    def test_remove_index_together_does_not_remove_unique_together(self):
+        """
+        Tests that removing index_together doesn't remove unique_together
+        constraint on the same fields. Regression test for #24757.
+        """
+        # Create the table with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(UniqueTest)
+            # Add index_together on the same fields as unique_together
+            editor.alter_index_together(UniqueTest, [], [('year', 'slug')])
+        # Ensure both the unique constraint and the index exist
+        constraints = self.get_constraints(UniqueTest._meta.db_table)
+        # Find the unique constraint
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Find the regular index
+        regular_indexes = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(regular_indexes), 1)
+        # Remove index_together - this should not crash with "Found wrong number of constraints"
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(UniqueTest, [('year', 'slug')], [])
+        # Ensure the unique constraint still exists but the regular index is gone
+        constraints = self.get_constraints(UniqueTest._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        regular_indexes = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(regular_indexes), 0)
+
     @isolate_apps('schema')
     def test_db_table(self):
         """
