@@ -209,6 +209,33 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        """
+        Test that call_command works with required mutually exclusive group
+        options passed as kwargs.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('Shop ID: 1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='test_shop', stdout=out)
+        self.assertIn('Shop Name: test_shop', out.getvalue())
+
+        # Also test that it works when passed as command line arguments
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=2', stdout=out)
+        self.assertIn('Shop ID: 2', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop', 'another_shop', stdout=out)
+        self.assertIn('Shop Name: another_shop', out.getvalue())
+
+        # Test that mutually exclusive validation still works
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test', stdout=out)
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)
