@@ -61,6 +61,18 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+# Test classes for nested field serialization (regression test for #25165)
+class OuterClass:
+    """Outer class containing nested field classes."""
+    class InnerCharField(models.CharField):
+        """Inner CharField subclass."""
+        pass
+
+    class InnerIntegerField(models.IntegerField):
+        """Inner IntegerField subclass."""
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -382,6 +394,46 @@ class WriterTests(SimpleTestCase):
             "(datetime.date(1969, 11, 19), 'Second date')], "
             "default=datetime.date(1969, 11, 19))"
         )
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes.
+        Local classes (defined within a function) serialize with just their __name__
+        because they cannot be imported by their full qualified name (which contains <locals>).
+        """
+        # Test serialization of a type that is a nested class
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Since InnerClass is defined locally (in a function), it has <locals> in its
+        # __qualname__, so it falls back to just using __name__
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.InnerClass",
+                {"import migrations.test_writer"},
+            ),
+        )
+
+    def test_serialize_nested_field_class(self):
+        """
+        Test serialization of a field that is a nested class defined at module level.
+        Regression test for #25165.
+        """
+        # Test field serialization with module-level nested class
+        field = OuterClass.InnerCharField(max_length=10)
+        string, imports = MigrationWriter.serialize(field)
+        # The serialized field should contain the full qualified path
+        self.assertIn("OuterClass.InnerCharField", string)
+        self.assertIn("max_length=10", string)
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+        # Test another nested field type
+        field2 = OuterClass.InnerIntegerField()
+        string2, imports2 = MigrationWriter.serialize(field2)
+        self.assertIn("OuterClass.InnerIntegerField", string2)
+        self.assertEqual(imports2, {"import migrations.test_writer"})
 
     def test_serialize_uuid(self):
         self.assertSerializedEqual(uuid.uuid1())

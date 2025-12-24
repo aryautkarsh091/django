@@ -90,13 +90,49 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
-        if module == "django.db.models":
-            imports = {"from django.db import models"}
-            name = "models.%s" % name
+        # Split path into module and qualified class name
+        # We need to find where the module ends and the class path begins
+        # Try importing progressively shorter paths to find the actual module
+        parts = path.split(".")
+        module = None
+        module_length = 0
+
+        # Try from longest to shortest path to find the module
+        for i in range(len(parts), 0, -1):
+            potential_module = ".".join(parts[:i])
+            try:
+                __import__(potential_module)
+                module = potential_module
+                module_length = i
+                break
+            except (ImportError, ValueError):
+                # Not a valid module, continue
+                continue
+
+        # Fallback to rsplit if we couldn't determine the module
+        # (e.g., for modules not yet imported)
+        if module is None:
+            module, name = path.rsplit(".", 1)
+            if module == "django.db.models":
+                imports = {"from django.db import models"}
+                name = "models.%s" % name
+            else:
+                imports = {"import %s" % module}
+                name = path
         else:
-            imports = {"import %s" % module}
-            name = path
+            # Extract the qualified class name (everything after the module)
+            if module_length < len(parts):
+                class_name = ".".join(parts[module_length:])
+            else:
+                # The entire path is a module (shouldn't normally happen)
+                class_name = parts[-1]
+
+            if module == "django.db.models":
+                imports = {"from django.db import models"}
+                name = "models.%s" % class_name
+            else:
+                imports = {"import %s" % module}
+                name = path
         return name, imports
 
     def serialize(self):
@@ -269,7 +305,13 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                # Use __qualname__ for proper resolution of nested classes, but fall
+                # back to __name__ if the class is defined in a local scope (has
+                # '<' in __qualname__, such as <locals>).
+                if '<' not in self.value.__qualname__:
+                    return "%s.%s" % (module, self.value.__qualname__), {"import %s" % module}
+                else:
+                    return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):
