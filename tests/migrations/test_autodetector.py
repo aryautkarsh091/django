@@ -456,6 +456,27 @@ class AutodetectorTests(TestCase):
         "unique_together": {("parent", "knight")},
         "indexes": [models.Index(fields=["parent", "knight"], name='rabbit_circular_fk_index')],
     })
+    # Test changing UUID field to FK
+    app1_with_uuid = ModelState("testapp", "App1", [
+        ("id", models.UUIDField(primary_key=True)),
+        ("another_app", models.UUIDField(null=True, blank=True)),
+    ])
+    app1_with_fk = ModelState("testapp", "App1", [
+        ("id", models.UUIDField(primary_key=True)),
+        ("another_app", models.ForeignKey("otherapp.App2", models.SET_NULL, null=True, blank=True)),
+    ])
+    app2 = ModelState("otherapp", "App2", [
+        ("id", models.UUIDField(primary_key=True)),
+    ])
+    # Test changing CharField to FK to same app
+    app1_with_charfield = ModelState("testapp", "App1", [
+        ("id", models.AutoField(primary_key=True)),
+        ("other_app1", models.CharField(max_length=100, null=True, blank=True)),
+    ])
+    app1_with_self_fk = ModelState("testapp", "App1", [
+        ("id", models.AutoField(primary_key=True)),
+        ("other_app1", models.ForeignKey("testapp.App1", models.SET_NULL, null=True, blank=True)),
+    ])
 
     def repr_changes(self, changes, include_dependencies=False):
         output = ""
@@ -820,6 +841,45 @@ class AutodetectorTests(TestCase):
         self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Changing a field to a foreign key should add a dependency on
+        the related model's creation in another app.
+        """
+        changes = self.get_changes([self.app1_with_uuid], [self.app1_with_fk, self.app2])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertNumberMigrations(changes, 'otherapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationTypes(changes, 'otherapp', 0, ["CreateModel"])
+        # The AlterField in testapp should depend on CreateModel in otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', 'auto_1')])
+
+    def test_alter_field_to_fk_dependency_other_app_existing_model(self):
+        """
+        #23938 - Changing a field to a foreign key should add a dependency on
+        the related model when it already exists in another app.
+        """
+        changes = self.get_changes([self.app1_with_uuid, self.app2], [self.app1_with_fk, self.app2])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        # The AlterField in testapp should depend on otherapp's __first__ migration
+        # since app2 already exists but has no migrations yet
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', '__first__')])
+
+    def test_alter_field_to_fk_same_app(self):
+        """
+        #23938 - Changing a field to a foreign key to the same model should work
+        without circular dependencies.
+        """
+        changes = self.get_changes([self.app1_with_charfield], [self.app1_with_self_fk])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        # Self-referential FK should have a dependency on the model itself
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
 
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
