@@ -167,12 +167,6 @@ def replace_named_groups(pattern):
         # Handle nested parentheses, e.g. '^(?P<a>(x|y))/b'.
         unmatched_open_brackets, prev_char = 1, None
         for idx, val in enumerate(pattern[end:]):
-            # If brackets are balanced, the end of the string for the current
-            # named capture group pattern has been reached.
-            if unmatched_open_brackets == 0:
-                group_pattern_and_name.append((pattern[start:end + idx], group_name))
-                break
-
             # Check for unescaped `(` and `)`. They mark the start and end of a
             # nested group.
             if val == '(' and prev_char != '\\':
@@ -180,6 +174,17 @@ def replace_named_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+
+            # If brackets are balanced, the end of the string for the current
+            # named capture group pattern has been reached.
+            if unmatched_open_brackets == 0:
+                group_pattern_and_name.append((pattern[start:end + idx + 1], group_name))
+                break
+        else:
+            # If we've exhausted the pattern and the brackets are balanced,
+            # the group extends to the end of the pattern.
+            if unmatched_open_brackets == 0:
+                group_pattern_and_name.append((pattern[start:], group_name))
 
     # Replace the string for named capture groups with their group names.
     for group_pattern, group_name in group_pattern_and_name:
@@ -198,13 +203,12 @@ def replace_unnamed_groups(pattern):
     group_indices = []
     # Loop over the start indices of the groups.
     for start in unnamed_group_indices:
+        # Check if this is a named group (starts with "(?P<").
+        if pattern[start:start + 3] == '(?P':
+            continue
         # Handle nested parentheses, e.g. '^b/((x|y)\w+)$'.
         unmatched_open_brackets, prev_char = 1, None
         for idx, val in enumerate(pattern[start + 1:]):
-            if unmatched_open_brackets == 0:
-                group_indices.append((start, start + 1 + idx))
-                break
-
             # Check for unescaped `(` and `)`. They mark the start and end of
             # a nested group.
             if val == '(' and prev_char != '\\':
@@ -212,6 +216,15 @@ def replace_unnamed_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+
+            if unmatched_open_brackets == 0:
+                group_indices.append((start, start + 1 + idx + 1))
+                break
+        else:
+            # If we've exhausted the pattern and the brackets are balanced,
+            # the group extends to the end of the pattern.
+            if unmatched_open_brackets == 0:
+                group_indices.append((start, len(pattern)))
 
     # Remove unnamed group matches inside other unnamed capture groups.
     group_start_end_indices = []
@@ -229,7 +242,9 @@ def replace_unnamed_groups(pattern):
         for start, end in group_start_end_indices:
             if prev_end:
                 final_pattern.append(pattern[prev_end:start])
-            final_pattern.append(pattern[:start] + '<var>')
+            else:
+                final_pattern.append(pattern[:start])
+            final_pattern.append('<var>')
             prev_end = end
         final_pattern.append(pattern[prev_end:])
         return ''.join(final_pattern)
