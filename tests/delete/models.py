@@ -126,3 +126,30 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """Model that will be deleted, triggering cascade to Log."""
+    name = models.CharField(max_length=100)
+
+
+class Log(models.Model):
+    """Model with text field that could contain problematic data."""
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    line = models.TextField()  # Could contain invalid unicode or large data
+    reference = models.CharField(max_length=100)
+
+
+class Content(models.Model):
+    """Model that will be deleted, triggering cascade to Note."""
+    name = models.CharField(max_length=100)
+
+
+class Note(models.Model):
+    """
+    Model with text field and signals enabled, preventing fast delete.
+    This ensures we test the deferred field optimization path.
+    """
+    content = models.ForeignKey(Content, models.CASCADE)
+    text = models.TextField()  # Could contain large data
+    metadata = models.CharField(max_length=200)

@@ -232,9 +232,33 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        qs = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+
+        # If there are signal listeners, we need all fields since signal handlers
+        # might access any field on the instance.
+        model = related.related_model
+        if (signals.pre_delete.has_listeners(model) or
+                signals.post_delete.has_listeners(model)):
+            return qs
+
+        # Otherwise, optimize the query to only fetch required fields.
+        # We need:
+        # - The primary key (for identification and deletion)
+        # - Parent pointers (for multi-table inheritance)
+        # - The related field (for field updates like SET_NULL, SET_DEFAULT, SET)
+        field_names = {model._meta.pk.name}
+
+        # Add parent pointer fields for multi-table inheritance
+        for parent_model, parent_link in model._meta.parents.items():
+            if parent_link:
+                field_names.add(parent_link.name)
+
+        # Add the foreign key field being checked (for potential field updates)
+        field_names.add(related.field.name)
+
+        return qs.only(*field_names)
 
     def instances_with_model(self):
         for model, instances in self.data.items():

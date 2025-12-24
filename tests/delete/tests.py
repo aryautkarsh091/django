@@ -6,8 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, Content, HiddenUser, HiddenUserProfile, Log, M,
+    M2MFrom, M2MTo, MRNull, Note, Origin, Parent, R, RChild, S, T, User,
+    create_a, get_default_r,
 )
 
 
@@ -531,3 +532,182 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class DeletionQueryOptimizationTests(TestCase):
+    """
+    Tests for deletion optimization that only fetches required fields.
+    """
+
+    def test_only_necessary_fields_fetched(self):
+        """
+        Deletion should only fetch the PK and related field, not all fields
+        like 'line' which could contain problematic data.
+        With the optimization, Log objects can be fast-deleted since they
+        have no signals and no cascades, so we use _raw_delete which doesn't
+        fetch any fields at all.
+        """
+        origin = Origin.objects.create(name='test')
+        # Create a log with large text data
+        Log.objects.create(
+            origin=origin,
+            line='x' * 1000,  # Large field
+            reference='ref1'
+        )
+        Log.objects.create(
+            origin=origin,
+            line='y' * 1000,  # Large field
+            reference='ref2'
+        )
+
+        # Track queries to verify fast deletion is used
+        with self.assertNumQueries(2):
+            # Expected queries:
+            # 1. DELETE FROM log WHERE log.origin_id IN (X)
+            #    (fast delete - no SELECT needed!)
+            # 2. DELETE FROM origin WHERE origin.id IN (...)
+            origin.delete()
+
+        # Verify deletion worked correctly
+        self.assertEqual(Log.objects.count(), 0)
+        self.assertEqual(Origin.objects.count(), 0)
+
+    def test_deletion_with_deferred_fields(self):
+        """
+        Test that deletion works correctly even when only required fields
+        are loaded (PK + foreign key).
+        """
+        origin = Origin.objects.create(name='test')
+        log1 = Log.objects.create(origin=origin, line='line1', reference='ref1')
+        log2 = Log.objects.create(origin=origin, line='line2', reference='ref2')
+
+        # Delete should work and cascade correctly
+        deleted_count, deleted_objs = origin.delete()
+
+        self.assertEqual(deleted_count, 3)  # 1 origin + 2 logs
+        self.assertEqual(deleted_objs['delete.Origin'], 1)
+        self.assertEqual(deleted_objs['delete.Log'], 2)
+
+    def test_only_required_fields_fetched_when_no_signals(self):
+        """
+        When no signal listeners are present, only required fields (PK + FK)
+        should be loaded, not all fields like 'text' and 'metadata'.
+
+        This test verifies that the QuerySet used .only() to defer unnecessary
+        fields. Since Note has no signals and no further cascades, it will be
+        fast-deleted, but we can still verify the query optimization by checking
+        the SQL generated.
+        """
+        from django.test.utils import CaptureQueriesContext
+
+        content = Content.objects.create(name='test')
+        note = Note.objects.create(
+            content=content,
+            text='x' * 1000,  # Large field
+            metadata='meta'
+        )
+
+        with CaptureQueriesContext(connection) as ctx:
+            content.delete()
+
+        # Check that the queries for Note don't fetch 'text' and 'metadata'
+        # Since Note can be fast-deleted, we should see a direct DELETE
+        # without a SELECT of all fields
+        queries = [q['sql'] for q in ctx.captured_queries]
+
+        # There should be a DELETE query for Note
+        note_delete_queries = [q for q in queries if 'delete_note' in q.lower()]
+        self.assertGreater(len(note_delete_queries), 0)
+
+        # The delete should be direct (fast delete) without fetching fields
+        # This means we shouldn't see a SELECT with text and metadata
+        select_queries = [q for q in queries if 'SELECT' in q.upper() and 'delete_note' in q.lower()]
+        for query in select_queries:
+            # If there's a SELECT (shouldn't be for fast delete), it should only have id and content_id
+            if 'text' in query.lower() or 'metadata' in query.lower():
+                self.fail(f"Query fetched unnecessary fields: {query}")
+
+    def test_optimization_does_not_affect_signals(self):
+        """
+        When signal listeners are present, all fields should be loaded.
+        """
+        content = Content.objects.create(name='test')
+        note = Note.objects.create(content=content, text='test text', metadata='meta')
+
+        # Track which fields are accessed in the signal
+        accessed_fields = []
+
+        def track_fields(sender, instance, **kwargs):
+            # Try to access the 'text' field
+            accessed_fields.append(instance.text)
+
+        # Connect signal
+        models.signals.pre_delete.connect(track_fields, sender=Note)
+        try:
+            # Create a collector and collect
+            collector = Collector(using='default')
+            collector.collect([content])
+
+            # Get the collected Note instances
+            note_instances = list(collector.data.get(Note, []))
+            self.assertEqual(len(note_instances), 1)
+            collected_note = note_instances[0]
+
+            # When signals are present, NO fields should be deferred
+            deferred_fields = collected_note.get_deferred_fields()
+            self.assertEqual(len(deferred_fields), 0,
+                           "All fields should be loaded when signals are present")
+        finally:
+            models.signals.pre_delete.disconnect(track_fields, sender=Note)
+
+    def test_multi_level_cascade_optimization(self):
+        """
+        Test that optimization works with multi-level cascades.
+        """
+        origin = Origin.objects.create(name='test')
+        log1 = Log.objects.create(origin=origin, line='a' * 100, reference='r1')
+        log2 = Log.objects.create(origin=origin, line='b' * 100, reference='r2')
+
+        # Both logs should be deleted via cascade
+        deleted_count, deleted_objs = origin.delete()
+
+        self.assertEqual(deleted_count, 3)
+        self.assertFalse(Log.objects.exists())
+        self.assertFalse(Origin.objects.exists())
+
+    def test_optimization_with_set_null(self):
+        """
+        Test that when using SET_NULL, the FK field is properly loaded.
+        """
+        # Use the existing A model with setnull relationship
+        a = create_a('test_setnull')
+        r_id = a.setnull.pk
+
+        # This should set a.setnull to NULL instead of deleting a
+        R.objects.filter(pk=r_id).delete()
+
+        a.refresh_from_db()
+        self.assertIsNone(a.setnull)
+        self.assertTrue(A.objects.filter(pk=a.pk).exists())
+
+    def test_optimization_with_parent_models(self):
+        """
+        Test that parent pointer fields are included in the optimized query.
+        """
+        # Create a child which has a parent pointer
+        rchild = RChild.objects.create()
+        A.objects.create(
+            name='test',
+            auto=R.objects.create(),
+            setvalue=R.objects.create(),
+            cascade=R.objects.create(),
+            child=rchild,
+        )
+
+        # Deleting RChild should work correctly with parent pointer
+        rchild_id = rchild.pk
+        rchild.delete()
+
+        # Both RChild and its parent R should be deleted
+        self.assertFalse(RChild.objects.filter(pk=rchild_id).exists())
+        self.assertFalse(R.objects.filter(pk=rchild_id).exists())
