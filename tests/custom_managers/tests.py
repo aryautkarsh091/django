@@ -1,11 +1,13 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.test import TestCase
 
 from .models import (
-    Book, Car, CustomManager, CustomQuerySet, DeconstructibleCustomManager,
-    FastCarAsBase, FastCarAsDefault, FunPerson, OneToOneRestrictedModel,
-    Person, PersonFromAbstract, PersonManager, PublishedBookManager,
-    RelatedModel, RestrictedModel,
+    Article, Book, Car, CustomManager, CustomQuerySet,
+    DeconstructibleCustomManager, FavoriteArticle, FastCarAsBase,
+    FastCarAsDefault, FunPerson, OneToOneRestrictedModel, Person,
+    PersonFromAbstract, PersonManager, PublishedBookManager, RelatedModel,
+    RestrictedModel,
 )
 
 
@@ -669,3 +671,32 @@ class CustomManagersRegressTestCase(TestCase):
         qs_custom = Person.custom_init_queryset_manager.all()
         qs_default = Person.objects.all()
         self.assertQuerysetEqual(qs_custom, qs_default)
+
+    def test_fk_validation_uses_base_manager(self):
+        """
+        ForeignKey validation should use _base_manager instead of
+        _default_manager to allow validation of instances that may be
+        filtered out by the default manager.
+        """
+        # Create a non-archived article
+        article = Article.objects.create(title="Non-Archived Article", archived=False)
+        # Create an archived article
+        archived_article = Article._base_manager.create(
+            title="Archived Article",
+            archived=True
+        )
+
+        # Non-archived article should validate successfully
+        fav = FavoriteArticle(article=article)
+        fav.full_clean()  # Should not raise
+
+        # Archived article should also validate successfully because
+        # ForeignKey.validate() now uses _base_manager
+        fav_archived = FavoriteArticle(article=archived_article)
+        fav_archived.full_clean()  # Should not raise
+
+        # Invalid article ID should still raise ValidationError
+        fav_invalid = FavoriteArticle(article_id=99999)
+        with self.assertRaises(ValidationError) as cm:
+            fav_invalid.full_clean()
+        self.assertIn('article', cm.exception.error_dict)

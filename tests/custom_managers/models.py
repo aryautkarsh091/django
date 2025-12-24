@@ -217,3 +217,20 @@ class AbstractPerson(models.Model):
 
 class PersonFromAbstract(AbstractPerson):
     pass
+
+
+class ArchivedArticleManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(archived=False)
+
+
+class Article(models.Model):
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Don't include archived articles by default.
+    objects = ArchivedArticleManager()
+
+
+class FavoriteArticle(models.Model):
+    article = models.ForeignKey(Article, models.CASCADE)
