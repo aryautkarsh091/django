@@ -1,6 +1,6 @@
 from django.test import TestCase
 
-from .models import Flea, House, Person, Pet, Room
+from .models import Flea, House, LabelledItem, Person, Pet, Room
 
 
 class UUIDPrefetchRelated(TestCase):
@@ -52,6 +52,25 @@ class UUIDPrefetchRelated(TestCase):
             Pet.objects.prefetch_related('fleas_hosted').values_list('id', flat=True),
             [pet.id]
         )
+
+    def test_prefetch_related_gfk_with_uuid_pk(self):
+        # Test GenericForeignKey with UUID primary key models
+        pet1 = Pet.objects.create(name='Fifi')
+        pet2 = Pet.objects.create(name='Bobo')
+        LabelledItem.objects.create(label='pet1_label', content_object=pet1)
+        LabelledItem.objects.create(label='pet2_label', content_object=pet2)
+
+        # 1 query for LabelledItem, 1 query for Pet
+        with self.assertNumQueries(2):
+            items = LabelledItem.objects.prefetch_related('content_object')
+            labels_and_names = [(item.label, item.content_object.name) for item in items]
+
+        # Verify the content_objects are correctly fetched and not None
+        with self.assertNumQueries(0):
+            self.assertEqual(
+                set(labels_and_names),
+                {('pet1_label', 'Fifi'), ('pet2_label', 'Bobo')}
+            )
 
 
 class UUIDPrefetchRelatedLookups(TestCase):
