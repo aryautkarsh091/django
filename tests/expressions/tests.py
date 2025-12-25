@@ -13,6 +13,7 @@ from django.db.models import (
     Func, IntegerField, Max, Min, Model, OrderBy, OuterRef, Q, StdDev,
     Subquery, Sum, TimeField, UUIDField, Value, Variance, When,
 )
+from django.utils.functional import SimpleLazyObject
 from django.db.models.expressions import Col, Combinable, Random, RawSQL, Ref
 from django.db.models.functions import (
     Coalesce, Concat, Left, Length, Lower, Substr, Upper,
@@ -627,6 +628,32 @@ class BasicExpressionsTests(TestCase):
         # GROUP BY isn't required to aggregate over a query that doesn't
         # contain nested aggregates.
         self.assertNotIn('GROUP BY', sql)
+
+    def test_simplelazy_object_with_nested_subquery_annotation(self):
+        """
+        Regression test for using SimpleLazyObject in a queryset with nested
+        subquery annotations. SimpleLazyObject should be properly unwrapped
+        when preparing values for database queries.
+        """
+        ceo_id = self.max.pk
+        # Wrap the CEO id in a SimpleLazyObject
+        lazy_ceo_id = SimpleLazyObject(lambda: ceo_id)
+
+        # Create a nested subquery annotation similar to the issue description
+        inner_subquery = Employee.objects.filter(
+            pk=OuterRef('ceo_id')
+        ).values('pk')
+
+        # This should not raise TypeError: int() argument must be a string,
+        # a bytes-like object or a number, not 'SimpleLazyObject'
+        queryset = Company.objects.annotate(
+            ceo_pk=Subquery(inner_subquery)
+        ).filter(ceo_pk=lazy_ceo_id)
+
+        # Evaluate the queryset
+        result = list(queryset)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0], self.gmbh)
 
     def test_explicit_output_field(self):
         class FuncA(Func):
