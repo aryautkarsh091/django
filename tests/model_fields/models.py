@@ -405,3 +405,12 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class CustomGetDisplayModel(models.Model):
+    """Model to test overriding get_FOO_display methods."""
+    foo_bar = models.CharField("foo", choices=[(1, 'foo'), (2, 'bar')], max_length=10)
+
+    def get_foo_bar_display(self):
+        """Custom implementation that should not be overridden."""
+        return "something"
