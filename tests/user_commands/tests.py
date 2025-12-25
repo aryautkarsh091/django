@@ -209,6 +209,57 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        """
+        call_command() should accept options from a required mutually exclusive
+        group passed as **kwargs.
+        """
+        out = StringIO()
+        # Test with shop_id passed as kwarg
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+        self.assertIn('shop_name=None', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_options_alternate(self):
+        """
+        call_command() should accept alternate option from a required mutually
+        exclusive group passed as **kwargs.
+        """
+        out = StringIO()
+        # Test with shop_name passed as kwarg
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_id=None', out.getvalue())
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_options_string_args(self):
+        """
+        call_command() should accept options from a required mutually exclusive
+        group passed as string arguments.
+        """
+        out = StringIO()
+        # Test with --shop-id passed as string argument (this already works)
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+        self.assertIn('shop_name=None', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_raises_error(self):
+        """
+        call_command() should raise an error if both mutually exclusive options
+        are passed.
+        """
+        msg = 'not allowed with argument'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='my_shop')
+
+    def test_call_command_with_required_mutually_exclusive_group_no_options_raises_error(self):
+        """
+        call_command() should raise an error if no option from a required
+        mutually exclusive group is passed.
+        """
+        msg = 'one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive')
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)

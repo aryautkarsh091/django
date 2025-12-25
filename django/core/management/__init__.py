@@ -136,6 +136,18 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle options that are part of a required mutually exclusive group.
+    for group in parser._mutually_exclusive_groups:
+        if group.required:
+            # Check if any option from this group is present in the provided options
+            group_actions = [action for action in group._group_actions if action.dest in arg_options]
+            if group_actions:
+                # Add all matching options to parse_args so argparse can validate
+                # mutual exclusivity
+                for action in group_actions:
+                    formatted_arg = '{}={}'.format(min(action.option_strings), arg_options[action.dest])
+                    if formatted_arg not in parse_args:
+                        parse_args.append(formatted_arg)
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
