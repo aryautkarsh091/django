@@ -522,3 +522,89 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class MultipleOneToOneFieldTests(SimpleTestCase):
+    """
+    Test that parent_link detection works correctly when a model has
+    multiple OneToOneField references to the same parent model.
+    """
+
+    @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_references_first_position(self):
+        """
+        Test that parent_link field is correctly identified when it
+        appears before other OneToOneFields to the same model.
+        """
+        class Document(models.Model):
+            pass
+
+        # This should work - parent_link field is defined first
+        class Picking(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT
+            )
+
+        # Should successfully create the model without ImproperlyConfigured error
+        self.assertTrue(hasattr(Picking, 'document_ptr'))
+        self.assertTrue(hasattr(Picking, 'origin'))
+        # document_ptr should be the parent link
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+
+    @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_references_last_position(self):
+        """
+        Test that parent_link field is correctly identified when it
+        appears after other OneToOneFields to the same model.
+        """
+        class Document(models.Model):
+            pass
+
+        # This should also work - parent_link field is defined last
+        class Picking(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # Should successfully create the model without ImproperlyConfigured error
+        self.assertTrue(hasattr(Picking, 'document_ptr'))
+        self.assertTrue(hasattr(Picking, 'origin'))
+        # document_ptr should be the parent link
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+
+    @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_references_middle_position(self):
+        """
+        Test that parent_link field is correctly identified when it
+        appears in the middle of other fields.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test with parent_link field in the middle
+        class Picking(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking_origin', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            destination = models.OneToOneField(
+                Document, related_name='picking_destination', on_delete=models.PROTECT
+            )
+
+        # Should successfully create the model without ImproperlyConfigured error
+        self.assertTrue(hasattr(Picking, 'document_ptr'))
+        self.assertTrue(hasattr(Picking, 'origin'))
+        self.assertTrue(hasattr(Picking, 'destination'))
+        # document_ptr should be the parent link
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
