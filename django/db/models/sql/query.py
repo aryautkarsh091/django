@@ -6,6 +6,7 @@ themselves do not have to (and could be backed by things other than SQL
 databases). The abstraction barrier only works one way: this module has to know
 all about the internals of models in order to get the information it needs.
 """
+import copy
 import difflib
 import functools
 import inspect
@@ -1666,6 +1667,7 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations.copy()
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2160,6 +2162,61 @@ class Query(BaseExpression):
         # But the first entry in the query's FROM clause must not be a JOIN.
         for table in self.alias_map:
             if self.alias_refcount[table] > 0:
+                join = self.alias_map[table]
+                # If this is a FilteredRelation join, we need to preserve the
+                # condition by adding it to the WHERE clause, then convert to BaseTable.
+                if hasattr(join, 'filtered_relation') and join.filtered_relation:
+                    filtered_relation = join.filtered_relation
+                    # We'll add the condition to the WHERE clause. The condition lookups
+                    # are written relative to the original model but we need to evaluate
+                    # them relative to the joined table (which is now the base table).
+                    # We temporarily create a query on the related model to build the condition.
+                    from django.db.models import Q
+                    from django.db.models.sql.query import Query as QueryClass
+
+                    # Get the related model from the join_field.
+                    # For ManyToOneRel (reverse FK), related_model gives us the "from" side,
+                    # but we want the "to" side which has the actual model.
+                    join_field = join.join_field
+                    if hasattr(join_field, 'field'):
+                        # This is a reverse relation, get the model from the field
+                        related_model = join_field.field.model
+                    elif hasattr(join_field, 'related_model'):
+                        related_model = join_field.related_model
+                    elif hasattr(join_field, 'model'):
+                        related_model = join_field.model
+                    else:
+                        # Fallback
+                        related_model = self.model
+
+                    # Strip the relation name prefix from the condition lookups.
+                    def remove_prefix(q_obj, prefix):
+                        """Recursively remove the prefix from Q object children."""
+                        clone = copy.deepcopy(q_obj)
+                        new_children = []
+                        for child in clone.children:
+                            if isinstance(child, Node):
+                                new_children.append(remove_prefix(child, prefix))
+                            else:
+                                # child is a tuple like ('book__title__iexact', 'value')
+                                lookup, value = child
+                                if lookup.startswith(prefix + LOOKUP_SEP):
+                                    lookup = lookup[len(prefix) + len(LOOKUP_SEP):]
+                                new_children.append((lookup, value))
+                        clone.children = new_children
+                        return clone
+
+                    condition = remove_prefix(filtered_relation.condition, filtered_relation.relation_name)
+
+                    # Create a temporary query on the related model to build the condition
+                    temp_query = QueryClass(related_model)
+                    temp_query.add_q(condition)
+                    # Add the WHERE clause from the temp query to our query
+                    if temp_query.where:
+                        # Relabel the aliases in the WHERE clause to match our table alias
+                        relabeled_where = temp_query.where.relabeled_clone({temp_query.get_initial_alias(): table})
+                        self.where.add(relabeled_where, AND)
+
                 self.alias_map[table] = BaseTable(self.alias_map[table].table_name, table)
                 break
         self.set_select([f.get_col(select_alias) for f in select_fields])
