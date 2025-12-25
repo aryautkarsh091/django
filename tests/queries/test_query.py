@@ -2,7 +2,7 @@ from datetime import datetime
 
 from django.core.exceptions import FieldError
 from django.db.models import CharField, F, Q
-from django.db.models.expressions import SimpleCol
+from django.db.models.expressions import Col, SimpleCol
 from django.db.models.fields.related_lookups import RelatedIsNull
 from django.db.models.functions import Lower
 from django.db.models.lookups import Exact, GreaterThan, IsNull, LessThan
@@ -113,3 +113,57 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_list_type_preservation(self):
+        """
+        resolve_lookup_value() should preserve the type of list inputs.
+        Regression test for issue where list values were coerced to tuples,
+        breaking exact value queries for field types like PickledField.
+        """
+        query = Query(Author)
+        # Test that list input is preserved as list
+        list_value = [1, 2, 3]
+        resolved = query.resolve_lookup_value(list_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [1, 2, 3])
+
+    def test_resolve_lookup_value_tuple_type_preservation(self):
+        """
+        resolve_lookup_value() should preserve the type of tuple inputs.
+        """
+        query = Query(Author)
+        # Test that tuple input is preserved as tuple
+        tuple_value = (1, 2, 3)
+        resolved = query.resolve_lookup_value(tuple_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, (1, 2, 3))
+
+    def test_resolve_lookup_value_list_with_expressions(self):
+        """
+        resolve_lookup_value() should preserve list type even when
+        resolving expressions within the list.
+        """
+        query = Query(Author)
+        # Test that list with F() expressions is preserved as list
+        list_value = [F('id'), 1, 2]
+        resolved = query.resolve_lookup_value(list_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(len(resolved), 3)
+        self.assertIsInstance(resolved[0], Col)
+        self.assertEqual(resolved[1], 1)
+        self.assertEqual(resolved[2], 2)
+
+    def test_resolve_lookup_value_tuple_with_expressions(self):
+        """
+        resolve_lookup_value() should preserve tuple type even when
+        resolving expressions within the tuple.
+        """
+        query = Query(Author)
+        # Test that tuple with F() expressions is preserved as tuple
+        tuple_value = (F('id'), 1, 2)
+        resolved = query.resolve_lookup_value(tuple_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(len(resolved), 3)
+        self.assertIsInstance(resolved[0], Col)
+        self.assertEqual(resolved[1], 1)
+        self.assertEqual(resolved[2], 2)
