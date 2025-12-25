@@ -6,7 +6,7 @@ import threading
 import time
 import unittest
 from datetime import datetime, timedelta
-from io import StringIO
+from io import BytesIO, StringIO
 from urllib.request import urlopen
 
 from django.core.cache import cache
@@ -892,12 +892,45 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_set_to_none(self):
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
         self.assertEqual(mode, 0o666 & ~self.umask)
+
+    def test_file_upload_default_permissions_with_temporary_file(self):
+        """
+        Test that TemporaryUploadedFile has the same permissions as
+        InMemoryUploadedFile when using default FILE_UPLOAD_PERMISSIONS.
+        Regression test for inconsistent file permissions.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+
+        # Test with TemporaryUploadedFile
+        with TemporaryUploadedFile('test.txt', 'text/plain', 1, 'utf8') as temp_file:
+            temp_file.write(b'x')
+            temp_file.seek(0)
+            temp_name = self.storage.save("temp_file", temp_file)
+            temp_mode = os.stat(self.storage.path(temp_name))[0] & 0o777
+
+        # Test with InMemoryUploadedFile
+        memory_file = InMemoryUploadedFile(
+            BytesIO(b'x'), None, 'test.txt', 'text/plain', 1, 'utf8'
+        )
+        memory_name = self.storage.save("memory_file", memory_file)
+        memory_mode = os.stat(self.storage.path(memory_name))[0] & 0o777
+
+        # Both should have the same default permissions (0o644)
+        self.assertEqual(temp_mode, 0o644)
+        self.assertEqual(memory_mode, 0o644)
+        self.assertEqual(temp_mode, memory_mode)
 
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
