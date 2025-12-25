@@ -29,16 +29,41 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
     if isinstance(number, Decimal):
         # Format values with more than 200 digits (an arbitrary cutoff) using
         # scientific notation to avoid high memory usage in {:f}'.format().
-        _, digits, exponent = number.as_tuple()
+        sign_bit, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
-            number = '{:e}'.format(number)
-            coefficient, exponent = number.split('e')
-            # Format the coefficient.
-            coefficient = format(
-                coefficient, decimal_sep, decimal_pos, grouping,
-                thousand_sep, force_grouping, use_l10n,
-            )
-            return '{}e{}'.format(coefficient, exponent)
+            # When decimal_pos is provided and the absolute value of the number
+            # is smaller than what can be represented with the given decimal
+            # positions, return zero instead of exponential notation.
+            if decimal_pos is not None and exponent < 0:
+                # Calculate the position of the most significant digit
+                # exponent is negative for small numbers (e.g., -200 for 1e-200)
+                # digits is a tuple of the significant digits (e.g., (1,) for 1e-200)
+                # The most significant digit is at position (exponent + len(digits))
+                most_significant_position = exponent + len(digits)
+                # If the most significant digit is beyond decimal_pos, it's too small
+                if most_significant_position < -decimal_pos:
+                    # The number is too small to be represented with decimal_pos digits
+                    # Preserve the sign if negative
+                    sign_prefix = '-' if sign_bit else ''
+                    str_number = '{}0.{}'.format(sign_prefix, '0' * decimal_pos)
+                else:
+                    number = '{:e}'.format(number)
+                    coefficient, exponent = number.split('e')
+                    # Format the coefficient.
+                    coefficient = format(
+                        coefficient, decimal_sep, decimal_pos, grouping,
+                        thousand_sep, force_grouping, use_l10n,
+                    )
+                    return '{}e{}'.format(coefficient, exponent)
+            else:
+                number = '{:e}'.format(number)
+                coefficient, exponent = number.split('e')
+                # Format the coefficient.
+                coefficient = format(
+                    coefficient, decimal_sep, decimal_pos, grouping,
+                    thousand_sep, force_grouping, use_l10n,
+                )
+                return '{}e{}'.format(coefficient, exponent)
         else:
             str_number = '{:f}'.format(number)
     else:
