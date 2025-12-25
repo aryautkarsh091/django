@@ -25,13 +25,13 @@ from .models import (
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
     ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    Page, Paragraph, Person, Plaything, PointerA, ProductMetaData,
+    ProductMetaDataType, Program, ProxyCategory, ProxyObjectA, ProxyObjectB,
+    Ranking, Related, RelatedIndividual, RelatedObject, Report, ReportComment,
+    ReservedName, Responsibility, School, SharedConnection, SimpleCategory,
+    SingleObject, SpecialCategory, Staff, StaffUser, Student, Tag, Task,
+    Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A, Ticket23605B,
+    Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,74 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ModelInstanceFilterableFieldTests(TestCase):
+    """
+    Test that filtering with model instances that have a 'filterable' field
+    doesn't raise NotSupportedError. Regression test for a bug where
+    check_filterable incorrectly checked model instance attributes instead of
+    only checking Expression objects.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.metadata_type_filterable_true = ProductMetaDataType.objects.create(
+            label="Brand", filterable=True
+        )
+        cls.metadata_type_filterable_false = ProductMetaDataType.objects.create(
+            label="Color", filterable=False
+        )
+        cls.product_data_1 = ProductMetaData.objects.create(
+            value="Nike",
+            metadata_type=cls.metadata_type_filterable_true
+        )
+        cls.product_data_2 = ProductMetaData.objects.create(
+            value="Blue",
+            metadata_type=cls.metadata_type_filterable_false
+        )
+
+    def test_filter_with_instance_having_filterable_false(self):
+        """
+        Test that filtering with a model instance that has filterable=False
+        doesn't raise NotSupportedError.
+        """
+        # This should not raise NotSupportedError
+        qs = ProductMetaData.objects.filter(
+            metadata_type=self.metadata_type_filterable_false
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.product_data_2)
+
+    def test_filter_with_instance_having_filterable_true(self):
+        """
+        Test that filtering with a model instance that has filterable=True
+        works correctly.
+        """
+        qs = ProductMetaData.objects.filter(
+            metadata_type=self.metadata_type_filterable_true
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.product_data_1)
+
+    def test_filter_with_multiple_conditions(self):
+        """
+        Test filtering with multiple conditions including a model instance
+        with a filterable field.
+        """
+        qs = ProductMetaData.objects.filter(
+            value="Blue",
+            metadata_type=self.metadata_type_filterable_false
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.product_data_2)
+
+    def test_filter_with_q_object(self):
+        """
+        Test filtering using Q objects with model instances that have
+        a filterable field.
+        """
+        qs = ProductMetaData.objects.filter(
+            Q(metadata_type=self.metadata_type_filterable_false) |
+            Q(metadata_type=self.metadata_type_filterable_true)
+        )
+        self.assertEqual(qs.count(), 2)
