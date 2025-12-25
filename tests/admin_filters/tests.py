@@ -12,7 +12,10 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
 
-from .models import Book, Bookmark, Department, Employee, TaggedItem
+from .models import (
+    Book, Bookmark, Department, Employee, ImprovedBook, ImprovedEmployee,
+    TaggedItem,
+)
 
 
 def select_by(dictlist, key, value):
@@ -297,6 +300,14 @@ class ListFiltersTests(TestCase):
         # Employees
         cls.john = Employee.objects.create(name='John Blue', department=cls.dev)
         cls.jack = Employee.objects.create(name='Jack Red', department=cls.design)
+
+        # ImprovedEmployees and ImprovedBooks (for testing Meta.ordering)
+        cls.charlie = ImprovedEmployee.objects.create(name='Charlie')
+        cls.alice = ImprovedEmployee.objects.create(name='Alice')
+        cls.bob_employee = ImprovedEmployee.objects.create(name='Bob')
+        cls.improved_book1 = ImprovedBook.objects.create(title='Book 1', author=cls.charlie)
+        cls.improved_book2 = ImprovedBook.objects.create(title='Book 2', author=cls.alice)
+        cls.improved_book3 = ImprovedBook.objects.create(title='Book 3', author=cls.bob_employee)
 
     def test_choicesfieldlistfilter_has_none_choice(self):
         """
@@ -591,6 +602,55 @@ class ListFiltersTests(TestCase):
         expected = [(self.john.pk, 'John Blue'), (self.jack.pk, 'Jack Red')]
         self.assertEqual(filterspec.lookup_choices, expected)
 
+    def test_relatedfieldlistfilter_foreignkey_ordering_meta(self):
+        """
+        RelatedFieldListFilter ordering falls back to Model._meta.ordering
+        when no ModelAdmin.ordering is defined.
+        """
+        class ImprovedBookAdmin(ModelAdmin):
+            list_filter = ('author',)
+
+        modeladmin = ImprovedBookAdmin(ImprovedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Should be ordered by name (from Meta.ordering)
+        expected = [
+            (self.alice.pk, 'Alice'),
+            (self.bob_employee.pk, 'Bob'),
+            (self.charlie.pk, 'Charlie'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_modeladmin_overrides_meta(self):
+        """
+        RelatedFieldListFilter ordering respects ModelAdmin.ordering
+        even when Model._meta.ordering is defined.
+        """
+        class ImprovedEmployeeAdminWithOrdering(ModelAdmin):
+            ordering = ('-name',)
+
+        class ImprovedBookAdmin(ModelAdmin):
+            list_filter = ('author',)
+
+        site.register(ImprovedEmployee, ImprovedEmployeeAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(ImprovedEmployee))
+        modeladmin = ImprovedBookAdmin(ImprovedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Should be ordered by -name (from ModelAdmin.ordering, not Meta.ordering)
+        expected = [
+            (self.charlie.pk, 'Charlie'),
+            (self.bob_employee.pk, 'Bob'),
+            (self.alice.pk, 'Alice'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
     def test_relatedfieldlistfilter_manytomany(self):
         modeladmin = BookAdmin(Book, site)
 
@@ -740,6 +800,54 @@ class ListFiltersTests(TestCase):
         filterspec = changelist.get_filters(request)[0][5]
         expected = [(self.bob.pk, 'bob'), (self.lisa.pk, 'lisa')]
         self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_meta(self):
+        """
+        RelatedOnlyFieldListFilter ordering falls back to Model._meta.ordering
+        when no ModelAdmin.ordering is defined.
+        """
+        class ImprovedBookAdmin(ModelAdmin):
+            list_filter = (('author', RelatedOnlyFieldListFilter),)
+
+        modeladmin = ImprovedBookAdmin(ImprovedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Should be ordered by name (from Meta.ordering)
+        expected = [
+            (self.alice.pk, 'Alice'),
+            (self.bob_employee.pk, 'Bob'),
+            (self.charlie.pk, 'Charlie'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_modeladmin(self):
+        """
+        RelatedOnlyFieldListFilter ordering respects ModelAdmin.ordering.
+        """
+        class ImprovedEmployeeAdminWithOrdering(ModelAdmin):
+            ordering = ('-name',)
+
+        class ImprovedBookAdmin(ModelAdmin):
+            list_filter = (('author', RelatedOnlyFieldListFilter),)
+
+        site.register(ImprovedEmployee, ImprovedEmployeeAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(ImprovedEmployee))
+        modeladmin = ImprovedBookAdmin(ImprovedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Should be ordered by -name (from ModelAdmin.ordering)
+        expected = [
+            (self.charlie.pk, 'Charlie'),
+            (self.bob_employee.pk, 'Bob'),
+            (self.alice.pk, 'Alice'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
 
     def test_listfilter_genericrelation(self):
         django_bookmark = Bookmark.objects.create(url='https://www.djangoproject.com/')

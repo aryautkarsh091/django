@@ -77,3 +77,23 @@ class Bookmark(models.Model):
 
     def __str__(self):
         return self.url
+
+
+class ImprovedBook(models.Model):
+    """Book model with related model that has Meta.ordering."""
+    title = models.CharField(max_length=50)
+    author = models.ForeignKey('ImprovedEmployee', models.SET_NULL, blank=True, null=True)
+
+    def __str__(self):
+        return self.title
+
+
+class ImprovedEmployee(models.Model):
+    """Employee model with Meta.ordering defined."""
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('name',)
+
+    def __str__(self):
+        return self.name
