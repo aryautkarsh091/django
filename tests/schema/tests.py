@@ -2245,6 +2245,93 @@ class SchemaTests(TransactionTestCase):
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
 
+    def test_remove_index_together_with_unique_together_on_same_fields(self):
+        """
+        Test that removing index_together works when unique_together exists
+        on the same fields. Regression test for #28408.
+        """
+        # Create a model with both index_together and unique_together on same fields
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+
+        # Add both unique_together and index_together on the same fields
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Author, [], [['name', 'height']])
+            editor.alter_index_together(Author, [], [['name', 'height']])
+
+        # Verify both constraints exist
+        constraints = self.get_constraints(Author._meta.db_table)
+        # Find the unique constraint
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'height'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1,
+                        "Should have exactly one unique constraint")
+
+        # Find regular indexes (non-unique)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'height'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 1,
+                        "Should have exactly one regular index")
+
+        # Now remove the index_together (this should not fail with ValueError)
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Author, [['name', 'height']], [])
+
+        # Verify that the unique constraint still exists but the regular index is gone
+        constraints = self.get_constraints(Author._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'height'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1,
+                        "Unique constraint should still exist")
+
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'height'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 0,
+                        "Regular index should be removed")
+
+        # Clean up - remove the unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Author, [['name', 'height']], [])
+
+    def test_remove_unique_together_does_not_remove_index_together(self):
+        """
+        Test that removing unique_together does not affect index_together on
+        the same fields. This is the opposite scenario of the previous test.
+        """
+        # Create a model with both index_together and unique_together on same fields
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+
+        # Add both constraints
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Author, [], [['name', 'height']])
+            editor.alter_index_together(Author, [], [['name', 'height']])
+
+        # Now remove the unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Author, [['name', 'height']], [])
+
+        # Verify that the regular index still exists
+        constraints = self.get_constraints(Author._meta.db_table)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'height'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 1,
+                        "Regular index should still exist after removing unique constraint")
+
+        # Clean up - remove the index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Author, [['name', 'height']], [])
+
     @isolate_apps('schema')
     def test_db_table(self):
         """
