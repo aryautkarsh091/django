@@ -459,6 +459,51 @@ class ModelAdminTests(TestCase):
         # Without the override this would be ForeignKeyRawIdWidget.
         self.assertIsInstance(band_widget, Select)
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget can be overridden when calling formfield_for_manytomany().
+        """
+        from django.forms.widgets import CheckboxSelectMultiple
+
+        class SongAdmin(ModelAdmin):
+            pass
+
+        ma = SongAdmin(Song, self.site)
+        db_field = Song._meta.get_field('featuring')
+
+        # Test that we can override the widget
+        custom_widget = CheckboxSelectMultiple()
+        form_field = ma.formfield_for_manytomany(db_field, request, widget=custom_widget)
+        self.assertIsInstance(form_field.widget, CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_autocomplete_widget_override(self):
+        """
+        The widget can be overridden even when autocomplete_fields is set.
+        """
+        from django.forms.widgets import CheckboxSelectMultiple
+
+        class NameAdmin(ModelAdmin):
+            search_fields = ['name']
+
+        class SongAdmin(ModelAdmin):
+            autocomplete_fields = ['featuring']
+
+        self.site.register(Band, NameAdmin)
+        try:
+            ma = SongAdmin(Song, self.site)
+            db_field = Song._meta.get_field('featuring')
+
+            # Without override, it would use AutocompleteSelectMultiple
+            form_field = ma.formfield_for_manytomany(db_field, request)
+            self.assertIsInstance(form_field.widget, AutocompleteSelectMultiple)
+
+            # With override, it should use the custom widget
+            custom_widget = CheckboxSelectMultiple()
+            form_field = ma.formfield_for_manytomany(db_field, request, widget=custom_widget)
+            self.assertIsInstance(form_field.widget, CheckboxSelectMultiple)
+        finally:
+            self.site.unregister(Band)
+
     def test_queryset_override(self):
         # If the queryset of a ModelChoiceField in a custom form is overridden,
         # RelatedFieldWidgetWrapper doesn't mess that up.
