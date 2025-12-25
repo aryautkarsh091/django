@@ -186,6 +186,28 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12345')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'foo': 'bar', 'baz': 'qux'}, '{"foo": "bar", "baz": "qux"}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test', '"test"'),
+            (123, '123'),
+            (None, 'null'),
+        ]
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                # Parse both to compare as Python objects since JSON formatting might vary
+                import json
+                if value is None:
+                    self.assertEqual(display_value, expected)
+                else:
+                    self.assertEqual(json.loads(display_value), json.loads(expected))
+
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_number_formats_with_thousand_separator_display_for_field(self):
         display_value = display_for_field(12345.6789, models.FloatField(), self.empty_value)
