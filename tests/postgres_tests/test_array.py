@@ -1130,3 +1130,30 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_get_context(self):
+        # Test that CheckboxInput widgets don't share state across array elements
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        context = widget.get_context('name', [True, False, True, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify that only the True values have checked=True
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertEqual(subwidgets[2]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+
+    def test_checkbox_render(self):
+        # Test that CheckboxInput widgets render correctly with mixed True/False values
+        self.check_html(
+            SplitArrayWidget(forms.CheckboxInput(), size=4),
+            'array', [True, False, True, False], attrs={'id': 'foo'},
+            html=(
+                """
+                <input id="foo_0" name="array_0" type="checkbox" checked>
+                <input id="foo_1" name="array_1" type="checkbox">
+                <input id="foo_2" name="array_2" type="checkbox" checked>
+                <input id="foo_3" name="array_3" type="checkbox">
+                """
+            )
+        )
