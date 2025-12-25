@@ -228,3 +228,31 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_querysets(self):
+        """
+        Regression test for #29692 and related issues.
+        Creating a derived queryset from a union queryset with ordering,
+        then re-evaluating the original queryset should not fail.
+        """
+        qs1 = Number.objects.filter(num__lte=1)
+        qs2 = Number.objects.filter(num__gte=8)
+        # Create a union queryset with ordering
+        qs = qs1.union(qs2).order_by('num')
+
+        # First evaluation should work
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
+
+        # Create a derived queryset (this used to corrupt the original qs state)
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        derived_result = list(derived_qs)
+        self.assertEqual(len(derived_result), 4)
+
+        # Re-evaluate the original queryset - this should not fail with:
+        # django.db.utils.ProgrammingError: ORDER BY position X is not in select list
+        result2 = list(qs)
+        self.assertEqual(len(result2), 4)
+
+        # Verify the ordering is preserved
+        self.assertNumbersEqual(result2, [0, 1, 8, 9])
