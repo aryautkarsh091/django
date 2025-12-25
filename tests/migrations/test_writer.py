@@ -61,6 +61,18 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class DeconstructibleClass:
+    """A test class for testing type serialization."""
+    pass
+
+
+class OuterModelClass:
+    """Outer class for testing inner class field serialization."""
+    class InnerCharField(models.CharField):
+        """Inner field class - used to test regression for #25455."""
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -187,6 +199,10 @@ class WriterTests(SimpleTestCase):
     class NestedEnum(enum.IntEnum):
         A = 1
         B = 2
+
+    class Outer:
+        class Inner:
+            pass
 
     def safe_exec(self, string, value=None):
         d = {}
@@ -726,12 +742,43 @@ class WriterTests(SimpleTestCase):
         # Yes, it doesn't make sense to use a class as a default for a
         # CharField. It does make sense for custom fields though, for example
         # an enumfield that takes the enum class as an argument.
-        class DeconstructibleInstances:
-            def deconstruct(self):
-                return ('DeconstructibleInstances', [], {})
+        string = MigrationWriter.serialize(models.CharField(default=DeconstructibleClass))[0]
+        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleClass)")
 
-        string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+    def test_serialize_local_class_unsupported(self):
+        """
+        Serializing classes defined in a local scope is not supported as they
+        cannot be imported.
+        """
+        class LocalClass:
+            pass
+
+        with self.assertRaisesMessage(
+            ValueError,
+            "Cannot serialize: %r\nCould not find class LocalClass in migrations.test_writer." % LocalClass,
+        ):
+            MigrationWriter.serialize(LocalClass)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes.
+        """
+        string, imports = MigrationWriter.serialize(self.Outer.Inner)
+        self.assertEqual(string, "migrations.test_writer.WriterTests.Outer.Inner")
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_serialize_inner_class_field(self):
+        """
+        Test serialization of fields that are inner classes.
+        Regression test for #25455.
+        """
+        # Serialize a field instance using the module-level inner class
+        field = OuterModelClass.InnerCharField(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # The serialized string should reference the full inner class path
+        self.assertIn("migrations.test_writer.OuterModelClass.InnerCharField", string)
+        self.assertIn("max_length=20", string)
+        self.assertIn("import migrations.test_writer", imports)
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
