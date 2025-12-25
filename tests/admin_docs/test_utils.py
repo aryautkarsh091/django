@@ -1,8 +1,10 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
+from django.test import SimpleTestCase
 
 from .tests import AdminDocsSimpleTestCase
 
@@ -118,3 +120,76 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+    def test_basic_named_group(self):
+        tests = (
+            (r'^(?P<a>\w+)/$', '^<a>/$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', '^<a>/b/<c>/$'),
+            (r'^(?P<a>\w+)/b/(\w+)$', '^<a>/b/(\w+)$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_trailing_named_group(self):
+        """
+        Regression test: named groups at the end of patterns (without trailing
+        characters) should be replaced.
+        """
+        tests = (
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)$', '^<a>/b/<c>$'),
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', 'entries/<pk>/relationships/<related_field>'),
+            (r'^(?P<slug>[\w-]+)$', '^<slug>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_nested_groups(self):
+        tests = (
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)$', '^<a>/b/<c>$'),
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', '^<a>/b/<c>ab'),
+            (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', '^<a>/b/<c>ab'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+
+class ReplaceUnnamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    """
+    def test_basic_unnamed_group(self):
+        tests = (
+            (r'^a/(\w+)/$', '^a/<var>/$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_trailing_unnamed_group(self):
+        """
+        Regression test: unnamed groups at the end of patterns (without trailing
+        characters) should be replaced.
+        """
+        tests = (
+            (r'^a/(\w+)$', '^a/<var>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_nested_unnamed_groups(self):
+        tests = (
+            (r'^a/((x|y)\w+)/$', '^a/<var>/$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
+
