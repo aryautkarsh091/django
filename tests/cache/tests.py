@@ -1040,6 +1040,46 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_concurrent_deletes(self):
+        """
+        Test that _cull handles the race condition where entries are deleted
+        between the COUNT query and the culling query, causing the culling
+        query to return no results.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.db import connections
+        from django.utils import timezone
+
+        # Create a custom cache with low MAX_ENTRIES to trigger culling
+        test_cache = DatabaseCache('test cache table', {'OPTIONS': {'MAX_ENTRIES': 5}})
+
+        # Add entries to exceed MAX_ENTRIES
+        for i in range(10):
+            test_cache.set(f'key{i}', f'value{i}')
+
+        # Manually trigger _cull with a mock scenario where the culling query
+        # returns None (simulating concurrent deletion)
+        db = 'default'
+        connection = connections[db]
+        now = timezone.now()
+
+        with connection.cursor() as cursor:
+            # Mock the scenario by directly calling _cull
+            # The fix ensures that if cursor.fetchone() returns None,
+            # it won't raise a TypeError
+            with mock.patch.object(cursor, 'fetchone') as mock_fetchone:
+                # First call returns the count (for "SELECT COUNT(*)")
+                # Second call returns None (for the culling SQL)
+                mock_fetchone.side_effect = [(10,), None]
+
+                # This should not raise a TypeError
+                try:
+                    test_cache._cull(db, cursor, now)
+                except TypeError as e:
+                    if "'NoneType' object is not subscriptable" in str(e):
+                        self.fail("_cull raised TypeError on None result from culling query")
+                    raise
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
