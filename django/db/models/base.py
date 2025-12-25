@@ -804,9 +804,27 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            if field:
+                parent_pk = getattr(self, parent._meta.pk.attname)
+                field_value = getattr(self, field.attname)
+                # Handle syncing between parent pk and child link field.
+                # When pk is explicitly set to None to create a copy, we need to
+                # ensure both parent pk and link field are None.
+                if parent_pk is None and field_value is not None:
+                    # If parent pk is None but link field is not None
+                    if self._state.adding:
+                        # New instance: sync parent pk from link field
+                        setattr(self, parent._meta.pk.attname, field_value)
+                    else:
+                        # Existing instance with parent pk set to None:
+                        # also set the link field to None to create a new instance
+                        setattr(self, field.attname, None)
+                elif parent_pk is not None and field_value is None:
+                    # If parent pk is not None but link field is None
+                    if not self._state.adding:
+                        # Existing instance with link field set to None:
+                        # also set the parent pk to None to create a new instance
+                        setattr(self, parent._meta.pk.attname, None)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

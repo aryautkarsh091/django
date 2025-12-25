@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,67 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTests(TestCase):
+    """
+    Test that resetting a primary key to None on a child model works correctly.
+    This is important for copying model instances (setting pk to None and calling
+    save() should create a new instance).
+    """
+    def test_reset_primary_key_on_child_model(self):
+        """
+        Test that setting a child model's primary key to None and saving it
+        creates a new instance instead of overwriting the existing one.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Verify the first object exists with f=True
+        self.assertEqual(Item.objects.filter(pk=original_pk).count(), 1)
+        self.assertTrue(Item.objects.get(pk=original_pk).f)
+
+        # Get the derived object via parent class and reset it
+        item = Item.objects.get(pk=original_pk)
+        obj1 = item.derived
+        obj1.reset()  # Sets uid to None and f to False
+        obj1.save()   # Should create a new object, not overwrite the existing one
+
+        # After save, obj1 should have a new pk
+        self.assertIsNotNone(obj1.pk)
+        self.assertNotEqual(obj1.pk, original_pk)
+
+        # The original object should still exist with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f, "Original object should still have f=True")
+
+        # The new object should have f=False
+        self.assertFalse(obj1.f)
+
+        # There should be 2 objects now
+        self.assertEqual(Item.objects.count(), 2)
+
+    def test_copy_instance_by_resetting_pk(self):
+        """
+        Test the common pattern of copying an instance by setting pk to None.
+        This should work for both parent and child models in multi-table inheritance.
+        """
+        # Create original instance
+        original = Derived.objects.create(f=True)
+        original_pk = original.pk
+
+        # Copy by setting pk to None
+        copy = Derived.objects.get(pk=original_pk)
+        copy.pk = None
+        copy.f = False
+        copy.save()
+
+        # The copy should have a new pk
+        self.assertIsNotNone(copy.pk)
+        self.assertNotEqual(copy.pk, original_pk)
+
+        # Both objects should exist
+        self.assertEqual(Derived.objects.count(), 2)
+        self.assertTrue(Derived.objects.get(pk=original_pk).f)
+        self.assertFalse(Derived.objects.get(pk=copy.pk).f)
