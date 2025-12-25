@@ -18,6 +18,7 @@ class ContentTypeOperationsTests(TransactionTestCase):
         'contenttypes_tests',
         'django.contrib.contenttypes',
     ]
+    databases = {'default', 'other'}
 
     def setUp(self):
         app_config = apps.get_app_config('contenttypes_tests')
@@ -64,3 +65,53 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+    def test_rename_on_other_database(self):
+        """
+        RenameContentType._rename() saves content types to the correct database
+        when migrations are run on a non-default database.
+        """
+        # Create a ContentType on the 'other' database
+        ContentType.objects.using('other').create(app_label='contenttypes_tests', model='foo')
+
+        # Run migration on the 'other' database
+        call_command('migrate', 'contenttypes_tests', database='other', interactive=False, verbosity=0)
+
+        # Verify the ContentType was renamed on the 'other' database
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests', model='foo'
+            ).exists()
+        )
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests', model='renamedfoo'
+            ).exists()
+        )
+
+        # Verify the ContentType does not exist on the 'default' database
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests', model='foo'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests', model='renamedfoo'
+            ).exists()
+        )
+
+        # Rollback on the 'other' database
+        call_command('migrate', 'contenttypes_tests', 'zero', database='other', interactive=False, verbosity=0)
+
+        # Verify the rollback worked on the 'other' database
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests', model='foo'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests', model='renamedfoo'
+            ).exists()
+        )
