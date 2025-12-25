@@ -3,7 +3,7 @@ from django.db import IntegrityError, connection, models
 from django.db.models.constraints import BaseConstraint
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
-from .models import Product
+from .models import ConstraintWithOrAndCombination, Product
 
 
 def get_constraints(table):
@@ -187,3 +187,71 @@ class UniqueConstraintTests(TestCase):
     def test_condition_must_be_q(self):
         with self.assertRaisesMessage(ValueError, 'UniqueConstraint.condition must be a Q instance.'):
             models.UniqueConstraint(name='uniq', fields=['name'], condition='invalid')
+
+
+class CheckConstraintWithOrAndTests(TestCase):
+    """Tests for CheckConstraint with OR and AND operators."""
+
+    @skipUnlessDBFeature('supports_table_check_constraints')
+    def test_check_constraint_with_or_and_combination(self):
+        """Test that the constraint works correctly in the database."""
+        # Valid: flag=True and field_1 is not null
+        obj1 = ConstraintWithOrAndCombination.objects.create(flag=True, field_1=10)
+        self.assertEqual(obj1.field_1, 10)
+
+        # Valid: flag=False and field_1 is null
+        obj2 = ConstraintWithOrAndCombination.objects.create(flag=False, field_1=None)
+        self.assertIsNone(obj2.field_1)
+
+        # Valid: flag=False and field_1 has a value
+        obj3 = ConstraintWithOrAndCombination.objects.create(flag=False, field_1=20)
+        self.assertEqual(obj3.field_1, 20)
+
+        # Invalid: flag=True and field_1 is null (should violate constraint)
+        with self.assertRaises(IntegrityError):
+            ConstraintWithOrAndCombination.objects.create(flag=True, field_1=None)
+
+    @skipUnlessDBFeature('supports_table_check_constraints')
+    def test_constraint_name(self):
+        """Test that the constraint is properly created in the database."""
+        constraints = get_constraints(ConstraintWithOrAndCombination._meta.db_table)
+        expected_name = 'field_1_has_value_if_flag_set'
+        self.assertIn(expected_name, constraints)
+
+    def test_check_constraint_sql_no_table_alias(self):
+        """Test that the generated SQL doesn't contain table aliases."""
+        # Test with OR and AND combination
+        constraint1 = models.CheckConstraint(
+            check=models.Q(flag__exact=True, field_1__isnull=False) |
+                  models.Q(flag__exact=False),
+            name='test_constraint_1',
+        )
+        from django.db.models.sql.query import Query
+        query = Query(model=ConstraintWithOrAndCombination)
+        where = query.build_where(constraint1.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, _ = where.as_sql(compiler, connection)
+
+        # SQL should not contain table name
+        self.assertNotIn('constraintwithorandcombination', sql.lower())
+        # SQL should contain field names
+        self.assertIn('field_1', sql)
+        self.assertIn('flag', sql)
+
+        # Test with deeply nested Q objects
+        constraint2 = models.CheckConstraint(
+            check=(models.Q(field_1__gt=0) & models.Q(flag=True)) |
+                  (models.Q(field_1__lt=0) & models.Q(flag=False)) |
+                  models.Q(field_1=0),
+            name='test_constraint_2',
+        )
+        query2 = Query(model=ConstraintWithOrAndCombination)
+        where2 = query2.build_where(constraint2.check)
+        compiler2 = query2.get_compiler(connection=connection)
+        sql2, _ = where2.as_sql(compiler2, connection)
+
+        # SQL should not contain table name
+        self.assertNotIn('constraintwithorandcombination', sql2.lower())
+        # SQL should contain field names
+        self.assertIn('field_1', sql2)
+        self.assertIn('flag', sql2)
