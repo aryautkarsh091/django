@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy
 
 from .models import (
     Article, ArticleSelectOnSave, FeaturedArticle, PrimaryKeyWithDefault,
-    SelfRef,
+    PrimaryKeyWithDefaultAndFields, SelfRef,
 )
 
 
@@ -138,6 +138,39 @@ class ModelInstanceCreationTests(TestCase):
         # An UPDATE attempt is skipped when a primary key has default.
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
+
+    def test_save_with_explicit_pk_and_default(self):
+        # Test for issue: when explicitly setting a pk value on a model with
+        # a default pk field, save() should check for existence and update
+        # if the object exists (not INSERT).
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        # Create a new instance with an explicit pk value
+        obj2 = PrimaryKeyWithDefault(uuid=obj1.uuid)
+        # This should check if the object exists (SELECT), not try to INSERT.
+        # In Django 2.2 this would do: SELECT to check if exists
+        # In Django 3.0 (bug) this does: INSERT which fails with IntegrityError
+        with self.assertNumQueries(1):  # Should be SELECT to check existence
+            obj2.save()
+        # Verify the object wasn't duplicated
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+    def test_save_with_explicit_pk_and_default_with_fields(self):
+        # Similar test but using a model with additional fields to verify UPDATE works
+        # Create an object
+        obj1 = PrimaryKeyWithDefaultAndFields.objects.create(name='original')
+        self.assertEqual(obj1.name, 'original')
+
+        # Create a new instance with the same pk but different name
+        obj2 = PrimaryKeyWithDefaultAndFields(id=obj1.id, name='updated')
+        # This should perform UPDATE, not INSERT
+        # Before fix: would try INSERT and fail with IntegrityError
+        # After fix: performs UPDATE (or SELECT + UPDATE for safety)
+        obj2.save()
+
+        # Verify the object was updated, not duplicated
+        self.assertEqual(PrimaryKeyWithDefaultAndFields.objects.count(), 1)
+        obj_check = PrimaryKeyWithDefaultAndFields.objects.get(id=obj1.id)
+        self.assertEqual(obj_check.name, 'updated')
 
 
 class ModelTest(TestCase):
