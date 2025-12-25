@@ -92,9 +92,20 @@ class URLValidator(RegexValidator):
     )
     host_re = '(' + hostname_re + domain_re + tld_re + '|localhost)'
 
+    # User and password pattern
+    # According to RFC 3986 section 3.2.1, the userinfo subcomponent can contain:
+    # unreserved characters: A-Z a-z 0-9 - . _ ~
+    # sub-delims: ! $ & ' ( ) * + , ; =
+    # percent-encoded sequences: %[0-9A-Fa-f]{2}
+    # The characters "@" and "/" must be percent-encoded within userinfo
+    # Note: ":" is allowed in userinfo per RFC 3986, used as delimiter between user and password
+    # and can also appear within the password component
+    user_re = r'[A-Za-z0-9\-._~!$&\'()*+,;=%]+'
+    password_re = r'[A-Za-z0-9\-._~!$&\'()*+,;=:%]*'
+
     regex = _lazy_re_compile(
         r'^(?:[a-z0-9\.\-\+]*)://'  # scheme is validated separately
-        r'(?:\S+(?::\S*)?@)?'  # user:pass authentication
+        r'(?:' + user_re + r'(?::' + password_re + r')?@)?'  # user:pass authentication
         r'(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')'
         r'(?::\d{2,5})?'  # port
         r'(?:[/?#][^\s]*)?'  # resource path
