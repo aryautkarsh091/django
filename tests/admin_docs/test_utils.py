@@ -118,3 +118,66 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() correctly handles docstrings where the first line
+        is not empty (standard Python docstring format).
+        """
+        # Standard Python docstring format with text on first line
+        docstring = """First line summary.
+
+        More detailed description here.
+        And another line.
+        """
+        expected = "First line summary.\n\nMore detailed description here.\nAnd another line."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_django_style(self):
+        """
+        trim_docstring() correctly handles docstrings where the first line
+        is empty (Django style docstring format).
+        """
+        # Django style with empty first line
+        docstring = """
+        First line summary.
+
+        More detailed description here.
+        And another line.
+        """
+        expected = "First line summary.\n\nMore detailed description here.\nAnd another line."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_both_styles_equal(self):
+        """
+        trim_docstring() produces identical output for both standard Python
+        and Django style docstrings with the same content.
+        """
+        # Standard Python style
+        standard_style = """test tests something.
+
+        This is additional description.
+        """
+        # Django style
+        django_style = """
+        test tests something.
+
+        This is additional description.
+        """
+        self.assertEqual(trim_docstring(standard_style), trim_docstring(django_style))
+
+    def test_trim_docstring_single_line(self):
+        """
+        trim_docstring() handles single-line docstrings correctly.
+        """
+        docstring = """Single line only."""
+        expected = "Single line only."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_empty(self):
+        """
+        trim_docstring() returns empty string for empty docstrings.
+        """
+        self.assertEqual(trim_docstring(""), "")
+        self.assertEqual(trim_docstring("   "), "")
+        self.assertEqual(trim_docstring("\n\n"), "")
