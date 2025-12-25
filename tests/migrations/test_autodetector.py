@@ -2454,3 +2454,36 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        When creating a model subclass and moving a field from the base model
+        to the child model, the RemoveField operation on the parent should
+        come before the CreateModel operation for the child to avoid a
+        FieldError during migration.
+        """
+        # Start with base model having the field
+        before = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # End with base model without field, child model with field
+        after_base = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        after_child = ModelState('app', 'Book', [
+            ("readable_ptr", models.OneToOneField(
+                "app.Readable",
+                models.CASCADE,
+                parent_link=True,
+                primary_key=True,
+                auto_created=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([before], [after_base, after_child])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
