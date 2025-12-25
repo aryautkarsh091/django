@@ -2514,6 +2514,59 @@ class OtherModelFormTests(TestCase):
         bound_form = PublicationDefaultsForm(empty_data)
         self.assertFalse(bound_form.has_changed())
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        Test that values set in cleaned_data can override field defaults,
+        even when the field was not in the POST data.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode', 'category')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set mode in cleaned_data even though it wasn't in POST
+                cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # POST data doesn't include 'mode' field, only title
+        form = PubForm({'title': 'Test Publication', 'category': '3'})
+        self.assertTrue(form.is_valid(), form.errors)
+        instance = form.save(commit=False)
+        # The value from cleaned_data should be used, not the default
+        self.assertEqual(instance.mode, 'de')
+        # Verify the default is different
+        self.assertEqual(PublicationDefaults._meta.get_field('mode').get_default(), 'di')
+
+    def test_cleaned_data_overrides_default_with_callable(self):
+        """
+        Test that values set in cleaned_data can override callable field defaults.
+        """
+        class PubForm(forms.ModelForm):
+            category = forms.IntegerField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'category')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override the callable default for category
+                cleaned_data['category'] = 1
+                return cleaned_data
+
+        # POST data doesn't include 'category' field
+        form = PubForm({'title': 'Test Publication'})
+        self.assertTrue(form.is_valid(), form.errors)
+        instance = form.save(commit=False)
+        # The value from cleaned_data should be used, not the callable default
+        self.assertEqual(instance.category, 1)
+        # Verify the callable default is different
+        self.assertEqual(PublicationDefaults._meta.get_field('category').get_default(), 3)
+
 
 class ModelFormCustomErrorTests(SimpleTestCase):
     def test_custom_error_messages(self):
