@@ -9,7 +9,7 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
 
 
 class OrderingTests(TestCase):
@@ -461,6 +461,45 @@ class OrderingTests(TestCase):
             articles, ['Article 1', 'Article 4', 'Article 3', 'Article 2'],
             attrgetter('headline')
         )
+
+    def test_order_by_parent_model_with_expression_ordering(self):
+        """
+        Ordering by a ForeignKey to a model with Meta.ordering expressions
+        should work correctly without crashing (see #31863).
+
+        When ordering through a ForeignKey, expression-based orderings from the
+        related model are skipped (as they can't be meaningfully applied), but
+        field-based orderings are still used.
+        """
+        # Article has both field-based and expression-based ordering:
+        # ordering = ('-pub_date', 'headline', F('author__name').asc(), OrderBy(F('second_author__name')))
+        first_author = Author.objects.create(name='Alice')
+        second_author = Author.objects.create(name='Bob')
+
+        # Create articles with different pub_dates and headlines
+        a1 = Article.objects.create(
+            headline='Article A',
+            pub_date=datetime(2020, 1, 2),
+            author=first_author,
+            second_author=second_author,
+        )
+        a2 = Article.objects.create(
+            headline='Article B',
+            pub_date=datetime(2020, 1, 1),
+            author=second_author,
+            second_author=first_author,
+        )
+        child1 = ChildArticle.objects.create(article=a1, name='Child 1')
+        child2 = ChildArticle.objects.create(article=a2, name='Child 2')
+
+        # This should not crash when iterating Meta.ordering expressions.
+        # The ordering should use the field-based parts of Article.Meta.ordering
+        # ('-pub_date', 'headline'), skipping the expression parts.
+        children = list(ChildArticle.objects.all())
+        self.assertEqual(len(children), 2)
+        # Most recent pub_date first due to '-pub_date'
+        self.assertEqual(children[0], child1)  # a1 has pub_date 2020-1-2
+        self.assertEqual(children[1], child2)  # a2 has pub_date 2020-1-1
 
     def test_deprecated_values_annotate(self):
         msg = (

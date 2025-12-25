@@ -59,3 +59,11 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ChildArticle(models.Model):
+    article = models.ForeignKey(Article, models.CASCADE)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('article',)

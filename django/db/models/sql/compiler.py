@@ -722,6 +722,11 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                if hasattr(item, 'resolve_expression'):
+                    # Skip expressions - they can't be used when ordering through
+                    # a ForeignKey as they reference fields on the related model,
+                    # not the current model. See #31863.
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results
