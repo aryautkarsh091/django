@@ -13,8 +13,17 @@ class CachedDnsName:
 
     def get_fqdn(self):
         if not hasattr(self, '_fqdn'):
-            self._fqdn = socket.getfqdn()
+            self._fqdn = self.punycode(socket.getfqdn())
         return self._fqdn
+
+    @staticmethod
+    def punycode(domain):
+        """Convert domain to punycode if it contains non-ASCII characters."""
+        try:
+            domain.encode('ascii')
+            return domain
+        except UnicodeEncodeError:
+            return domain.encode('idna').decode('ascii')
 
 
 DNS_NAME = CachedDnsName()
