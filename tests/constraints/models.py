@@ -44,6 +44,16 @@ class UniqueConstraintProduct(models.Model):
         ]
 
 
+class UniqueConstraintSingleFieldProduct(models.Model):
+    name = models.CharField(max_length=255)
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='slug_uniq'),
+        ]
+
+
 class UniqueConstraintConditionProduct(models.Model):
     name = models.CharField(max_length=255)
     color = models.CharField(max_length=32, null=True)

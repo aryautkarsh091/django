@@ -7,7 +7,7 @@ from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
 from .models import (
     ChildModel, Product, UniqueConstraintConditionProduct,
-    UniqueConstraintProduct,
+    UniqueConstraintProduct, UniqueConstraintSingleFieldProduct,
 )
 
 
@@ -238,3 +238,40 @@ class UniqueConstraintTests(TestCase):
     def test_condition_must_be_q(self):
         with self.assertRaisesMessage(ValueError, 'UniqueConstraint.condition must be a Q instance.'):
             models.UniqueConstraint(name='uniq', fields=['name'], condition='invalid')
+
+    def test_in_bulk_with_unique_constraint(self):
+        """Test that in_bulk() works with fields that have UniqueConstraint."""
+        p1 = UniqueConstraintSingleFieldProduct.objects.create(name='Product 1', slug='product-1')
+        p2 = UniqueConstraintSingleFieldProduct.objects.create(name='Product 2', slug='product-2')
+        p3 = UniqueConstraintSingleFieldProduct.objects.create(name='Product 3', slug='product-3')
+
+        # Test in_bulk with field_name='slug' (which has a UniqueConstraint)
+        result = UniqueConstraintSingleFieldProduct.objects.in_bulk(
+            ['product-1', 'product-2', 'product-3'],
+            field_name='slug'
+        )
+        self.assertEqual(result, {
+            'product-1': p1,
+            'product-2': p2,
+            'product-3': p3,
+        })
+
+        # Test in_bulk without id_list
+        result = UniqueConstraintSingleFieldProduct.objects.in_bulk(field_name='slug')
+        self.assertEqual(result, {
+            'product-1': p1,
+            'product-2': p2,
+            'product-3': p3,
+        })
+
+    def test_in_bulk_with_partial_unique_constraint(self):
+        """Test that in_bulk() rejects fields with conditional UniqueConstraint."""
+        msg = "in_bulk()'s field_name must be a unique field but 'name' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            UniqueConstraintConditionProduct.objects.in_bulk(['p1'], field_name='name')
+
+    def test_in_bulk_with_multi_field_unique_constraint(self):
+        """Test that in_bulk() rejects multi-field UniqueConstraints."""
+        msg = "in_bulk()'s field_name must be a unique field but 'name' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            UniqueConstraintProduct.objects.in_bulk(['p1'], field_name='name')
