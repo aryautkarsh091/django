@@ -7,7 +7,7 @@ from django.forms.widgets import CheckboxSelectMultiple
 from django.template import Context, Template
 from django.test import TestCase
 
-from .models import Article, Author, Book, Category, Writer
+from .models import Article, Author, Award, Book, Category, Writer
 
 
 class ModelChoiceFieldTests(TestCase):
@@ -353,3 +353,98 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_no_empty_label_when_required(self):
+        """
+        RadioSelect widget should not include an empty label for required
+        ModelChoiceFields because radio buttons have an inherent empty state.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True,
+        )
+        choices = list(field.choices)
+        # Should not have empty option
+        self.assertNotIn(('', '---------'), choices)
+        # Should have the actual category choices
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0], (self.c1.pk, 'Entertainment'))
+
+    def test_radioselect_empty_label_when_not_required(self):
+        """
+        RadioSelect widget should include an empty label for non-required
+        ModelChoiceFields to allow explicit null selection.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=False,
+        )
+        choices = list(field.choices)
+        # Should have empty option
+        self.assertEqual(choices[0], ('', '---------'))
+        # Plus the actual category choices
+        self.assertEqual(len(choices), 4)
+
+    def test_select_has_empty_label_when_required(self):
+        """
+        Select widget should still include an empty label for required
+        ModelChoiceFields (existing behavior preserved).
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.Select,
+            required=True,
+        )
+        choices = list(field.choices)
+        # Should have empty option for Select widget
+        self.assertEqual(choices[0], ('', '---------'))
+        # Plus the actual category choices
+        self.assertEqual(len(choices), 4)
+
+    def test_radioselect_with_initial_no_empty_label(self):
+        """
+        RadioSelect widget should not include an empty label even when
+        an initial value is provided (existing behavior preserved).
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True,
+            initial=self.c1.pk,
+        )
+        choices = list(field.choices)
+        # Should not have empty option
+        self.assertNotIn(('', '---------'), choices)
+        # Should have the actual category choices
+        self.assertEqual(len(choices), 3)
+
+    def test_modelform_radioselect_blank_false(self):
+        """
+        ModelForm with RadioSelect widget for ForeignKey with blank=False
+        should not render a blank option.
+        """
+        from .models import Character
+
+        # Create a character for the ForeignKey
+        character = Character.objects.create(
+            username='hero',
+            last_action=datetime.datetime.now(),
+        )
+
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['name', 'character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm()
+        html = str(form['character'])
+
+        # Should not have blank option
+        self.assertNotIn('---------', html)
+        # Should have the character option (represented as "Character object (id)")
+        self.assertIn('Character object', html)
+        # No radio should be checked initially
+        self.assertNotIn('checked', html)
