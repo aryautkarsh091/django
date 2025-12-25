@@ -157,6 +157,10 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/en/account/register/', 'nl'), '/nl/profiel/registreren/')
             # path() URL pattern
             self.assertEqual(translate_url('/en/account/register-as-path/', 'nl'), '/nl/profiel/registreren-als-pad/')
+            # URL with optional named group - only required arg provided
+            self.assertEqual(translate_url('/en/account/register/42/', 'nl'), '/nl/profiel/registreren/42/')
+            # URL with optional named group - both args provided
+            self.assertEqual(translate_url('/en/account/register/42/abc123/', 'nl'), '/nl/profiel/registreren/42/abc123/')
             self.assertEqual(translation.get_language(), 'en')
 
         with translation.override('nl'):

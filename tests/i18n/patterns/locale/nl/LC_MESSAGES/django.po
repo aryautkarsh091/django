@@ -40,3 +40,7 @@ msgstr "^registreren/$"
 #: urls/namespace.py:12
 msgid "register-as-path/"
 msgstr "registreren-als-pad/"
+
+#: urls/namespace.py:13
+msgid "^register/(?P<user_id>\\d+)/(?:(?P<activation_key>\\w+)/)?$"
+msgstr "^registreren/(?P<user_id>\\d+)/(?:(?P<activation_key>\\w+)/)?$"
