@@ -420,12 +420,23 @@ class SQLCompiler:
                 if compiler.get_order_by():
                     raise DatabaseError('ORDER BY not allowed in subqueries of compound statements.')
         parts = ()
+        # Check if all combined queries have the same values_select. If they do,
+        # they likely came from the same base query and should be updated together.
+        all_same_values_select = (
+            self.query.values_select and compilers and
+            len(set(
+                tuple(compiler.query.values_select) if compiler.query.values_select else ()
+                for compiler in compilers
+            )) == 1
+        )
         for compiler in compilers:
             try:
                 # If the columns list is limited, then all combined queries
                 # must have the same columns list. Set the selects defined on
                 # the query on all combined queries, if not already set.
-                if not compiler.query.values_select and self.query.values_select:
+                if self.query.values_select and (
+                    not compiler.query.values_select or all_same_values_select
+                ):
                     compiler.query.set_values((
                         *self.query.extra_select,
                         *self.query.values_select,
