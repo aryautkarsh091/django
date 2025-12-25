@@ -133,7 +133,7 @@ class Options:
 
     @property
     def label_lower(self):
-        return '%s.%s' % (self.app_label, self.model_name)
+        return '%s.%s' % (self.app_label.lower(), self.model_name)
 
     @property
     def app_config(self):
