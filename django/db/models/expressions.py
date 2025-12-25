@@ -552,11 +552,18 @@ class ResolvedOuterRef(F):
     """
     contains_aggregate = False
 
-    def as_sql(self, *args, **kwargs):
-        raise ValueError(
-            'This queryset contains a reference to an outer query and may '
-            'only be used in a subquery.'
-        )
+    def as_sql(self, compiler, connection):
+        # ResolvedOuterRef should behave like F when generating SQL.
+        # Call resolve_expression to get the actual Col object, then generate SQL.
+        # This allows it to work in subqueries where it can resolve the outer reference.
+        try:
+            resolved = super().resolve_expression(compiler.query)
+            return resolved.as_sql(compiler, connection)
+        except Exception:
+            raise ValueError(
+                'This queryset contains a reference to an outer query and may '
+                'only be used in a subquery.'
+            )
 
     def relabeled_clone(self, relabels):
         return self
