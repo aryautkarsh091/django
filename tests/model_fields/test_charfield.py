@@ -43,6 +43,23 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_choice_enum_value_is_normalized(self):
+        """
+        TextField.to_python() converts TextChoices enum members to their string values.
+        This ensures str() representation is consistent for both fresh and retrieved instances.
+        """
+        class Event(models.TextChoices):
+            C = 'Carnival!'
+            F = 'Festival!'
+
+        field = models.CharField(max_length=20, choices=Event.choices)
+        # Test that to_python() normalizes enum members to plain str
+        result = field.to_python(Event.C)
+        self.assertIsInstance(result, str)
+        self.assertNotIsInstance(result, type(Event.C))
+        self.assertEqual(str(result), 'Carnival!')
+        self.assertEqual(result, Event.C.value)
+
 
 class ValidationTests(SimpleTestCase):
 

@@ -1008,7 +1008,15 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Convert enum members to their raw values
+        if hasattr(value, 'value') and hasattr(value, '__class__'):
+            # Check if this is an enum.Enum member
+            import enum
+            if isinstance(value, enum.Enum):
+                value = value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
@@ -2023,7 +2031,15 @@ class TextField(Field):
         return "TextField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Convert enum members to their raw values
+        if hasattr(value, 'value') and hasattr(value, '__class__'):
+            # Check if this is an enum.Enum member
+            import enum
+            if isinstance(value, enum.Enum):
+                value = value.value
+        if isinstance(value, str):
             return value
         return str(value)
 

@@ -231,3 +231,20 @@ class ValidationTests(SimpleTestCase):
             f.clean('A', None)
         with self.assertRaises(ValidationError):
             f.clean('3', None)
+
+    def test_choice_enum_value_is_normalized(self):
+        """
+        IntegerField.to_python() converts IntegerChoices enum members to their int values.
+        This ensures str() representation is consistent for both fresh and retrieved instances.
+        """
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            HIGH = 2, 'High'
+
+        field = models.IntegerField(choices=Priority.choices)
+        # Test that to_python() normalizes enum members to plain int
+        result = field.to_python(Priority.LOW)
+        self.assertIsInstance(result, int)
+        self.assertNotIsInstance(result, type(Priority.LOW))
+        self.assertEqual(str(result), '1')
+        self.assertEqual(result, Priority.LOW.value)
