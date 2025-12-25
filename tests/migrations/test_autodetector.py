@@ -239,6 +239,16 @@ class AutodetectorTests(TestCase):
         ("name", models.CharField(max_length=200)),
         ("user", models.ForeignKey("thirdapp.CustomUser", models.CASCADE)),
     ])
+    author_with_uuid_field = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("publisher_id", models.UUIDField(null=True, blank=True)),
+    ])
+    author_with_fk_to_publisher = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("publisher_id", models.ForeignKey("testapp.Publisher", models.SET_NULL, null=True, blank=True)),
+    ])
     author_proxy = ModelState("testapp", "AuthorProxy", [], {"proxy": True}, ("testapp.author",))
     author_proxy_options = ModelState("testapp", "AuthorProxy", [], {
         "proxy": True,
@@ -2390,6 +2400,45 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'testapp', 1)
         self.assertOperationTypes(changes, 'testapp', 0, ["AddField", "AddField"])
         self.assertOperationAttributes(changes, 'testapp', 0, 0)
+
+    def test_alter_field_to_fk_dependency_added(self):
+        """
+        Test that altering a non-FK field to a FK field adds appropriate
+        dependencies to the migration. This ensures that changing a UUIDField
+        (or any other non-FK field) to a ForeignKey properly depends on the
+        target model being available.
+        """
+        # Test with models in the same app - no external dependencies
+        changes = self.get_changes(
+            [self.author_with_uuid_field, self.publisher],
+            [self.author_with_fk_to_publisher, self.publisher],
+        )
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id", preserve_default=True)
+        # In same-app scenario, no external dependencies are needed
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
+
+        # Test with models in different apps - should have dependency on target app
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        author_with_book_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes(
+            [author_with_uuid, self.book],
+            [author_with_book_fk, self.book],
+        )
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id", preserve_default=True)
+        # Should have dependency on otherapp since book is there
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', '__first__')])
 
     def test_mti_inheritance_model_removal(self):
         Animal = ModelState('app', 'Animal', [
