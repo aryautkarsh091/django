@@ -509,6 +509,46 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_valid_case_custom_descriptor_field(self):
+        """
+        Fields that are only accessible via instances should still pass
+        validation if they are model fields (regression test for #28490).
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'order')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_invalid_field_with_descriptor_no_get_field(self):
+        """
+        Test that a field that raises AttributeError and doesn't exist in
+        model._meta.get_field() raises E108.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'non_existent_descriptor')
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[1]' refers to 'non_existent_descriptor', "
+            "which is not a callable, an attribute of 'TestModelAdmin', "
+            "or an attribute or method on 'modeladmin.ValidationTestModel'.",
+            'admin.E108'
+        )
+
+    def test_invalid_field_type_descriptor_many_to_many(self):
+        """
+        Test that a ManyToManyField that raises AttributeError when accessed
+        on the class is properly detected as invalid (E109).
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_users')
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 

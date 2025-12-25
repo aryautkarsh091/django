@@ -2,6 +2,30 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that simulates fields like PositionField which raise
+    an exception when accessed on the model class rather than an instance.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # When accessed on the class, raise an exception
+            raise AttributeError("DescriptorField is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
+class DescriptorManyToManyField(models.ManyToManyField):
+    """
+    A custom ManyToManyField that raises an exception when accessed on the
+    model class rather than an instance (to test E109 error detection).
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # When accessed on the class, raise an exception
+            raise AttributeError("DescriptorManyToManyField is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -45,6 +69,10 @@ class ValidationTestModel(models.Model):
     best_friend = models.OneToOneField(User, models.CASCADE, related_name='best_friend')
     # This field is intentionally 2 characters long (#16080).
     no = models.IntegerField(verbose_name="Number", blank=True, null=True)
+    # Field that raises AttributeError when accessed on class (like PositionField)
+    order = DescriptorField(default=0)
+    # ManyToManyField that raises AttributeError when accessed on class
+    descriptor_users = DescriptorManyToManyField(User, related_name='descriptor_users')
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"
