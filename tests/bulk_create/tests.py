@@ -215,6 +215,50 @@ class BulkCreateTests(TestCase):
             TwoFields.objects.bulk_create(objs, len(objs))
 
     @skipUnlessDBFeature('has_bulk_insert')
+    def test_explicit_batch_size_respects_max_batch_size(self):
+        """
+        Test that the batch_size parameter respects the database's maximum
+        batch size limit when the user-provided batch_size is larger.
+        This mirrors the behavior of bulk_update().
+        """
+        # Temporarily modify the bulk_batch_size to return a smaller value
+        objs = [TwoFields(f1=i, f2=i + 1000) for i in range(0, 10)]
+        with connection.cursor() as cursor:
+            # Get the original bulk_batch_size method
+            original_bulk_batch_size = connection.ops.bulk_batch_size
+            try:
+                # Mock bulk_batch_size to return a maximum of 5
+                connection.ops.bulk_batch_size = lambda fields, objs: 5
+                # Try to insert with batch_size=10, but it should respect max of 5
+                # This should create 2 batches (5 + 5) instead of 1 batch
+                with self.assertNumQueries(2):
+                    TwoFields.objects.bulk_create(objs, batch_size=10)
+                self.assertEqual(TwoFields.objects.count(), 10)
+            finally:
+                # Restore the original method
+                connection.ops.bulk_batch_size = original_bulk_batch_size
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_smaller_than_max_batch_size(self):
+        """
+        Test that when batch_size is smaller than max_batch_size,
+        the user-provided batch_size is used.
+        """
+        objs = [TwoFields(f1=i, f2=i + 2000) for i in range(0, 10)]
+        with connection.cursor() as cursor:
+            original_bulk_batch_size = connection.ops.bulk_batch_size
+            try:
+                # Mock bulk_batch_size to return a maximum of 20
+                connection.ops.bulk_batch_size = lambda fields, objs: 20
+                # User requests batch_size=5, which is less than max of 20
+                # This should create 2 batches (5 + 5) as requested
+                with self.assertNumQueries(2):
+                    TwoFields.objects.bulk_create(objs, batch_size=5)
+                self.assertEqual(TwoFields.objects.count(), 10)
+            finally:
+                connection.ops.bulk_batch_size = original_bulk_batch_size
+
+    @skipUnlessDBFeature('has_bulk_insert')
     def test_bulk_insert_expressions(self):
         Restaurant.objects.bulk_create([
             Restaurant(name="Sam's Shake Shack"),
