@@ -1302,3 +1302,52 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+class GetResolverCachingTests(SimpleTestCase):
+    """Tests to ensure get_resolver properly caches URLResolver instances."""
+
+    def test_get_resolver_caching_with_none_and_settings(self):
+        """
+        Test that get_resolver returns the same URLResolver instance whether
+        called with None or settings.ROOT_URLCONF, preventing duplicate
+        URLResolver instantiation and expensive _populate calls.
+        """
+        from django.urls import clear_url_caches
+        from django.conf import settings
+
+        # Clear caches to ensure we start fresh
+        clear_url_caches()
+
+        # Call get_resolver with None (as might happen at import time)
+        resolver_with_none = get_resolver(None)
+
+        # Call get_resolver with settings.ROOT_URLCONF (as happens during request)
+        resolver_with_settings = get_resolver(settings.ROOT_URLCONF)
+
+        # Both should return the same instance (same id)
+        self.assertIs(
+            resolver_with_none, resolver_with_settings,
+            "get_resolver(None) and get_resolver(settings.ROOT_URLCONF) should "
+            "return the same URLResolver instance to avoid duplicate instantiation."
+        )
+
+    def test_get_resolver_caching_consistency(self):
+        """
+        Test that multiple calls to get_resolver with the same urlconf
+        return the same cached instance.
+        """
+        from django.urls import clear_url_caches
+        from django.conf import settings
+
+        # Clear caches to ensure we start fresh
+        clear_url_caches()
+
+        # Multiple calls should return the same instance
+        resolver1 = get_resolver(settings.ROOT_URLCONF)
+        resolver2 = get_resolver(settings.ROOT_URLCONF)
+        resolver3 = get_resolver(None)
+
+        self.assertIs(resolver1, resolver2)
+        self.assertIs(resolver1, resolver3)
