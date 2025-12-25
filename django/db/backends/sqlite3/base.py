@@ -15,6 +15,7 @@ from sqlite3 import dbapi2 as Database
 
 import pytz
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import utils
 from django.db.backends import utils as backend_utils
@@ -73,6 +74,81 @@ Database.register_converter("timestamp", decoder(parse_datetime))
 Database.register_converter("TIMESTAMP", decoder(parse_datetime))
 
 Database.register_adapter(decimal.Decimal, str)
+
+
+def _sqlite_datetime_parse_factory(db_tzname):
+    """Factory function to create a datetime parser with database timezone."""
+    def parser(dt, tzname=None):
+        return _sqlite_datetime_parse(dt, tzname, db_tzname)
+    return parser
+
+
+def _sqlite_datetime_cast_date_factory(db_tzname):
+    """Factory function to create datetime cast date with database timezone."""
+    def cast_date(dt, tzname):
+        dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
+        if dt is None:
+            return None
+        return dt.date().isoformat()
+    return cast_date
+
+
+def _sqlite_datetime_cast_time_factory(db_tzname):
+    """Factory function to create datetime cast time with database timezone."""
+    def cast_time(dt, tzname):
+        dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
+        if dt is None:
+            return None
+        return dt.time().isoformat()
+    return cast_time
+
+
+def _sqlite_datetime_extract_factory(db_tzname):
+    """Factory function to create datetime extract with database timezone."""
+    def extract(lookup_type, dt, tzname=None):
+        dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
+        if dt is None:
+            return None
+        if lookup_type == 'week_day':
+            return (dt.isoweekday() % 7) + 1
+        elif lookup_type == 'week':
+            return dt.isocalendar()[1]
+        elif lookup_type == 'quarter':
+            return math.ceil(dt.month / 3)
+        elif lookup_type == 'iso_year':
+            return dt.isocalendar()[0]
+        else:
+            return getattr(dt, lookup_type)
+    return extract
+
+
+def _sqlite_datetime_trunc_factory(db_tzname):
+    """Factory function to create datetime trunc with database timezone."""
+    def trunc(lookup_type, dt, tzname):
+        dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
+        if dt is None:
+            return None
+        if lookup_type == 'year':
+            return "%i-01-01 00:00:00" % dt.year
+        elif lookup_type == 'quarter':
+            month_in_quarter = dt.month - (dt.month - 1) % 3
+            return '%i-%02i-01 00:00:00' % (dt.year, month_in_quarter)
+        elif lookup_type == 'month':
+            return "%i-%02i-01 00:00:00" % (dt.year, dt.month)
+        elif lookup_type == 'week':
+            dt = dt - datetime.timedelta(days=dt.weekday())
+            return "%i-%02i-%02i 00:00:00" % (dt.year, dt.month, dt.day)
+        elif lookup_type == 'day':
+            return "%i-%02i-%02i 00:00:00" % (dt.year, dt.month, dt.day)
+        elif lookup_type == 'hour':
+            return "%i-%02i-%02i %02i:00:00" % (dt.year, dt.month, dt.day, dt.hour)
+        elif lookup_type == 'minute':
+            return "%i-%02i-%02i %02i:%02i:00" % (dt.year, dt.month, dt.day, dt.hour, dt.minute)
+        elif lookup_type == 'second':
+            return "%i-%02i-%02i %02i:%02i:%02i" % (dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second)
+        else:
+            return None
+    return trunc
 
 
 class DatabaseWrapper(BaseDatabaseWrapper):
@@ -193,12 +269,19 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def get_new_connection(self, conn_params):
         conn = Database.connect(**conn_params)
+        # Determine the database timezone
+        if settings.USE_TZ:
+            db_tzname = self.settings_dict.get('TIME_ZONE') or 'UTC'
+        else:
+            db_tzname = 'UTC'
+
+        # Create datetime functions with database timezone awareness
         conn.create_function("django_date_extract", 2, _sqlite_datetime_extract)
         conn.create_function("django_date_trunc", 2, _sqlite_date_trunc)
-        conn.create_function("django_datetime_cast_date", 2, _sqlite_datetime_cast_date)
-        conn.create_function("django_datetime_cast_time", 2, _sqlite_datetime_cast_time)
-        conn.create_function("django_datetime_extract", 3, _sqlite_datetime_extract)
-        conn.create_function("django_datetime_trunc", 3, _sqlite_datetime_trunc)
+        conn.create_function("django_datetime_cast_date", 2, _sqlite_datetime_cast_date_factory(db_tzname))
+        conn.create_function("django_datetime_cast_time", 2, _sqlite_datetime_cast_time_factory(db_tzname))
+        conn.create_function("django_datetime_extract", 3, _sqlite_datetime_extract_factory(db_tzname))
+        conn.create_function("django_datetime_trunc", 3, _sqlite_datetime_trunc_factory(db_tzname))
         conn.create_function("django_time_extract", 2, _sqlite_time_extract)
         conn.create_function("django_time_trunc", 2, _sqlite_time_trunc)
         conn.create_function("django_time_diff", 2, _sqlite_time_diff)
@@ -398,7 +481,7 @@ class SQLiteCursorWrapper(Database.Cursor):
         return FORMAT_QMARK_REGEX.sub('?', query).replace('%%', '%')
 
 
-def _sqlite_datetime_parse(dt, tzname=None):
+def _sqlite_datetime_parse(dt, tzname=None, db_tzname=None):
     if dt is None:
         return None
     try:
@@ -406,6 +489,11 @@ def _sqlite_datetime_parse(dt, tzname=None):
     except (TypeError, ValueError):
         return None
     if tzname is not None:
+        # Datetimes are stored in the database as naive in the database timezone.
+        # Make the datetime aware using the database timezone, then convert to target timezone.
+        if db_tzname is None:
+            db_tzname = 'UTC'
+        dt = timezone.make_aware(dt, pytz.timezone(db_tzname))
         dt = timezone.localtime(dt, pytz.timezone(tzname))
     return dt
 
