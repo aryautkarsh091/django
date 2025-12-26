@@ -405,3 +405,15 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class CustomGetFieldDisplay(models.Model):
+    """
+    Model that overrides the get_FIELD_display() method.
+    Regression test for ticket where get_FIELD_display() couldn't be overridden.
+    """
+    CHOICES = (('first', 'First'), ('second', 'Second'))
+    my_field = models.CharField(max_length=10, choices=CHOICES)
+
+    def get_my_field_display(self):
+        return 'custom display'
