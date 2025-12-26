@@ -582,7 +582,16 @@ class ForeignObject(RelatedField):
         if self.remote_field.parent_link:
             kwargs['parent_link'] = self.remote_field.parent_link
         if isinstance(self.remote_field.model, str):
-            kwargs['to'] = self.remote_field.model.lower()
+            # When the model is a string reference (e.g., "app_label.ModelName"),
+            # we need to preserve the app_label case while lowercasing the model name.
+            # This is critical for mixed-case app labels (e.g., "DJ_RegLogin.Category"
+            # should become "DJ_RegLogin.category", not "dj_reglogin.category").
+            if '.' in self.remote_field.model:
+                app_label, model_name = self.remote_field.model.split('.', 1)
+                kwargs['to'] = '%s.%s' % (app_label, model_name.lower())
+            else:
+                # If there's no dot, it's just a model name, lowercase it
+                kwargs['to'] = self.remote_field.model.lower()
         else:
             kwargs['to'] = self.remote_field.model._meta.label_lower
         # If swappable is True, then see if we're actually pointing to the target
