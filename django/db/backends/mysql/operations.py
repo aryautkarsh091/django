@@ -1,8 +1,11 @@
+import datetime
+import decimal
 import uuid
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from django.utils.duration import duration_microseconds
 from django.utils.encoding import force_str
 
@@ -298,6 +301,8 @@ class DatabaseOperations(BaseDatabaseOperations):
                 converters.append(self.convert_datetimefield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         return converters
 
     def convert_booleanfield_value(self, value, expression, connection):
@@ -313,6 +318,25 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_uuidfield_value(self, value, expression, connection):
         if value is not None:
             value = uuid.UUID(value)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL returns a timedelta from INTERVAL operations as a decimal
+            # (representing microseconds) or as a string in some cases
+            if isinstance(value, int):
+                # If it's an integer, it's microseconds from the database
+                return datetime.timedelta(microseconds=value)
+            # If it's a string or decimal, parse it
+            if not isinstance(value, datetime.timedelta):
+                # Try to convert to microseconds
+                if isinstance(value, decimal.Decimal):
+                    return datetime.timedelta(microseconds=int(value))
+                # If it's a string representation of time
+                if isinstance(value, str):
+                    parsed = parse_duration(value)
+                    if parsed is not None:
+                        return parsed
         return value
 
     def binary_placeholder_sql(self, value):

@@ -273,6 +273,8 @@ class DatabaseOperations(BaseDatabaseOperations):
             converters.append(self.get_decimalfield_converter(expression))
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type in ('NullBooleanField', 'BooleanField'):
             converters.append(self.convert_booleanfield_value)
         return converters
@@ -295,6 +297,18 @@ class DatabaseOperations(BaseDatabaseOperations):
         if value is not None:
             if not isinstance(value, datetime.time):
                 value = parse_time(value)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # If it's an integer, it's microseconds from the database
+            if isinstance(value, int):
+                return datetime.timedelta(microseconds=value)
+            # If it's a string, it's from a duration expression like
+            # F('duration_field') + timedelta, which returns a string
+            if isinstance(value, str):
+                from django.utils.dateparse import parse_duration
+                return parse_duration(value)
         return value
 
     def get_decimalfield_converter(self, expression):
