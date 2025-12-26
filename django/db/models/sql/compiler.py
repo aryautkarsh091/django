@@ -1405,8 +1405,13 @@ class SQLInsertCompiler(SQLCompiler):
 
 
 class SQLDeleteCompiler(SQLCompiler):
-    @cached_property
+    @property
     def single_alias(self):
+        # Ensure the table is initialized before checking aliases.
+        # This prevents the common case of Model.objects.all().delete()
+        # from incorrectly using a subquery when a simple DELETE would work.
+        if all(self.query.alias_refcount.get(t, 0) == 0 for t in self.query.alias_map):
+            self.query.get_initial_alias()
         return sum(self.query.alias_refcount[t] > 0 for t in self.query.alias_map) == 1
 
     def _as_sql(self, query):

@@ -703,3 +703,21 @@ class FastDeleteTests(TestCase):
         referer = Referrer.objects.create(origin=origin, unique_field=42)
         with self.assertNumQueries(2):
             referer.delete()
+
+    def test_delete_all_no_subquery(self):
+        """
+        Test that Model.objects.all().delete() generates a simple DELETE
+        without a subquery for performance (regression test for #31498).
+        """
+        from django.db.models.sql.subqueries import DeleteQuery
+        from django.db.models.sql.compiler import SQLDeleteCompiler
+
+        # Create a delete query for all objects
+        delete_query = DeleteQuery(R)
+        compiler = SQLDeleteCompiler(delete_query, connection, connection.alias)
+        sql, params = compiler.as_sql()
+
+        # The SQL should be a simple "DELETE FROM table"
+        # without "WHERE id IN (SELECT ...)"
+        self.assertIn('DELETE FROM', sql.upper())
+        self.assertNotIn('SELECT', sql.upper())
