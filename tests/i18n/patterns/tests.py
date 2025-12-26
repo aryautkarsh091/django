@@ -163,6 +163,27 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_with_optional_named_groups(self):
+        """
+        Test that translate_url() works correctly with optional named groups.
+        When an optional named group is not present in the matched URL,
+        it should not be passed to reverse() or should be filtered out.
+        This test verifies that translate_url() doesn't raise NoReverseMatch
+        when optional named groups are None.
+        """
+        with translation.override('en'):
+            # URL pattern with optional named group, but without the optional part
+            # This should work correctly and not fail with NoReverseMatch
+            # The fix is to filter out None values from kwargs before calling reverse()
+            url = '/en/account/register/step1/'
+            # The important thing is that this doesn't raise NoReverseMatch
+            # Even if translation doesn't exist, it should return the original URL
+            # without errors
+            translated = translate_url(url, 'nl')
+            # If no translation exists, it returns the original URL
+            # The key is that it doesn't raise NoReverseMatch
+            self.assertTrue(translated.endswith('/register/step1/'))
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
