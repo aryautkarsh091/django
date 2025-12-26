@@ -1015,6 +1015,45 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_explicit_parent_link_with_multiple_o2o(self):
+        # Test that when a model has multiple OneToOneFields to the same parent,
+        # the field with explicit parent_link=True is correctly identified
+        # regardless of field declaration order.
+        class Document(models.Model):
+            pass
+
+        # Test case 1: parent_link field declared first
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking1', on_delete=models.PROTECT
+            )
+
+        # Test case 2: parent_link field declared last
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking2', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # Test case 3: custom parent_link field name
+        class Picking3(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking3', on_delete=models.PROTECT
+            )
+            my_parent = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # Verify all models have correct parent link
+        self.assertEqual(Picking1._meta.parents[Document].name, 'document_ptr')
+        self.assertEqual(Picking2._meta.parents[Document].name, 'document_ptr')
+        self.assertEqual(Picking3._meta.parents[Document].name, 'my_parent')
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')

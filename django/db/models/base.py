@@ -204,7 +204,16 @@ class ModelBase(type):
             for field in base._meta.local_fields:
                 if isinstance(field, OneToOneField):
                     related = resolve_relation(new_class, field.remote_field.model)
-                    parent_links[make_model_tuple(related)] = field
+                    parent_key = make_model_tuple(related)
+                    # Only use this field as a parent link if:
+                    # 1. It explicitly has parent_link=True, OR
+                    # 2. There's no existing parent link for this model yet
+                    # This ensures that explicit parent_link=True fields take
+                    # precedence regardless of field declaration order.
+                    if field.remote_field.parent_link:
+                        parent_links[parent_key] = field
+                    elif parent_key not in parent_links:
+                        parent_links[parent_key] = field
 
         # Track fields inherited from base models.
         inherited_attributes = set()
