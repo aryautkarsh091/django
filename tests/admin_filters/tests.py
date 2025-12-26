@@ -591,6 +591,98 @@ class ListFiltersTests(TestCase):
         expected = [(self.john.pk, 'John Blue'), (self.jack.pk, 'Jack Red')]
         self.assertEqual(filterspec.lookup_choices, expected)
 
+    def test_relatedfieldlistfilter_foreignkey_model_meta_ordering(self):
+        """
+        RelatedFieldListFilter should fall back to Model._meta.ordering
+        when no ModelAdmin ordering is defined.
+        """
+        # Create additional departments to test ordering
+        Department.objects.create(code='MKT', description='Marketing')
+        Department.objects.create(code='ACC', description='Accounting')
+
+        class BookAdminWithoutEmployeeOrdering(ModelAdmin):
+            list_filter = ('employee__department',)
+
+        modeladmin = BookAdminWithoutEmployeeOrdering(Book, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Departments should be ordered by description (Model._meta.ordering)
+        # Accounting, Design, Development, Marketing (alphabetically)
+        acc_dept = Department.objects.get(code='ACC')
+        mkt_dept = Department.objects.get(code='MKT')
+        expected = [
+            (acc_dept.code, str(acc_dept)),
+            (self.design.code, str(self.design)),
+            (self.dev.code, str(self.dev)),
+            (mkt_dept.code, str(mkt_dept)),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering(self):
+        """
+        RelatedOnlyFieldListFilter should respect ModelAdmin.ordering.
+        """
+        class EmployeeAdminWithOrdering(ModelAdmin):
+            ordering = ('name',)
+
+        class BookAdmin(ModelAdmin):
+            list_filter = (('employee', RelatedOnlyFieldListFilter),)
+
+        # Assign employees to books
+        self.djangonaut_book.employee = self.jack
+        self.djangonaut_book.save()
+        self.bio_book.employee = self.john
+        self.bio_book.save()
+
+        site.register(Employee, EmployeeAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(Employee))
+        modeladmin = BookAdmin(Book, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        expected = [(self.jack.pk, 'Jack Red'), (self.john.pk, 'John Blue')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_model_meta_ordering(self):
+        """
+        RelatedOnlyFieldListFilter should fall back to Model._meta.ordering
+        when no ModelAdmin ordering is defined.
+        """
+        # Create books with different departments
+        dept_acc = Department.objects.create(code='ACC', description='Accounting')
+        dept_mkt = Department.objects.create(code='MKT', description='Marketing')
+
+        emp_acc = Employee.objects.create(name='Alice', department=dept_acc)
+        emp_mkt = Employee.objects.create(name='Mike', department=dept_mkt)
+
+        self.djangonaut_book.employee = emp_acc
+        self.djangonaut_book.save()
+        self.bio_book.employee = emp_mkt
+        self.bio_book.save()
+
+        class BookAdmin(ModelAdmin):
+            list_filter = (('employee__department', RelatedOnlyFieldListFilter),)
+
+        modeladmin = BookAdmin(Book, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Departments should be ordered by description (Model._meta.ordering)
+        expected = [
+            (dept_acc.code, str(dept_acc)),
+            (dept_mkt.code, str(dept_mkt)),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
     def test_relatedfieldlistfilter_manytomany(self):
         modeladmin = BookAdmin(Book, site)
 
@@ -1185,13 +1277,14 @@ class ListFiltersTests(TestCase):
         self.assertIs(choices[0]['selected'], True)
         self.assertEqual(choices[0]['query_string'], '?')
 
-        self.assertEqual(choices[1]['display'], 'Development')
+        # Departments are ordered by description (Meta.ordering)
+        self.assertEqual(choices[1]['display'], 'Design')
         self.assertIs(choices[1]['selected'], False)
-        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DEV')
+        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DSN')
 
-        self.assertEqual(choices[2]['display'], 'Design')
+        self.assertEqual(choices[2]['display'], 'Development')
         self.assertIs(choices[2]['selected'], False)
-        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DSN')
+        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DEV')
 
         # Filter by Department=='Development' --------------------------------
 
@@ -1211,13 +1304,14 @@ class ListFiltersTests(TestCase):
         self.assertIs(choices[0]['selected'], False)
         self.assertEqual(choices[0]['query_string'], '?')
 
-        self.assertEqual(choices[1]['display'], 'Development')
-        self.assertIs(choices[1]['selected'], True)
-        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DEV')
+        # Departments are ordered by description (Meta.ordering)
+        self.assertEqual(choices[1]['display'], 'Design')
+        self.assertIs(choices[1]['selected'], False)
+        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DSN')
 
-        self.assertEqual(choices[2]['display'], 'Design')
-        self.assertIs(choices[2]['selected'], False)
-        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DSN')
+        self.assertEqual(choices[2]['display'], 'Development')
+        self.assertIs(choices[2]['selected'], True)
+        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DEV')
 
     def test_lookup_with_dynamic_value(self):
         """
