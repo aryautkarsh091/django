@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -262,6 +262,34 @@ class Collector:
             for obj in instances:
                 yield model, obj
 
+    def get_combined_fast_deletes(self):
+        """
+        Combine fast delete queries by table to reduce the number of database
+        roundtrips. Multiple DELETE queries for the same table can be combined
+        into a single query using OR.
+
+        Returns a list of querysets with combined WHERE clauses.
+        """
+        # Group querysets by model
+        deletes_by_model = defaultdict(list)
+        for qs in self.fast_deletes:
+            deletes_by_model[qs.model].append(qs)
+
+        combined = []
+        for model, querysets in deletes_by_model.items():
+            if len(querysets) == 1:
+                # No need to combine, just use the original queryset
+                combined.append(querysets[0])
+            else:
+                # Combine multiple querysets for the same model using OR
+                # The | operator on QuerySet performs an OR operation
+                combined_qs = querysets[0]
+                for qs in querysets[1:]:
+                    combined_qs = combined_qs | qs
+                combined.append(combined_qs)
+
+        return combined
+
     def sort(self):
         sorted_models = []
         concrete_models = set()
@@ -309,8 +337,8 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
+            # fast deletes - combine queries by table to reduce roundtrips
+            for qs in self.get_combined_fast_deletes():
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 

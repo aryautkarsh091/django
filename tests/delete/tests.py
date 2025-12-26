@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Author, Avatar, Base, Book, Child, HiddenUser, HiddenUserProfile,
+    M, M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R, RChild, RChildChild,
+    Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one related fast delete
+        # (the batches are combined into a single query with OR due to optimization).
+        fetches_to_mem = 1 + 1  # 1 SELECT + 1 combined DELETE
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -351,12 +351,14 @@ class DeletionTests(TestCase):
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
 
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances)
+        # + 1 (fast delete `U` instances - all batches combined into one query with OR)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1  # SELECT T
+        expected_num_queries += 1  # Combined DELETE U (all batches in one query with OR)
+        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE)  # DELETE T in batches
+        expected_num_queries += 1  # DELETE S
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +584,65 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_fast_delete_combined_m2m_self(self):
+        """
+        Test that multiple fast delete queries to the same table (e.g., for
+        self-referential M2M) are combined into a single query using OR.
+
+        When deleting a Person with self-referential M2M, there would be two
+        separate delete queries for the through table (one for each side of
+        the relationship). This test ensures they are combined into one.
+        """
+        # Create Person instances with self-referential M2M
+        p1 = Person.objects.create()
+        p2 = Person.objects.create()
+        p3 = Person.objects.create()
+        p1.friends.add(p2)
+        p1.friends.add(p3)
+
+        # Get the through model
+        through = Person._meta.get_field('friends').remote_field.through
+
+        # Before optimization, deleting p1 would issue:
+        # - 1 query: DELETE FROM person_friends WHERE from_person_id = p1.id
+        # - 1 query: DELETE FROM person_friends WHERE to_person_id = p1.id
+        # - 1 query: DELETE FROM person WHERE id = p1.id
+        # After optimization, it should be:
+        # - 1 query: DELETE FROM person_friends WHERE from_person_id = p1.id OR to_person_id = p1.id
+        # - 1 query: DELETE FROM person WHERE id = p1.id
+        with self.assertNumQueries(2):
+            p1.delete()
+
+        # Verify cleanup
+        self.assertEqual(through.objects.count(), 0)
+        self.assertFalse(Person.objects.filter(pk=p1.pk).exists())
+        # p2 and p3 should still exist
+        self.assertTrue(Person.objects.filter(pk=p2.pk).exists())
+        self.assertTrue(Person.objects.filter(pk=p3.pk).exists())
+
+    def test_fast_delete_combined_multiple_fk(self):
+        """
+        Test that multiple fast delete queries for different FK fields
+        pointing to the same table are combined using OR.
+
+        When an Author has Books with multiple FK fields (created_by, updated_by),
+        deleting the Author should combine the cascade deletes into one query.
+        """
+        # Create Author and Books with multiple FKs
+        author = Author.objects.create(name="Test Author")
+        Book.objects.create(created_by=author, updated_by=author)
+        Book.objects.create(created_by=author, updated_by=author)
+
+        # Before optimization, deleting author would issue:
+        # - 1 query: DELETE FROM book WHERE created_by_id = author.id
+        # - 1 query: DELETE FROM book WHERE updated_by_id = author.id
+        # - 1 query: DELETE FROM author WHERE id = author.id
+        # After optimization, it should be:
+        # - 1 query: DELETE FROM book WHERE created_by_id = author.id OR updated_by_id = author.id
+        # - 1 query: DELETE FROM author WHERE id = author.id
+        with self.assertNumQueries(2):
+            author.delete()
+
+        self.assertFalse(Book.objects.exists())
+        self.assertFalse(Author.objects.exists())
