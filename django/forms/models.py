@@ -32,6 +32,11 @@ def construct_instance(form, instance, fields=None, exclude=None):
     """
     Construct and return a model instance from the bound ``form``'s
     ``cleaned_data``, but do not save the returned instance to the database.
+
+    Fields present in ``cleaned_data`` will be used to update the instance,
+    even if they are not declared in the form's ``fields`` or have default
+    values on the model. This allows derived field values to be set in the
+    form's clean() method.
     """
     from django.db import models
     opts = instance._meta
@@ -39,16 +44,26 @@ def construct_instance(form, instance, fields=None, exclude=None):
     cleaned_data = form.cleaned_data
     file_field_list = []
     for f in opts.fields:
-        if not f.editable or isinstance(f, models.AutoField) \
-                or f.name not in cleaned_data:
+        if not f.editable or isinstance(f, models.AutoField):
             continue
+        # Skip processing if the field is not in cleaned_data at all
+        if f.name not in cleaned_data:
+            continue
+        # Skip fields not in Meta.fields, but allow fields that are in
+        # cleaned_data even if not in form.fields (e.g., set in clean()).
         if fields is not None and f.name not in fields:
-            continue
+            # The field is not in Meta.fields. Skip it unless it's in
+            # cleaned_data but not in form.fields (added in clean()).
+            if f.name in form.fields:
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
+        # However, if the field is in cleaned_data but not in the form's fields
+        # (e.g., set in clean()), always use the value from cleaned_data.
         if (f.has_default() and
+                f.name in form.fields and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
             continue
         # Defer saving file-type fields until after the other fields, so a

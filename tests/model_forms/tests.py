@@ -704,6 +704,74 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        Test that cleaned_data can override model field defaults even when
+        the field is not in the POST data. This allows derived fields to
+        be set in the form's clean() method.
+        """
+        class PubForm(forms.ModelForm):
+            # Only include title in the form
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Derive the mode value from title (contrived example)
+                # This field is not in the form but should still be set from cleaned_data
+                if 'title' in cleaned_data:
+                    # Set mode to 'de' (delayed) if title contains 'urgent', otherwise 'di' (direct)
+                    cleaned_data['mode'] = 'de' if 'urgent' in cleaned_data['title'].lower() else 'di'
+                return cleaned_data
+
+        # Test that cleaned_data value is used even though mode has a default
+        mf1 = PubForm({'title': 'Urgent News'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # Should use the value from cleaned_data ('de'), not the default ('di')
+        self.assertEqual(m1.mode, 'de')
+
+        mf2 = PubForm({'title': 'Regular News'})
+        self.assertEqual(mf2.errors, {})
+        m2 = mf2.save(commit=False)
+        # Should use the value from cleaned_data ('di')
+        self.assertEqual(m2.mode, 'di')
+
+    def test_cleaned_data_overrides_default_with_field_in_form(self):
+        """
+        Test that cleaned_data values are respected even when the field
+        has a default value and is also included in the form fields.
+        This ensures the fix doesn't break normal field behavior.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override mode in clean() even though it's a form field
+                if cleaned_data.get('mode') == 'di':
+                    cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # When mode is submitted but overridden in clean()
+        mf1 = PubForm({'title': 'News', 'mode': 'di'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # Should use the overridden value from cleaned_data
+        self.assertEqual(m1.mode, 'de')
+
+        # When mode field is omitted from POST data
+        mf2 = PubForm({'title': 'News'})
+        self.assertEqual(mf2.errors, {})
+        m2 = mf2.save(commit=False)
+        # Should use the default value since field was omitted and clean() didn't set it
+        self.assertEqual(m2.mode, 'di')
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
