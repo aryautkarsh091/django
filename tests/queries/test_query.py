@@ -113,3 +113,45 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_list_type_preserved(self):
+        """
+        resolve_lookup_value() should preserve the input iterable type.
+        Lists should remain lists, tuples should remain tuples.
+        """
+        query = Query(Item)
+        # Test with list input
+        list_value = [1, 2, 3]
+        resolved = query.resolve_lookup_value(list_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [1, 2, 3])
+
+        # Test with tuple input
+        tuple_value = (1, 2, 3)
+        resolved = query.resolve_lookup_value(tuple_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, (1, 2, 3))
+
+        # Test with list containing F expressions
+        list_with_f = [F('id'), 2, 3]
+        resolved = query.resolve_lookup_value(list_with_f, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(len(resolved), 3)
+
+        # Test with tuple containing F expressions
+        tuple_with_f = (F('id'), 2, 3)
+        resolved = query.resolve_lookup_value(tuple_with_f, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(len(resolved), 3)
+
+        # Test with empty list
+        empty_list = []
+        resolved = query.resolve_lookup_value(empty_list, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [])
+
+        # Test with empty tuple
+        empty_tuple = ()
+        resolved = query.resolve_lookup_value(empty_tuple, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, ())
