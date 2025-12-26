@@ -387,3 +387,32 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_jsonfield_display_for_field(self):
+        """
+        JSONField values should be displayed as valid JSON in admin.
+        Regression test for readonly JSONField display issue.
+        """
+        field = models.JSONField()
+
+        # Test dict - should use double quotes, not single quotes
+        display_value = display_for_field({"foo": "bar"}, field, self.empty_value)
+        self.assertIn('"foo"', display_value)
+        self.assertIn('"bar"', display_value)
+
+        # Test nested structure
+        display_value = display_for_field(
+            {"nested": {"key": "value"}, "list": [1, 2, 3]},
+            field,
+            self.empty_value
+        )
+        self.assertIn('"nested"', display_value)
+        self.assertIn('"key"', display_value)
+
+        # Test list
+        display_value = display_for_field([1, 2, 3], field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test None
+        display_value = display_for_field(None, field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
