@@ -254,6 +254,63 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group_option(self):
+        """
+        Options in a required mutually exclusive group should work when
+        passed as keyword arguments to call_command().
+        """
+        out = StringIO()
+        # Test with shop_id
+        management.call_command('mutually_exclusive_required', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', shop_name='foo', stdout=out)
+        self.assertIn('shop_name=foo', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_with_string_args(self):
+        """
+        Options in a required mutually exclusive group should work when
+        passed as string arguments to call_command().
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', '--shop=bar', stdout=out)
+        self.assertIn('shop_name=bar', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_missing(self):
+        """
+        A required mutually exclusive group should raise an error when
+        no option from the group is provided.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive_required')
+
+    def test_call_command_with_optional_mutually_exclusive_group(self):
+        """
+        Options in an optional mutually exclusive group should work when
+        passed as keyword arguments to call_command().
+        """
+        # Test with mode_a
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', mode_a=True, stdout=out)
+        self.assertIn('mode_a=True', out.getvalue())
+
+        # Test with mode_b
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', mode_b=True, stdout=out)
+        self.assertIn('mode_b=True', out.getvalue())
+
+        # Test with no mode (should not raise an error)
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', stdout=out)
+        self.assertIn('no mode specified', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """

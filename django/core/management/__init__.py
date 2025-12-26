@@ -129,13 +129,45 @@ def call_command(command_name, *args, **options):
             else:
                 yield opt
 
+    def get_mutually_exclusive_groups(parser):
+        # Get mutually exclusive groups from parser and sub-parsers.
+        for group in parser._mutually_exclusive_groups:
+            yield group
+        for opt in parser._actions:
+            if isinstance(opt, _SubParsersAction):
+                for sub_opt in opt.choices.values():
+                    yield from get_mutually_exclusive_groups(sub_opt)
+
     parser_actions = list(get_actions(parser))
+    # Collect all destinations that are part of mutually exclusive groups
+    mutually_exclusive_group_dests = set()
+    for group in get_mutually_exclusive_groups(parser):
+        for action in group._group_actions:
+            mutually_exclusive_group_dests.add(action.dest)
+
     # Any required arguments which are passed in via **options must be passed
     # to parse_args().
     parse_args += [
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle arguments in mutually exclusive groups (both required and optional).
+    # All options from these groups must be passed to parse_args() to allow
+    # argparse to validate mutual exclusion.
+    for group in get_mutually_exclusive_groups(parser):
+        group_options_provided = [
+            action for action in group._group_actions
+            if action.dest in arg_options and action.option_strings
+        ]
+        # Add all provided options from this group to parse_args
+        for action in group_options_provided:
+            if action.nargs == 0:
+                # For store_true/store_false/store_const actions, pass the flag without a value
+                parse_args.append(min(action.option_strings))
+            else:
+                parse_args.append(
+                    '{}={}'.format(min(action.option_strings), arg_options[action.dest])
+                )
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
