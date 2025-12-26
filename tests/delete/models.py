@@ -126,3 +126,14 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+# Models for testing field optimization during deletion
+class Origin(models.Model):
+    name = models.CharField(max_length=50)
+
+
+class Referenced(models.Model):
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    # This is a large field that should NOT be fetched during deletion
+    large_data = models.TextField()

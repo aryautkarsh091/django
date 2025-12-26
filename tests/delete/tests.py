@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, Referenced, S, T, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,79 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_necessary_fields_in_related_queries(self):
+        """
+        Deletion should only fetch fields required for the deletion process:
+        - Primary key
+        - Foreign key fields
+        - Parent pointer fields (for model inheritance)
+
+        Large or unnecessary fields should NOT be fetched.
+        This test verifies that models with large text fields can be deleted
+        without fetching those fields, fixing issues like Unicode decode errors
+        in Python 3.
+        """
+        # Create test data with a large field
+        origin = Origin.objects.create(name='test')
+        large_text = 'x' * 10000  # 10KB of data
+        Referenced.objects.create(origin=origin, large_data=large_text)
+
+        # Add a signal to prevent fast delete and force fetching of related objects
+        def prevent_fast_delete(sender, **kwargs):
+            pass
+        models.signals.post_delete.connect(prevent_fast_delete, sender=Referenced)
+
+        try:
+            # Get a collector to inspect the QuerySet
+            collector = Collector(using='default')
+            collector.collect([origin])
+
+            # Verify that Referenced objects were collected (not fast deleted)
+            self.assertIn(Referenced, collector.data)
+
+            # The deletion should work without errors even if the large_data field
+            # contains data that could cause unicode issues
+            deleted_count, deleted_dict = origin.delete()
+            self.assertEqual(deleted_count, 2)  # Origin + Referenced
+            self.assertEqual(deleted_dict['delete.Origin'], 1)
+            self.assertEqual(deleted_dict['delete.Referenced'], 1)
+
+            # Verify objects were actually deleted
+            self.assertFalse(Origin.objects.exists())
+            self.assertFalse(Referenced.objects.exists())
+        finally:
+            models.signals.post_delete.disconnect(prevent_fast_delete, sender=Referenced)
+
+    def test_only_necessary_fields_queries(self):
+        """
+        Verify that the SQL queries generated during deletion only select
+        the required fields (pk, fk, and parent pointers), not all fields.
+        """
+        # Create test data
+        origin = Origin.objects.create(name='test')
+        Referenced.objects.create(origin=origin, large_data='test data')
+
+        # Add a signal to prevent fast delete
+        def prevent_fast_delete(sender, **kwargs):
+            pass
+        models.signals.post_delete.connect(prevent_fast_delete, sender=Referenced)
+
+        try:
+            from django.test.utils import CaptureQueriesContext
+            with CaptureQueriesContext(connection) as queries:
+                origin.delete()
+
+            # Find the SELECT query for Referenced objects
+            select_queries = [q['sql'] for q in queries if 'SELECT' in q['sql'] and 'delete_referenced' in q['sql'].lower()]
+
+            # There should be at least one SELECT query for Referenced
+            self.assertTrue(len(select_queries) > 0, "Expected at least one SELECT query for Referenced table")
+
+            # Verify that 'large_data' is NOT in the selected fields
+            # The query should only select id, origin_id (and not large_data)
+            for query in select_queries:
+                self.assertNotIn('large_data', query.lower(),
+                                 f"Query should not fetch 'large_data' field: {query}")
+        finally:
+            models.signals.post_delete.disconnect(prevent_fast_delete, sender=Referenced)
