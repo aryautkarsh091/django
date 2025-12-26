@@ -28,11 +28,11 @@ from .fields import (
 from .models import (
     Author, AuthorCharFieldWithIndex, AuthorTextFieldWithIndex,
     AuthorWithDefaultHeight, AuthorWithEvenLongerName, AuthorWithIndexedName,
-    AuthorWithIndexedNameAndBirthday, AuthorWithUniqueName,
-    AuthorWithUniqueNameAndBirthday, Book, BookForeignObj, BookWeak,
-    BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug, IntegerPK,
-    Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest, TagUniqueRename,
-    Thing, UniqueTest, new_apps,
+    AuthorWithIndexedNameAndBirthday, AuthorWithIndexAndUniqueTogether,
+    AuthorWithUniqueName, AuthorWithUniqueNameAndBirthday, Book, BookForeignObj,
+    BookWeak, BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug,
+    IntegerPK, Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest,
+    TagUniqueRename, Thing, UniqueTest, new_apps,
 )
 
 
@@ -2244,6 +2244,60 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
+
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Tests removing index_together when the same fields have unique_together.
+        Regression test for #29082.
+        """
+        # Create the table with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithIndexAndUniqueTogether)
+
+        # Get initial constraints
+        constraints = self.get_constraints(AuthorWithIndexAndUniqueTogether._meta.db_table)
+
+        # Find the unique constraint and the index constraint
+        unique_constraint = None
+        index_constraint = None
+        for name, details in constraints.items():
+            if details['columns'] == ['name', 'birthday']:
+                if details['unique']:
+                    unique_constraint = name
+                elif details['index'] and not details['unique']:
+                    index_constraint = name
+
+        # Both constraints should exist
+        self.assertIsNotNone(unique_constraint, "Unique constraint should exist")
+        self.assertIsNotNone(index_constraint, "Index constraint should exist")
+
+        # Remove index_together (should only remove the index, not the unique constraint)
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithIndexAndUniqueTogether,
+                [['name', 'birthday']],
+                []
+            )
+
+        # Check constraints after removal
+        constraints = self.get_constraints(AuthorWithIndexAndUniqueTogether._meta.db_table)
+
+        # The unique constraint should still exist
+        self.assertIn(unique_constraint, constraints, "Unique constraint should still exist")
+
+        # The index constraint should be removed
+        if index_constraint:
+            self.assertNotIn(index_constraint, constraints, "Index constraint should be removed")
+
+        # Verify that only the unique constraint remains on these columns
+        remaining_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday']
+        ]
+        self.assertEqual(len(remaining_constraints), 1,
+                        "Only unique constraint should remain on the columns")
+        self.assertTrue(constraints[remaining_constraints[0]]['unique'],
+                       "The remaining constraint should be unique")
 
     @isolate_apps('schema')
     def test_db_table(self):
