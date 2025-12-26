@@ -94,7 +94,9 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # When decimal_pos is specified, very small numbers should return
+            # zeros instead of scientific notation.
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
@@ -111,3 +113,38 @@ class TestNumberFormat(SimpleTestCase):
 
         price = EuroDecimal('1.23')
         self.assertEqual(nformat(price, ','), '€ 1,23')
+
+    def test_small_decimal_with_decimal_pos(self):
+        """
+        When decimal_pos is specified, very small numbers that would be
+        represented as zero with the given precision should return zeros
+        instead of scientific notation.
+        """
+        # Test the boundary at 200 digits
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=2), '0.00')
+
+        # Test negative numbers
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('-1e-300'), '.', decimal_pos=3), '-0.000')
+
+        # Test with different decimal_pos values
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=5), '0.00000')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
+
+        # Test numbers that can still be represented with given precision
+        self.assertEqual(nformat(Decimal('1e-10'), '.', decimal_pos=10), '0.0000000001')
+        self.assertEqual(nformat(Decimal('1e-10'), '.', decimal_pos=15), '0.000000000100000')
+
+        # Without decimal_pos, should still use scientific notation
+        self.assertEqual(nformat(Decimal('1e-200'), '.'), '1e-200')
+        self.assertEqual(nformat(Decimal('1e-300'), '.'), '1e-300')
+
+        # Test with different decimal separator
+        self.assertEqual(nformat(Decimal('1e-200'), ',', decimal_pos=2), '0,00')
+
+        # Large numbers should still use scientific notation
+        self.assertEqual(nformat(Decimal('9e201'), '.', decimal_pos=2), '9.00e+201')
+        self.assertEqual(nformat(Decimal('9e9999'), '.', decimal_pos=3), '9.000e+9999')
