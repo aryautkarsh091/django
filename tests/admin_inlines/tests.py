@@ -6,7 +6,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from .admin import InnerInline, site as admin_site
+from .admin import BookInline, InnerInline, site as admin_site
 from .models import (
     Author, BinaryTree, Book, Chapter, Child, ChildModel1, ChildModel2,
     Fashionista, FootNote, Holder, Holder2, Holder3, Holder4, Inner, Inner2,
@@ -977,3 +977,86 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+class TestAutoCreatedInlinePermissions(TestDataMixin, TestCase):
+    """
+    Test permissions for auto-created ManyToManyField inlines (ticket #8060).
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.author = Author.objects.create(name='Test Author')
+        cls.book = Book.objects.create(name='Test Book')
+
+        # Create a user with only view permission on Book
+        cls.view_user = User.objects.create_user(
+            username='view_user',
+            password='secret',
+            email='view@example.com'
+        )
+
+        # Create a user with change permission on Book
+        cls.change_user = User.objects.create_user(
+            username='change_user',
+            password='secret',
+            email='change@example.com'
+        )
+
+        # Get the content type for Book
+        book_ct = ContentType.objects.get_for_model(Book)
+
+        # Add view permission to view_user
+        view_permission = Permission.objects.get(
+            content_type=book_ct,
+            codename='view_book'
+        )
+        cls.view_user.user_permissions.add(view_permission)
+
+        # Add change permission to change_user
+        change_permission = Permission.objects.get(
+            content_type=book_ct,
+            codename='change_book'
+        )
+        cls.change_user.user_permissions.add(change_permission)
+
+    def test_auto_created_inline_permissions_with_view_only(self):
+        """
+        Users with only view permission on the related model should not be able
+        to add, change, or delete auto-created ManyToMany inline relationships.
+        """
+        factory = RequestFactory()
+        request = factory.get('/')
+        request.user = self.view_user
+
+        # BookInline is a TabularInline for Author.books.through (auto-created)
+        inline = BookInline(Author, admin_site)
+
+        # User with only view permission should NOT have add/change/delete permissions
+        self.assertFalse(inline.has_add_permission(request, self.author))
+        self.assertFalse(inline.has_change_permission(request, self.author))
+        self.assertFalse(inline.has_delete_permission(request, self.author))
+
+        # But should have view permission
+        self.assertTrue(inline.has_view_permission(request, self.author))
+
+    def test_auto_created_inline_permissions_with_change(self):
+        """
+        Users with change permission on the related model should be able to
+        add, change, and delete auto-created ManyToMany inline relationships.
+        """
+        factory = RequestFactory()
+        request = factory.get('/')
+        request.user = self.change_user
+
+        # BookInline is a TabularInline for Author.books.through (auto-created)
+        inline = BookInline(Author, admin_site)
+
+        # User with change permission should have add/change/delete permissions
+        self.assertTrue(inline.has_add_permission(request, self.author))
+        self.assertTrue(inline.has_change_permission(request, self.author))
+        self.assertTrue(inline.has_delete_permission(request, self.author))
+
+        # And should have view permission
+        self.assertTrue(inline.has_view_permission(request, self.author))
