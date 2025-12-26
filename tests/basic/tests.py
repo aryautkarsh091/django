@@ -139,6 +139,46 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        When saving a new instance with an explicit pk value where the pk field
+        has a default, an UPDATE should be attempted first (not skipped), then
+        an INSERT if the UPDATE fails. This is important for cases like:
+        1. Re-saving an existing object with a new instance
+        2. Loading fixtures multiple times with loaddata
+        """
+        # Create an initial object
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        pk_val = obj1.pk
+
+        # Create a new instance with an explicit pk value (same as obj1)
+        # This should attempt UPDATE first (which will succeed), not INSERT
+        obj2 = PrimaryKeyWithDefault(uuid=pk_val)
+        with self.assertNumQueries(1):  # Should be 1 UPDATE, not INSERT
+            obj2.save()
+
+        # Verify only one object exists in the database
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, pk_val)
+
+    def test_save_primary_with_default_and_explicit_pk_new(self):
+        """
+        When saving a new instance with an explicit pk value that doesn't
+        exist in the database, it should attempt UPDATE first (which will fail),
+        then INSERT.
+        """
+        import uuid
+        new_uuid = uuid.uuid4()
+
+        obj = PrimaryKeyWithDefault(uuid=new_uuid)
+        # Should attempt UPDATE first (0 rows affected), then INSERT
+        with self.assertNumQueries(2):
+            obj.save()
+
+        # Verify the object was created with the explicit pk
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, new_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

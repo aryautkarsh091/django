@@ -399,6 +399,8 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If true, the primary key was set explicitly by the user (not from a default).
+    pk_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -414,6 +416,16 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+
+        # Track if pk is explicitly set
+        pk_field = opts.pk
+        self._state.pk_set = bool(
+            pk_field.attname in kwargs or
+            pk_field.name in kwargs or
+            'pk' in kwargs or
+            (args and len(args) > 0 and opts.concrete_fields and
+             opts.concrete_fields[0] == pk_field)
+        )
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -513,6 +525,9 @@ class Model(metaclass=ModelBase):
         new = cls(*values)
         new._state.adding = False
         new._state.db = db
+        # pk_set should be True for instances loaded from the database
+        # since they have an explicit pk value from the database
+        new._state.pk_set = True
         return new
 
     def __repr__(self):
@@ -851,6 +866,7 @@ class Model(metaclass=ModelBase):
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
