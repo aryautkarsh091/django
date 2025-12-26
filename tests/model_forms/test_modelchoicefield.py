@@ -3,7 +3,7 @@ import datetime
 from django import forms
 from django.core.validators import ValidationError
 from django.forms.models import ModelChoiceIterator
-from django.forms.widgets import CheckboxSelectMultiple
+from django.forms.widgets import CheckboxSelectMultiple, RadioSelect
 from django.template import Context, Template
 from django.test import TestCase
 
@@ -353,3 +353,78 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_no_empty_option_when_required(self):
+        """
+        RadioSelect widget should not present a blank option when field is required.
+        Unlike select widgets where a blank option is idiomatic, RadioSelect has
+        an inherent unfilled state.
+        """
+        # Required field with RadioSelect should not have empty label
+        f = forms.ModelChoiceField(Category.objects.all(), widget=RadioSelect, required=True)
+        self.assertIsNone(f.empty_label)
+        choices = list(f.choices)
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0], (self.c1.pk, 'Entertainment'))
+        self.assertNotIn(('', '---------'), choices)
+
+    def test_radioselect_empty_option_when_not_required(self):
+        """
+        RadioSelect widget should present a blank option when field is not required.
+        """
+        # Not required field with RadioSelect should still have empty label
+        f = forms.ModelChoiceField(Category.objects.all(), widget=RadioSelect, required=False)
+        self.assertEqual(f.empty_label, '---------')
+        choices = list(f.choices)
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
+
+    def test_select_has_empty_option_when_required(self):
+        """
+        Regular Select widget should still present a blank option when required.
+        This maintains backwards compatibility.
+        """
+        # Required field without RadioSelect should have empty label
+        f = forms.ModelChoiceField(Category.objects.all(), required=True)
+        self.assertEqual(f.empty_label, '---------')
+        choices = list(f.choices)
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
+
+    def test_radioselect_with_initial_no_empty_option(self):
+        """
+        RadioSelect with required=True and initial value should not have empty option.
+        """
+        f = forms.ModelChoiceField(
+            Category.objects.all(),
+            widget=RadioSelect,
+            required=True,
+            initial=self.c1
+        )
+        self.assertIsNone(f.empty_label)
+        choices = list(f.choices)
+        self.assertEqual(len(choices), 3)
+        self.assertNotIn(('', '---------'), choices)
+
+    def test_modelform_radioselect_blank_false(self):
+        """
+        ModelForm with RadioSelect widget for ForeignKey with blank=False
+        should not present a blank option.
+        """
+        # Create a simple test model
+        writer = Writer.objects.create(name='Test Writer')
+
+        class ArticleForm(forms.ModelForm):
+            class Meta:
+                model = Article
+                fields = ['writer']
+                widgets = {'writer': RadioSelect()}
+
+        form = ArticleForm()
+        # The writer field should not have an empty label
+        self.assertIsNone(form.fields['writer'].empty_label)
+        choices = list(form.fields['writer'].choices)
+        # Should only have one choice (the writer), no blank option
+        self.assertEqual(len(choices), 1)
+        self.assertNotIn(('', '---------'), choices)
+        self.assertEqual(choices[0][0], writer.pk)
