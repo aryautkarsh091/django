@@ -963,6 +963,11 @@ class MigrationAutodetector:
                             preserve_default = False
                     else:
                         field = new_field
+                    # Handle the case where the new field is a relation (e.g., ForeignKey)
+                    # but the old field wasn't, or the relation target changed.
+                    dependencies = []
+                    if field.remote_field and field.remote_field.model:
+                        dependencies.extend(self._get_dependencies_for_foreign_key(field))
                     self.add_operation(
                         app_label,
                         operations.AlterField(
@@ -970,7 +975,8 @@ class MigrationAutodetector:
                             name=field_name,
                             field=field,
                             preserve_default=preserve_default,
-                        )
+                        ),
+                        dependencies=dependencies,
                     )
                 else:
                     # We cannot alter between m2m and concrete fields

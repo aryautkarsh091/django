@@ -321,6 +321,17 @@ class AutodetectorTests(TestCase):
         ("author", models.ForeignKey("otherapp.Book", models.CASCADE)),
         ("name", models.CharField(max_length=100)),
     ])
+    # Model states for testing UUID to FK conversion
+    author_with_uuid_field = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("book_id", models.UUIDField(null=True, blank=True)),
+    ])
+    author_with_book_fk = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+    ])
     other_pony = ModelState("otherapp", "Pony", [
         ("id", models.AutoField(primary_key=True)),
     ])
@@ -820,6 +831,23 @@ class AutodetectorTests(TestCase):
         self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        Changing a field to a ForeignKey pointing to another app should
+        create a dependency on that app's migration.
+        """
+        # Start with a model that has a UUID field, and the Book model exists
+        changes = self.get_changes(
+            [self.author_with_uuid_field, self.book],
+            [self.author_with_book_fk, self.book]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # The alteration should have a dependency on the otherapp (Book model)
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
 
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
