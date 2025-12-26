@@ -403,6 +403,41 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domain names with non-unicode encoding.
+        When the hostname contains non-ASCII characters and the email encoding
+        is set to a non-unicode encoding (e.g., iso-8859-1), the Message-ID
+        header should use punycode encoding for the domain.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with various non-ASCII hostnames
+        test_cases = [
+            ('漢字', 'xn--p8s937b'),  # Chinese characters
+            ('正宗', 'xn--jbt908a'),  # Chinese characters
+            ('münchen.de', 'xn--mnchen-3ya.de'),  # German with umlaut
+        ]
+
+        for unicode_hostname, expected_punycode in test_cases:
+            with self.subTest(hostname=unicode_hostname):
+                # Create a new CachedDnsName instance and mock socket.getfqdn
+                with patch('django.core.mail.utils.socket.getfqdn', return_value=unicode_hostname):
+                    dns_name = CachedDnsName()
+                    # The DNS_NAME should return the punycode-encoded version
+                    self.assertEqual(str(dns_name), expected_punycode)
+
+                    # Now test that this works in email messages with non-unicode encoding
+                    with patch('django.core.mail.message.DNS_NAME', dns_name):
+                        email = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+                        email.encoding = 'iso-8859-1'
+                        # This should not raise a UnicodeEncodeError
+                        message = email.message()
+                        message_id = message['Message-ID']
+                        # The Message-ID should contain the punycode version
+                        self.assertIn(expected_punycode, message_id)
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
@@ -772,6 +807,56 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             with self.subTest(email_address=email_address):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
+
+
+class CachedDnsNameTests(SimpleTestCase):
+    """Tests for the CachedDnsName class."""
+
+    def test_ascii_hostname(self):
+        """ASCII hostnames should be returned as-is."""
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        with patch('django.core.mail.utils.socket.getfqdn', return_value='example.com'):
+            dns_name = CachedDnsName()
+            self.assertEqual(str(dns_name), 'example.com')
+
+    def test_non_ascii_hostname_to_punycode(self):
+        """Non-ASCII hostnames should be converted to punycode."""
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        test_cases = [
+            ('漢字', 'xn--p8s937b'),
+            ('正宗', 'xn--jbt908a'),
+            ('münchen.de', 'xn--mnchen-3ya.de'),
+            ('test.münchen.de', 'test.xn--mnchen-3ya.de'),
+        ]
+
+        for unicode_hostname, expected_punycode in test_cases:
+            with self.subTest(hostname=unicode_hostname):
+                with patch('django.core.mail.utils.socket.getfqdn', return_value=unicode_hostname):
+                    dns_name = CachedDnsName()
+                    result = str(dns_name)
+                    self.assertEqual(result, expected_punycode)
+                    # Verify it's ASCII-safe
+                    result.encode('ascii')
+
+    def test_cached_value(self):
+        """The DNS name should be cached after first call."""
+        from unittest.mock import Mock, patch
+        from django.core.mail.utils import CachedDnsName
+
+        mock_getfqdn = Mock(return_value='example.com')
+        with patch('django.core.mail.utils.socket.getfqdn', mock_getfqdn):
+            dns_name = CachedDnsName()
+            # First call
+            result1 = str(dns_name)
+            # Second call
+            result2 = str(dns_name)
+            # socket.getfqdn should only be called once
+            self.assertEqual(mock_getfqdn.call_count, 1)
+            self.assertEqual(result1, result2)
 
 
 @requires_tz_support
