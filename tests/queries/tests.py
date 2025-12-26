@@ -6,11 +6,12 @@ from operator import attrgetter
 
 from django.core.exceptions import EmptyResultSet, FieldError
 from django.db import DEFAULT_DB_ALIAS, connection
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.db.models.sql.constants import LOUTER
 from django.db.models.sql.where import NothingNode, WhereNode
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
+from django.utils.functional import SimpleLazyObject
 
 from .models import (
     FK1, Annotation, Article, Author, BaseA, Book, CategoryItem,
@@ -2129,6 +2130,45 @@ class SubqueryTests(TestCase):
                 ).order_by('id').distinct().values('double_id')[0:2],
             ).order_by('id').values_list('id', flat=True), [2, 4]
         )
+
+    def test_nested_subquery_with_simplelazyobject(self):
+        """
+        SimpleLazyObject should work with nested subquery annotations.
+        Regression test for issue where using SimpleLazyObject in a filter
+        with nested subquery annotations raised:
+        TypeError: int() argument must be a string, a bytes-like object or a number, not 'SimpleLazyObject'
+        """
+        # Create test data
+        category1 = NamedCategory.objects.create(name='category1')
+        category2 = NamedCategory.objects.create(name='category2')
+
+        tag1 = Tag.objects.create(name='tag1', category=category1)
+        tag2 = Tag.objects.create(name='tag2', category=category1)
+        tag3 = Tag.objects.create(name='tag3', category=category2)
+
+        # Create a nested subquery that references a category
+        category_subquery = (
+            Tag.objects.filter(name=OuterRef('name'))
+            .annotate(cat_id=Subquery(
+                NamedCategory.objects.filter(pk=OuterRef('category_id')).values('pk')
+            ))
+            .values('cat_id')
+        )
+
+        # Use SimpleLazyObject as filter value (simulates request.user pattern)
+        lazy_category_id = SimpleLazyObject(lambda: category1.pk)
+
+        # This should not raise TypeError
+        queryset = Tag.objects.annotate(
+            category_from_subquery=Subquery(category_subquery)
+        ).filter(category_from_subquery=lazy_category_id)
+
+        # Verify the queryset works and returns expected results
+        result = list(queryset)
+        self.assertEqual(len(result), 2)
+        self.assertIn(tag1, result)
+        self.assertIn(tag2, result)
+        self.assertNotIn(tag3, result)
 
 
 @skipUnlessDBFeature('allow_sliced_subqueries_with_in')
