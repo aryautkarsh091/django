@@ -79,6 +79,77 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_operator(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        table aliases (uses SimpleCol, not Col).
+        """
+        from django.db import connection
+
+        class TestModelOrOperator(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=models.Q(flag__exact=True, field_1__isnull=False) |
+                              models.Q(flag__exact=False),
+                        name='field_1_has_value_if_flag_set'
+                    ),
+                ]
+
+        # Get the constraint SQL
+        constraint = TestModelOrOperator._meta.constraints[0]
+        # Create a schema editor instance without entering context
+        editor = connection.schema_editor()
+        check_sql = constraint._get_check_sql(TestModelOrOperator, editor)
+
+        # The SQL should not contain table aliases like "table_name"."column"
+        # It should only contain column names without table prefix
+        self.assertNotIn(TestModelOrOperator._meta.db_table, check_sql)
+        # Ensure that field names are present without table prefix
+        self.assertIn('"field_1"', check_sql)
+        self.assertIn('"flag"', check_sql)
+
+    def test_check_constraint_with_nested_or_and_operators(self):
+        """
+        Test that CheckConstraint with nested OR and AND operators generates
+        SQL without table aliases consistently.
+        """
+        from django.db import connection
+
+        class TestModelNested(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            field_2 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=(
+                            models.Q(flag__exact=True, field_1__isnull=False, field_2__gt=0) |
+                            models.Q(flag__exact=False) |
+                            models.Q(field_1__isnull=True, field_2__isnull=True)
+                        ),
+                        name='complex_constraint'
+                    ),
+                ]
+
+        # Get the constraint SQL
+        constraint = TestModelNested._meta.constraints[0]
+        editor = connection.schema_editor()
+        check_sql = constraint._get_check_sql(TestModelNested, editor)
+
+        # The SQL should not contain any table aliases
+        self.assertNotIn(TestModelNested._meta.db_table, check_sql)
+        # All field references should be simple column names
+        self.assertIn('"field_1"', check_sql)
+        self.assertIn('"field_2"', check_sql)
+        self.assertIn('"flag"', check_sql)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
