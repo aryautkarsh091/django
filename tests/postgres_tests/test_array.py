@@ -1130,3 +1130,25 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_get_context(self):
+        # Regression test for issue where CheckboxInput modifies the attrs
+        # dict causing all subsequent checkboxes to be checked after the
+        # first True value is encountered.
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('name', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        expected_checked = [True, False, True, False, False]
+        for i, subwidget in enumerate(subwidgets):
+            with self.subTest(i=i):
+                has_checked_attr = 'checked' in subwidget['attrs']
+                is_checked = subwidget['attrs'].get('checked', False)
+                if expected_checked[i]:
+                    self.assertTrue(has_checked_attr, f"Widget {i} should have 'checked' attribute")
+                    self.assertTrue(is_checked, f"Widget {i} should be checked")
+                else:
+                    # When not checked, the 'checked' attribute should not be present
+                    self.assertNotIn('checked', subwidget['attrs'],
+                                     f"Widget {i} should not have 'checked' attribute")
