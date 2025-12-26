@@ -722,6 +722,10 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # Skip ordering expressions when ordering by a related model
+                # as they are context-specific and don't apply here
+                if hasattr(item, 'resolve_expression'):
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results

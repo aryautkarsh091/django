@@ -59,3 +59,27 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Models for testing the bug with expressions in Meta.ordering during multi-table inheritance
+class ParentWithExpressionOrdering(models.Model):
+    """Parent model with OrderBy expression in Meta.ordering"""
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = [OrderBy(models.F('name').desc())]
+
+
+class ChildModel(ParentWithExpressionOrdering):
+    """Child model inheriting from parent with expression ordering"""
+    description = models.CharField(max_length=200)
+
+
+class RelatedToChildModel(models.Model):
+    """Model with ForeignKey to child, ordered by that relationship"""
+    child = models.ForeignKey(ChildModel, on_delete=models.CASCADE)
+    title = models.CharField(max_length=100)
+
+    class Meta:
+        # This ordering will trigger the bug when processing
+        ordering = ['child']

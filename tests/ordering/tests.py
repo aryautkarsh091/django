@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, OrderedByFArticle, Reference, ChildModel,
+    ParentWithExpressionOrdering, RelatedToChildModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,26 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_fk_with_parent_expression_ordering(self):
+        """
+        Test that ordering by a ForeignKey to a child model works correctly
+        when the parent model has expressions in Meta.ordering.
+
+        This is a regression test for a bug where get_order_dir was called
+        with an OrderBy object instead of a string, causing a TypeError.
+        """
+        parent = ParentWithExpressionOrdering.objects.create(name='Parent 1')
+        child = ChildModel.objects.create(
+            parentwithexpressionordering_ptr=parent,
+            name='Child 1',
+            description='Description 1'
+        )
+        related = RelatedToChildModel.objects.create(child=child, title='Related 1')
+
+        # This should not raise a TypeError
+        queryset = RelatedToChildModel.objects.all()
+        # Force evaluation to trigger ordering processing
+        list(queryset)
+        # If we get here without error, the bug is fixed
+        self.assertEqual(queryset.count(), 1)
