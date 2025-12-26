@@ -806,7 +806,15 @@ class Model(metaclass=ModelBase):
             # Make sure the link fields are synced between parent and self.
             if (field and getattr(self, parent._meta.pk.attname) is None and
                     getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                # When parent's PK is None but link field has a value, we need to
+                # determine the appropriate action:
+                # - If this is a new instance (_state.adding), sync parent PK from link field
+                # - If this is an existing instance, the user likely reset the parent PK,
+                #   so reset the link field to None to create a new parent instance
+                if self._state.adding:
+                    setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                else:
+                    setattr(self, field.attname, None)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

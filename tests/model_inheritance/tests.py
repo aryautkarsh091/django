@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,74 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTests(TestCase):
+    """Test that resetting primary key works correctly for inherited models."""
+
+    def test_reset_pk_on_child_model(self):
+        """Test that resetting primary key on child model creates new instance."""
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object through the parent model
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the primary key and save
+        obj1.reset()
+        obj1.save()
+
+        # The save should create a new object (new pk)
+        self.assertNotEqual(obj1.pk, original_pk,
+                           "New primary key should be assigned after reset")
+
+        # Original object should still exist with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f,
+                       "Original object should still have f=True")
+
+        # New object should have f=False
+        new_obj = Item.objects.get(pk=obj1.pk)
+        self.assertFalse(new_obj.f,
+                        "New object should have f=False")
+
+        # Should have 2 objects total
+        self.assertEqual(Item.objects.count(), 2,
+                        "Should have 2 Item objects after reset and save")
+
+    def test_reset_pk_directly_on_derived_instance(self):
+        """Test resetting PK when working directly with derived instance."""
+        # Create and immediately reset
+        derived = Derived.objects.create(f=True)
+        first_pk = derived.pk
+
+        # Reset and save again
+        derived.reset()
+        derived.save()
+
+        # Should create new instance
+        self.assertNotEqual(derived.pk, first_pk)
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_parent_pk_only(self):
+        """Test that resetting only the parent's PK field works."""
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Reset only the parent's PK (uid), not the link field
+        derived.uid = None
+        derived.f = False
+        derived.save()
+
+        # Should create new instance
+        self.assertNotEqual(derived.pk, original_pk)
+        self.assertEqual(Item.objects.count(), 2)
+
+        # Both instances should exist with correct values
+        old_item = Item.objects.get(pk=original_pk)
+        self.assertTrue(old_item.f)
+
+        new_item = Item.objects.get(pk=derived.pk)
+        self.assertFalse(new_item.f)
