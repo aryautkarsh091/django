@@ -731,7 +731,11 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests."
+            "test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +751,58 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Tests serialization of nested classes (e.g., an inner class Field).
+        """
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        string, imports = MigrationWriter.serialize(Outer.Inner)
+        # Should use __qualname__ which includes Outer.Inner and the full path
+        self.assertEqual(
+            string,
+            "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.Outer.Inner"
+        )
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_serialize_inner_field(self):
+        """
+        Tests serialization of a field instance with inner class.
+        """
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # Should use __qualname__ which includes Outer.Inner
+        self.assertIn("Outer.Inner", string)
+        self.assertIn("import migrations.test_writer", imports)
+
+    def test_serialize_enum_inner_class(self):
+        """
+        Tests serialization of an enum inside a class.
+        """
+        class Thing:
+            class State(enum.Enum):
+                ON = 'on'
+                OFF = 'off'
+
+        # Serialize the enum class itself
+        string, imports = MigrationWriter.serialize(Thing.State)
+        self.assertEqual(
+            string,
+            "migrations.test_writer.WriterTests.test_serialize_enum_inner_class.<locals>.Thing.State"
+        )
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+        # Serialize an enum member (Enums already use __qualname__ correctly)
+        string, imports = MigrationWriter.serialize(Thing.State.ON)
+        self.assertEqual(
+            string,
+            "migrations.test_writer.WriterTests.test_serialize_enum_inner_class.<locals>.Thing.State['ON']"
+        )
+        self.assertEqual(imports, {"import migrations.test_writer"})

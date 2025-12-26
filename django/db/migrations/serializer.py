@@ -4,6 +4,7 @@ import datetime
 import decimal
 import enum
 import functools
+import importlib
 import math
 import re
 import types
@@ -90,10 +91,30 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
+        # Find where the module ends and the class path begins by trying
+        # progressively shorter paths until we find an importable module.
+        # For example, 'myapp.models.Outer.Inner' should import 'myapp.models'
+        # and reference 'myapp.models.Outer.Inner', not try to import
+        # 'myapp.models.Outer'.
+        parts = path.split(".")
+        module = None
+        for i in range(len(parts), 0, -1):
+            try:
+                possible_module = ".".join(parts[:i])
+                importlib.import_module(possible_module)
+                module = possible_module
+                break
+            except ImportError:
+                continue
+
+        if module is None:
+            # If we can't import any part, fall back to original behavior
+            # (this handles built-in types, etc.)
+            module, name = path.rsplit(".", 1)
+
         if module == "django.db.models":
             imports = {"from django.db import models"}
-            name = "models.%s" % name
+            name = "models.%s" % path[len(module) + 1:]
         else:
             imports = {"import %s" % module}
             name = path
@@ -269,7 +290,7 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                return "%s.%s" % (module, self.value.__qualname__), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):
