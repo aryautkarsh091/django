@@ -101,6 +101,8 @@ class SimpleTagTests(TagTestCase):
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 40|add:2 eggs="scrambled" 56 four=1|add:3 %}'),
             ("'simple_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            ("'hi' received multiple values for keyword argument 'greeting'",
+                '{% load custom %}{% hi greeting="hi" greeting="hello" %}'),
         ]
 
         for entry in errors:
@@ -152,6 +154,22 @@ class SimpleTagTests(TagTestCase):
         )
         with self.assertRaisesMessage(TemplateSyntaxError, msg):
             self.engine.from_string('{% load custom %}{% simple_tag_without_context_parameter 123 %}')
+
+    def test_simple_tag_keyword_only_args_with_defaults(self):
+        """Test that keyword-only arguments with defaults work correctly."""
+        c = Context({})
+
+        # Test providing the keyword argument
+        t = self.engine.from_string("{% load custom %}{% hello greeting='hi' %}")
+        self.assertEqual(t.render(c), "hi world")
+
+        # Test using default value
+        t = self.engine.from_string("{% load custom %}{% hello %}")
+        self.assertEqual(t.render(c), "hello world")
+
+        # Test keyword-only without default
+        t = self.engine.from_string("{% load custom %}{% hi greeting='howdy' %}")
+        self.assertEqual(t.render(c), "howdy world")
 
 
 class InclusionTagTests(TagTestCase):
@@ -215,6 +233,8 @@ class InclusionTagTests(TagTestCase):
             ),
             ("'inclusion_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            ("'inclusion_hi' received multiple values for keyword argument 'greeting'",
+                '{% load inclusion %}{% inclusion_hi greeting="hi" greeting="hello" %}'),
         ]
 
         for entry in errors:
@@ -311,6 +331,22 @@ class InclusionTagTests(TagTestCase):
         engine = Engine(app_dirs=True, libraries=LIBRARIES)
         template = engine.from_string('{% load inclusion %}{% inclusion_extends1 %}{% inclusion_extends2 %}')
         self.assertEqual(template.render(Context({})).strip(), 'one\ntwo')
+
+    def test_inclusion_tag_keyword_only_args_with_defaults(self):
+        """Test that keyword-only arguments with defaults work correctly in inclusion tags."""
+        c = Context({})
+
+        # Test providing the keyword argument
+        t = self.engine.from_string("{% load inclusion %}{% inclusion_hello greeting='hi' %}")
+        self.assertEqual(t.render(c).strip(), "hi world")
+
+        # Test using default value
+        t = self.engine.from_string("{% load inclusion %}{% inclusion_hello %}")
+        self.assertEqual(t.render(c).strip(), "hello world")
+
+        # Test keyword-only without default
+        t = self.engine.from_string("{% load inclusion %}{% inclusion_hi greeting='howdy' %}")
+        self.assertEqual(t.render(c).strip(), "howdy world")
 
 
 class TemplateTagLoadingTests(SimpleTestCase):
