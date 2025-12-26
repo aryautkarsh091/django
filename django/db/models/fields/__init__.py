@@ -2,6 +2,7 @@ import collections.abc
 import copy
 import datetime
 import decimal
+import enum
 import operator
 import uuid
 import warnings
@@ -1008,7 +1009,12 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Convert enum instances to their underlying value
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
@@ -1769,6 +1775,9 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Convert enum instances to their underlying value
+        if isinstance(value, enum.Enum):
+            return value.value
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -2023,7 +2032,12 @@ class TextField(Field):
         return "TextField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Convert enum instances to their underlying value
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 

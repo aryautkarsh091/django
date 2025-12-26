@@ -138,6 +138,28 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value for the field, applying the field's to_python conversion.
+
+        Skip conversion for Expression objects (F(), Q(), etc.) as these are
+        meant to be evaluated later in the ORM.
+        """
+        # Import here to avoid circular dependency
+        from django.db.models.expressions import BaseExpression
+
+        # Don't convert expressions - they'll be evaluated later
+        if isinstance(value, BaseExpression):
+            instance.__dict__[self.field.attname] = value
+        else:
+            instance.__dict__[self.field.attname] = self.field.to_python(value)
+
+    def __delete__(self, instance):
+        """
+        Delete the value for the field from the instance.
+        """
+        del instance.__dict__[self.field.attname]
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
