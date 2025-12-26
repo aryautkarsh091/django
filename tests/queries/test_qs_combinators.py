@@ -115,6 +115,29 @@ class QuerySetSetOperationTests(TestCase):
         qs2 = Number.objects.filter(num__gte=2, num__lte=3)
         self.assertNumbersEqual(qs1.union(qs2).order_by(F('num').desc()), [3, 2, 1, 0])
 
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Regression test for #30628.
+        Creating a derived queryset with order_by().values_list() from a
+        union queryset should not break the original union queryset.
+        """
+        qs1 = Number.objects.filter(num__lte=1)
+        qs2 = Number.objects.filter(num__gte=8)
+        # Create a union queryset with ordering
+        qs = qs1.union(qs2).order_by('num')
+        # Evaluate it once
+        initial_result = list(qs)
+        self.assertEqual(len(initial_result), 4)
+        # Create a derived queryset with order_by().values_list()
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        derived_result = list(derived_qs)
+        self.assertEqual(len(derived_result), 4)
+        # The original queryset should still work - this is where the bug occurs
+        final_result = list(qs)
+        self.assertEqual(len(final_result), 4)
+        # Results should be the same
+        self.assertEqual([obj.id for obj in initial_result], [obj.id for obj in final_result])
+
     def test_union_with_values(self):
         ReservedName.objects.create(name='a', order=2)
         qs1 = ReservedName.objects.all()
