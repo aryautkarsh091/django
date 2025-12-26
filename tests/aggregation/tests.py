@@ -6,7 +6,7 @@ from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
     Avg, Count, DecimalField, DurationField, F, FloatField, Func, IntegerField,
-    Max, Min, Sum, Value,
+    Max, Min, Q, Sum, Value,
 )
 from django.db.models.expressions import Case, Exists, OuterRef, Subquery, When
 from django.test import TestCase
@@ -1163,3 +1163,91 @@ class AggregateTestCase(TestCase):
             Exists(long_books_qs),
         ).annotate(total=Count('*'))
         self.assertEqual(dict(has_long_books_breakdown), {True: 2, False: 3})
+
+    def test_avg_distinct(self):
+        """
+        Avg aggregate should support the distinct parameter.
+        """
+        # Create books with duplicate ratings
+        # b3 and b4 have rating 4.0, b5 also has 4.0
+        # Test that DISTINCT works with AVG
+        qs = Book.objects.filter(rating=4.0)
+        # Without distinct, average of [4.0, 4.0, 4.0] = 4.0
+        avg_without_distinct = qs.aggregate(avg_rating=Avg('rating'))
+        self.assertEqual(avg_without_distinct['avg_rating'], 4.0)
+        # With distinct, average of distinct values [4.0] = 4.0
+        avg_with_distinct = qs.aggregate(avg_rating=Avg('rating', distinct=True))
+        self.assertEqual(avg_with_distinct['avg_rating'], 4.0)
+
+        # Test with a field that has varied duplicates
+        # Multiple books have the same price (b3 and b4 both have 29.69)
+        books_with_duplicate_prices = Book.objects.filter(price=Decimal('29.69'))
+        avg_price = books_with_duplicate_prices.aggregate(
+            avg=Avg('price', distinct=True)
+        )
+        self.assertEqual(avg_price['avg'], Decimal('29.69'))
+
+    def test_sum_distinct(self):
+        """
+        Sum aggregate should support the distinct parameter.
+        """
+        # Test SUM with DISTINCT on a field with duplicates
+        # b3 and b4 both have rating 4.0, b5 also has 4.0
+        qs = Book.objects.filter(rating__in=[4.0, 4.5])
+        # Without distinct: 4.0 + 4.0 + 4.0 + 4.5 = 16.5
+        sum_without_distinct = qs.aggregate(sum_rating=Sum('rating'))
+        self.assertEqual(sum_without_distinct['sum_rating'], Decimal('16.5'))
+        # With distinct: 4.0 + 4.5 = 8.5
+        sum_with_distinct = qs.aggregate(sum_rating=Sum('rating', distinct=True))
+        self.assertEqual(sum_with_distinct['sum_rating'], Decimal('8.5'))
+
+    def test_min_distinct(self):
+        """
+        Min aggregate should support the distinct parameter (even if redundant).
+        """
+        # MIN with DISTINCT should work even though it's logically redundant
+        min_rating = Book.objects.aggregate(
+            min=Min('rating', distinct=True)
+        )
+        self.assertEqual(min_rating['min'], 3.0)
+
+    def test_max_distinct(self):
+        """
+        Max aggregate should support the distinct parameter (even if redundant).
+        """
+        # MAX with DISTINCT should work even though it's logically redundant
+        max_rating = Book.objects.aggregate(
+            max=Max('rating', distinct=True)
+        )
+        self.assertEqual(max_rating['max'], 5.0)
+
+    def test_aggregate_distinct_with_filter(self):
+        """
+        Test that distinct works correctly with filter parameter.
+        """
+        # Combine DISTINCT with filter
+        result = Book.objects.aggregate(
+            avg_rating=Avg('rating', distinct=True, filter=Q(pages__gt=500))
+        )
+        # Books with pages > 500: b2 (528 pages, 3.0), b5 (1132 pages, 4.0), b6 (946 pages, 5.0)
+        # Distinct ratings: 3.0, 4.0, 5.0; Average = 4.0
+        self.assertEqual(result['avg_rating'], 4.0)
+
+    def test_aggregate_distinct_in_annotation(self):
+        """
+        Test that distinct works in annotations.
+        """
+        # Annotate publishers with distinct average of book ratings
+        qs = Publisher.objects.annotate(
+            avg_rating=Avg('book__rating', distinct=True)
+        ).order_by('name')
+
+        # p1 (Apress) has books b1 (4.5) and b3 (4.0) -> avg distinct [4.0, 4.5] = 4.25
+        # p2 (Sams) has book b2 (3.0) -> avg distinct [3.0] = 3.0
+        # p3 (Prentice Hall) has books b4 (4.0) and b5 (4.0) -> avg distinct [4.0] = 4.0
+        # p4 (Morgan Kaufmann) has book b6 (5.0) -> avg distinct [5.0] = 5.0
+        # p5 (Jonno's) has no books -> None
+
+        results = list(qs.values_list('name', 'avg_rating'))
+        self.assertEqual(results[0], ('Apress', 4.25))  # (4.5 + 4.0) / 2
+        self.assertEqual(results[3], ('Prentice Hall', 4.0))  # 4.0 (distinct eliminates duplicate)
