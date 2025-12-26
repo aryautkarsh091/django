@@ -215,6 +215,26 @@ class BulkCreateTests(TestCase):
             TwoFields.objects.bulk_create(objs, len(objs))
 
     @skipUnlessDBFeature('has_bulk_insert')
+    def test_explicit_batch_size_respects_max_batch_size(self):
+        # Test that batch_size doesn't override the max_batch_size calculated
+        # by the database backend. This ensures that even if a large batch_size
+        # is provided, it will be limited to the backend's max_batch_size.
+        # Mock bulk_batch_size to return a small value for testing
+        from unittest.mock import patch
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 10)]
+        with patch.object(connection.ops, 'bulk_batch_size', return_value=4):
+            # Attempt to use batch_size=10, which is larger than max_batch_size=4
+            with override_settings(DEBUG=True):
+                connection.queries_log.clear()
+                TwoFields.objects.bulk_create(objs, batch_size=10)
+        self.assertEqual(TwoFields.objects.count(), 10)
+        # With 10 objects and max_batch_size of 4, we expect 3 batches:
+        # batch 1: 4 objects, batch 2: 4 objects, batch 3: 2 objects
+        # So there should be 3 INSERT queries
+        num_queries = len(connection.queries)
+        self.assertEqual(num_queries, 3)
+
+    @skipUnlessDBFeature('has_bulk_insert')
     def test_bulk_insert_expressions(self):
         Restaurant.objects.bulk_create([
             Restaurant(name="Sam's Shake Shack"),
