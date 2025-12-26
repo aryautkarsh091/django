@@ -793,6 +793,60 @@ class ModelAdminPermissionTests(SimpleTestCase):
         self.assertEqual(len(inline_instances), 1)
         self.assertIsInstance(inline_instances[0], ConcertInline)
 
+    def test_get_inlines(self):
+        """
+        get_inlines() returns the inlines attribute by default and can be
+        overridden to customize inlines based on request or obj.
+        """
+        class MockAllPermsUser:
+            def has_perm(self, perm):
+                # Allow all permissions for this test
+                return True
+
+            def has_module_perms(self, app_label):
+                return True
+
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        # Test default behavior
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = MockAllPermsUser()
+        self.assertEqual(ma.get_inlines(request), [ConcertInline, SongInline])
+
+        # Test customization based on obj
+        class BandAdminCustom(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj is None:
+                    # Only show ConcertInline on add form
+                    return [ConcertInline]
+                # Show both inlines on change form
+                return self.inlines
+
+        ma = BandAdminCustom(Band, AdminSite())
+        self.assertEqual(ma.get_inlines(request), [ConcertInline])
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        self.assertEqual(ma.get_inlines(request, band), [ConcertInline, SongInline])
+
+        # Test that get_inline_instances uses get_inlines
+        inline_instances = ma.get_inline_instances(request)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], ConcertInline)
+
+        inline_instances = ma.get_inline_instances(request, band)
+        self.assertEqual(len(inline_instances), 2)
+        self.assertIsInstance(inline_instances[0], ConcertInline)
+        self.assertIsInstance(inline_instances[1], SongInline)
+
     def test_has_change_permission(self):
         """
         has_change_permission returns True for users who can edit objects and
