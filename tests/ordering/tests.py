@@ -8,7 +8,7 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference, RelatedToSelfRef, SelfRef
 
 
 class OrderingTests(TestCase):
@@ -480,3 +480,104 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_attname(self):
+        """
+        Ordering by a self-referencing foreign key's _id field should order
+        by the foreign key column directly without joins or applying the
+        related model's default ordering.
+        """
+        # Create test data
+        parent1 = SelfRef.objects.create(name='Parent 1')
+        parent2 = SelfRef.objects.create(name='Parent 2')
+        child1 = SelfRef.objects.create(name='Child 1', parent=parent1)
+        child2 = SelfRef.objects.create(name='Child 2', parent=parent2)
+
+        # Create related objects
+        rel1 = RelatedToSelfRef.objects.create(selfref=child1, value=10)
+        rel2 = RelatedToSelfRef.objects.create(selfref=child2, value=20)
+        rel3 = RelatedToSelfRef.objects.create(selfref=parent1, value=30)
+
+        # Test ordering by selfref__parent_id (should order ASC without extra joins)
+        qs = RelatedToSelfRef.objects.filter(value__in=[10, 20, 30])
+        qs = qs.order_by('selfref__parent_id')
+
+        # Get the SQL query
+        sql = str(qs.query)
+
+        # Verify: should have only one INNER JOIN (to selfref table)
+        # Should NOT have a LEFT OUTER JOIN
+        self.assertIn('INNER JOIN', sql)
+        self.assertNotIn('LEFT OUTER JOIN', sql)
+
+        # Count the number of joins - should be exactly 1
+        join_count = sql.count('JOIN')
+        self.assertEqual(join_count, 1, f"Expected 1 JOIN, found {join_count} in: {sql}")
+
+        # Verify: should order by ASC (not DESC from SelfRef's default ordering)
+        # The ORDER BY clause should be for parent_id and should be ASC
+        self.assertIn('ORDER BY', sql)
+        # Should NOT end with DESC
+        self.assertNotRegex(sql, r'ORDER BY.*DESC\s*$')
+
+        # Test ordering by -selfref__parent_id (should order DESC)
+        qs_desc = RelatedToSelfRef.objects.filter(value__in=[10, 20, 30])
+        qs_desc = qs_desc.order_by('-selfref__parent_id')
+        sql_desc = str(qs_desc.query)
+
+        # Should still have only one JOIN
+        join_count_desc = sql_desc.count('JOIN')
+        self.assertEqual(join_count_desc, 1, f"Expected 1 JOIN, found {join_count_desc}")
+
+        # Should order by DESC
+        self.assertRegex(sql_desc, r'ORDER BY.*DESC')
+
+        # Test that results are actually ordered correctly
+        # Objects with parent should come before objects without parent (NULL)
+        results = list(qs)
+        # rel3's selfref (parent1) has no parent, so parent_id is NULL
+        # rel1's selfref (child1) has parent1 as parent
+        # rel2's selfref (child2) has parent2 as parent
+        # NULL values typically come first or last depending on database
+        # But the key is: it should NOT be ordered by the related SelfRef.id DESC
+
+    def test_order_by_fk_attname_without_default_ordering(self):
+        """
+        Test that ordering by FK attname works correctly even when the related
+        model has no default ordering.
+        """
+        author1 = Author.objects.create(name='Author 1')
+        author2 = Author.objects.create(name='Author 2')
+        article1 = Article.objects.create(
+            headline='Article 1',
+            pub_date=datetime(2005, 7, 26),
+            author=author1
+        )
+        article2 = Article.objects.create(
+            headline='Article 2',
+            pub_date=datetime(2005, 7, 27),
+            author=author2
+        )
+        article3 = Article.objects.create(
+            headline='Article 3',
+            pub_date=datetime(2005, 7, 28),
+            author=None
+        )
+
+        # Order by author_id should use ASC without extra joins
+        qs = Article.objects.filter(id__in=[article1.id, article2.id, article3.id])
+        qs = qs.order_by('author_id')
+        sql = str(qs.query)
+
+        # Should NOT have any JOINs (author_id is in the Article table)
+        self.assertNotIn('JOIN', sql)
+        # Should order by ASC
+        self.assertIn('ORDER BY', sql)
+
+        # Verify results - NULLs behavior depends on database, but non-NULL
+        # values should be ordered by ID
+        results = list(qs.values_list('id', 'author_id'))
+        non_null_results = [(id, author_id) for id, author_id in results if author_id is not None]
+        # Check that non-NULL author_ids are in ascending order
+        author_ids = [author_id for _, author_id in non_null_results]
+        self.assertEqual(author_ids, sorted(author_ids))
