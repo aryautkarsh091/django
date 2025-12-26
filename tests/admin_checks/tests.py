@@ -10,7 +10,8 @@ from django.core import checks
 from django.test import SimpleTestCase, override_settings
 
 from .models import (
-    Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    Album, Author, Book, City, DescriptorModel, Influence, Song, State,
+    TwoAlbumFKAndAnE,
 )
 
 
@@ -913,3 +914,83 @@ class SystemChecksTestCase(SimpleTestCase):
             self.assertEqual(errors, [])
         finally:
             Book._meta.apps.ready = True
+
+    def test_list_display_with_descriptor_that_raises_attribute_error(self):
+        """
+        Regression test for fields with descriptors that raise AttributeError
+        when accessed on the model class (e.g., django-positions PositionField).
+        Such fields should not trigger admin.E108 if they are valid model fields.
+        """
+        class DescriptorModelAdmin(admin.ModelAdmin):
+            list_display = ['title', 'order']
+
+        errors = DescriptorModelAdmin(DescriptorModel, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_with_nonexistent_field(self):
+        """
+        Test that list_display with a nonexistent field still raises admin.E108.
+        """
+        class SongAdminNonexistent(admin.ModelAdmin):
+            list_display = ['title', 'nonexistent_field']
+
+        errors = SongAdminNonexistent(Song, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' refers to 'nonexistent_field', which is not a callable, "
+                "an attribute of 'SongAdminNonexistent', or an attribute or method on 'admin_checks.Song'.",
+                obj=SongAdminNonexistent,
+                id='admin.E108',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_with_m2m_field(self):
+        """
+        Test that list_display with a ManyToManyField raises admin.E109.
+        """
+        class BookAdminM2M(admin.ModelAdmin):
+            list_display = ['name', 'authors']
+
+        errors = BookAdminM2M(Book, AdminSite()).check()
+        expected = [
+            checks.Error(
+                "The value of 'list_display[1]' must not be a ManyToManyField.",
+                obj=BookAdminM2M,
+                id='admin.E109',
+            )
+        ]
+        self.assertEqual(errors, expected)
+
+    def test_list_display_with_regular_field(self):
+        """
+        Test that list_display with regular model fields works correctly.
+        """
+        class SongAdminRegular(admin.ModelAdmin):
+            list_display = ['title', 'original_release']
+
+        errors = SongAdminRegular(Song, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_with_callable_on_modeladmin(self):
+        """
+        Test that list_display with a method on ModelAdmin works correctly.
+        """
+        class SongAdminMethod(admin.ModelAdmin):
+            list_display = ['title', 'custom_method']
+
+            def custom_method(self, obj):
+                return "Custom"
+
+        errors = SongAdminMethod(Song, AdminSite()).check()
+        self.assertEqual(errors, [])
+
+    def test_list_display_with_callable_on_model(self):
+        """
+        Test that list_display with a method on the model works correctly.
+        """
+        class SongAdminModelMethod(admin.ModelAdmin):
+            list_display = ['title', 'readonly_method_on_model']
+
+        errors = SongAdminModelMethod(Song, AdminSite()).check()
+        self.assertEqual(errors, [])

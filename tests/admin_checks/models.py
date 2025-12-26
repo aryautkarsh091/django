@@ -64,3 +64,47 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+class PositionFieldDescriptor:
+    """
+    A descriptor that simulates django-positions PositionField behavior.
+    It raises AttributeError when accessed on the class (not an instance).
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # Accessed on the model class, not an instance - raise AttributeError
+            # This simulates the behavior of PositionField
+            raise AttributeError(
+                "Field '%s' is only accessible via an instance." % self.field.name
+            )
+        return instance.__dict__.get(self.field.name, 0)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class PositionField(models.IntegerField):
+    """
+    A custom field that simulates django-positions PositionField.
+    It uses a descriptor that raises AttributeError when accessed on the class.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the default descriptor with our custom one
+        setattr(cls, name, PositionFieldDescriptor(self))
+
+
+class DescriptorModel(models.Model):
+    """
+    Model with a PositionField-like descriptor that raises AttributeError
+    when accessed on the class.
+    """
+    title = models.CharField(max_length=100)
+    order = PositionField()
+
+    class Meta:
+        app_label = 'admin_checks'
