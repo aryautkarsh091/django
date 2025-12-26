@@ -118,3 +118,24 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() should handle docstrings where the first line
+        is not empty (standard Python docstring format).
+        """
+        # Standard Python docstring format - first line not empty
+        docstring = """test tests something.
+    This is the second line.
+    This is the third line.
+    """
+        expected = 'test tests something.\nThis is the second line.\nThis is the third line.'
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """
+        trim_docstring() should handle single-line docstrings.
+        """
+        docstring = "test tests something."
+        expected = "test tests something."
+        self.assertEqual(trim_docstring(docstring), expected)
