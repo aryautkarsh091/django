@@ -90,6 +90,24 @@ class SchemaIndexesNotPostgreSQLTests(TransactionTestCase):
             # This would error if opclasses weren't ignored.
             editor.add_index(IndexedArticle2, index)
 
+    def test_descending_index_sql_whitespace(self):
+        """Test that descending indexes have proper spacing in SQL (#31991)"""
+        index = Index(fields=['-headline'], name='test_desc_idx')
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(Article, editor))
+            # Check that there's a space before DESC in the column definition
+            # The exact format depends on the database backend's quote_name
+            # but all should have space before DESC
+            if connection.vendor == 'mysql':
+                self.assertIn('`headline` DESC', sql)
+                self.assertNotIn('`headline`DESC', sql)
+            elif connection.vendor == 'sqlite':
+                self.assertIn('"headline" DESC', sql)
+                self.assertNotIn('"headline"DESC', sql)
+            elif connection.vendor == 'oracle':
+                self.assertIn('"HEADLINE" DESC', sql)
+                self.assertNotIn('"HEADLINE"DESC', sql)
+
 
 # The `condition` parameter is ignored by databases that don't support partial
 # indexes.
@@ -222,6 +240,43 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
+
+    def test_descending_index_sql_whitespace(self):
+        """Test that descending indexes have proper spacing in SQL (#31991)"""
+        index = Index(fields=['-headline'], name='test_desc_whitespace')
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have space before DESC, not "headline"DESC
+            self.assertIn('"headline" DESC', sql)
+            self.assertNotIn('"headline"DESC', sql)
+
+    def test_ops_class_ascending_sql_whitespace(self):
+        """Test that opclasses without ordering don't have trailing space (#31991)"""
+        index = Index(
+            fields=['headline'],
+            name='test_ops_whitespace',
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should not have trailing space after opclass
+            self.assertIn('"headline" varchar_pattern_ops)', sql)
+            self.assertNotIn('"headline" varchar_pattern_ops )', sql)
+
+    def test_ops_class_descending_sql_whitespace(self):
+        """Test proper spacing with both opclass and DESC (#31991)"""
+        index = Index(
+            fields=['-headline'],
+            name='test_ops_desc_whitespace',
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have single space between opclass and DESC
+            self.assertIn('"headline" varchar_pattern_ops DESC', sql)
+            # Check for common whitespace errors
+            self.assertNotIn('"headline" varchar_pattern_ops  DESC', sql)  # double space
+            self.assertNotIn('"headline" varchar_pattern_opsDESC', sql)  # no space
 
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
