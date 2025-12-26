@@ -99,6 +99,22 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expressionwrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should correctly delegate get_group_by_cols() to its
+        wrapped expression. Constants like Value() should not be included in
+        the GROUP BY clause.
+        """
+        # This should not raise a ProgrammingError about constants in GROUP BY
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_employees')).order_by('name')
+
+        self.assertEqual(len(result), 3)
+        # All companies should have expr_res=3
+        for company in result:
+            self.assertEqual(company['expr_res'], 3)
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater

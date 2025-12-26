@@ -863,6 +863,16 @@ class ExpressionWrapper(Expression):
     def get_source_expressions(self):
         return [self.expression]
 
+    def get_group_by_cols(self, alias=None):
+        """
+        Delegate GROUP BY column resolution to the wrapped expression.
+
+        This ensures that constants (like Value()) wrapped in ExpressionWrapper
+        are not incorrectly included in GROUP BY clauses, which would cause
+        errors in databases like PostgreSQL.
+        """
+        return self.expression.get_group_by_cols(alias)
+
     def as_sql(self, compiler, connection):
         return self.expression.as_sql(compiler, connection)
 
