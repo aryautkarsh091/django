@@ -5,8 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
-    ModelToValidate,
+    Article, ArticleModel, Author, FavoriteArticles,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest, ModelToValidate,
 )
 
 
@@ -194,3 +194,56 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyBaseManagerValidationTests(ValidationAssertions, TestCase):
+    """
+    Test that ForeignKey.validate() uses the base manager instead of the
+    default manager to allow validation of objects that are filtered out
+    by the default manager.
+    """
+
+    def test_foreignkey_validation_with_custom_default_manager(self):
+        # Create an archived article (filtered out by default manager)
+        archived_article = ArticleModel._base_manager.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # Verify that the archived article is not accessible via the default manager
+        self.assertFalse(ArticleModel.objects.filter(pk=archived_article.pk).exists())
+
+        # Verify that the archived article is accessible via the base manager
+        self.assertTrue(ArticleModel._base_manager.filter(pk=archived_article.pk).exists())
+
+        # Create a FavoriteArticles instance pointing to the archived article
+        favorite = FavoriteArticles(article_id=archived_article.pk)
+
+        # This should validate successfully because ForeignKey.validate()
+        # now uses _base_manager instead of _default_manager
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_nonexistent_object(self):
+        # Create a FavoriteArticles instance pointing to a non-existent article
+        favorite = FavoriteArticles(article_id=99999)
+
+        # This should still fail validation since the object doesn't exist
+        # in any manager
+        self.assertFailsValidation(favorite.full_clean, ['article'])
+
+    def test_foreignkey_validation_with_normal_article(self):
+        # Create a normal (non-archived) article
+        normal_article = ArticleModel.objects.create(
+            title='Normal Article',
+            archived=False
+        )
+
+        # Verify that the article is accessible via both managers
+        self.assertTrue(ArticleModel.objects.filter(pk=normal_article.pk).exists())
+        self.assertTrue(ArticleModel._base_manager.filter(pk=normal_article.pk).exists())
+
+        # Create a FavoriteArticles instance pointing to the normal article
+        favorite = FavoriteArticles(article_id=normal_article.pk)
+
+        # This should validate successfully
+        self.assertIsNone(favorite.full_clean())

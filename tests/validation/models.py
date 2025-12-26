@@ -118,6 +118,25 @@ class GenericIPAddrUnpackUniqueTest(models.Model):
     generic_v4unpack_ip = models.GenericIPAddressField(null=True, blank=True, unique=True, unpack_ipv4=True)
 
 
+# Models for testing ForeignKey validation with custom managers
+class ArticleManager(models.Manager):
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(archived=False)
+
+
+class ArticleModel(models.Model):
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Don't include archived articles by default.
+    objects = ArticleManager()
+
+
+class FavoriteArticles(models.Model):
+    article = models.ForeignKey(ArticleModel, on_delete=models.CASCADE)
+
+
 # A model can't have multiple AutoFields
 # Refs #12467.
 assertion_error = None
