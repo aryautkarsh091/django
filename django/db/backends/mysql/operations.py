@@ -1,3 +1,4 @@
+import datetime
 import uuid
 
 from django.conf import settings
@@ -314,6 +315,27 @@ class DatabaseOperations(BaseDatabaseOperations):
         if value is not None:
             value = uuid.UUID(value)
         return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL returns duration values as strings or decimals when using
+            # duration expressions. The base implementation expects an integer
+            # (microseconds), so we need to handle different types.
+            if isinstance(value, str):
+                # If it's a duration string format, parse it
+                from django.utils.dateparse import parse_duration
+                parsed = parse_duration(value)
+                if parsed is not None:
+                    from django.utils.duration import duration_microseconds
+                    value = duration_microseconds(parsed)
+            elif not isinstance(value, int):
+                # Convert decimal/float to integer microseconds
+                try:
+                    value = int(value)
+                except (ValueError, TypeError):
+                    return None
+            if value is not None:
+                return datetime.timedelta(0, 0, value)
 
     def binary_placeholder_sql(self, value):
         return '_binary %s' if value is not None and not hasattr(value, 'as_sql') else '%s'
