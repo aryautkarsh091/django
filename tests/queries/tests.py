@@ -20,18 +20,18 @@ from .models import (
     CategoryRelationship, Celebrity, Channel, Chapter, Child, ChildObjectA,
     Classroom, CommonMixedCaseForeignKeys, Company, Cover, CustomPk,
     CustomPkTag, DateTimePK, Detail, DumbCategory, Eaten, Employment,
-    ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
+    ExtraInfo, Fan, FilterableModel, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
     ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedFilterableModel,
+    RelatedIndividual, RelatedObject, Report, ReportComment, ReservedName,
+    Responsibility, School, SharedConnection, SimpleCategory, SingleObject,
+    SpecialCategory, Staff, StaffUser, Student, Tag, Task, Teacher,
+    Ticket21203Child, Ticket21203Parent, Ticket23605A, Ticket23605B,
+    Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,72 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ModelInstanceWithFilterableAttributeTests(TestCase):
+    """
+    Regression tests for #31495 -- QuerySet.filter() should not raise
+    NotSupportedError when model instances with a 'filterable' attribute
+    are used as filter values.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.metadata_type_1 = FilterableModel.objects.create(
+            name='Brand',
+            filterable=False
+        )
+        cls.metadata_type_2 = FilterableModel.objects.create(
+            name='Color',
+            filterable=True
+        )
+        cls.obj_1 = RelatedFilterableModel.objects.create(
+            value='Dark Vador',
+            metadata_type=cls.metadata_type_1
+        )
+        cls.obj_2 = RelatedFilterableModel.objects.create(
+            value='Blue',
+            metadata_type=cls.metadata_type_2
+        )
+
+    def test_filter_with_model_instance_having_filterable_false(self):
+        """
+        Filtering with a model instance that has filterable=False should work.
+        The filterable attribute should only be checked on Expression objects,
+        not on model instances.
+        """
+        qs = RelatedFilterableModel.objects.filter(
+            value='Dark Vador',
+            metadata_type=self.metadata_type_1
+        )
+        self.assertSequenceEqual(qs, [self.obj_1])
+
+    def test_filter_with_model_instance_having_filterable_true(self):
+        """
+        Filtering with a model instance that has filterable=True should work.
+        """
+        qs = RelatedFilterableModel.objects.filter(
+            value='Blue',
+            metadata_type=self.metadata_type_2
+        )
+        self.assertSequenceEqual(qs, [self.obj_2])
+
+    def test_filter_with_fk_lookup(self):
+        """
+        Filtering using FK field lookups with model instances having
+        filterable attribute should work.
+        """
+        qs = RelatedFilterableModel.objects.filter(
+            metadata_type__name='Brand',
+            metadata_type=self.metadata_type_1
+        )
+        self.assertSequenceEqual(qs, [self.obj_1])
+
+    def test_exclude_with_model_instance_having_filterable_false(self):
+        """
+        Excluding with a model instance that has filterable=False should work.
+        """
+        qs = RelatedFilterableModel.objects.exclude(
+            metadata_type=self.metadata_type_1
+        )
+        self.assertSequenceEqual(qs, [self.obj_2])

@@ -745,3 +745,22 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Regression test for #31495
+class FilterableModel(models.Model):
+    """
+    A model with a 'filterable' field to test that it doesn't conflict with
+    the 'filterable' attribute of query expressions.
+    """
+    name = models.CharField(max_length=50)
+    filterable = models.BooleanField(default=False)
+
+
+class RelatedFilterableModel(models.Model):
+    """
+    A model that has a foreign key to FilterableModel to test filtering
+    with model instances that have a 'filterable' attribute.
+    """
+    value = models.CharField(max_length=50)
+    metadata_type = models.ForeignKey(FilterableModel, on_delete=models.CASCADE)
