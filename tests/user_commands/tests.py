@@ -254,6 +254,60 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_mutually_exclusive_group_option_in_options(self):
+        """
+        When call_command is passed an option from a required mutually exclusive group
+        via **options, the command should execute successfully.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_option_as_string_arg(self):
+        """
+        When call_command is passed an option from a required mutually exclusive group
+        as a string argument, the command should execute successfully.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_different_option(self):
+        """
+        Test the other option in the mutually exclusive group.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_mutually_exclusive_group_raises_error(self):
+        """
+        When call_command is passed multiple options from a mutually exclusive group,
+        it should raise an error.
+        """
+        with self.assertRaises(CommandError) as cm:
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='my_shop')
+        self.assertIn('not allowed with argument', str(cm.exception))
+
+    def test_call_command_with_optional_mutually_exclusive_group(self):
+        """
+        Optional mutually exclusive groups should work with call_command.
+        """
+        out = StringIO()
+        # Test with no arguments (should use default)
+        management.call_command('mutually_exclusive_optional', stdout=out)
+        self.assertIn('format=default', out.getvalue())
+
+        # Test with one option
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', format_json=True, stdout=out)
+        self.assertIn('format=json', out.getvalue())
+
+        # Test with the other option
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', format_xml=True, stdout=out)
+        self.assertIn('format=xml', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
