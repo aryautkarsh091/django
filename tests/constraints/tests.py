@@ -49,6 +49,77 @@ class CheckConstraintTests(TestCase):
         )
         self.assertNotEqual(models.CheckConstraint(check=check1, name='price'), 1)
 
+    def test_check_constraint_with_or_generates_simple_col(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        fully qualified table names (which would cause issues on SQLite/Oracle).
+        """
+        from django.db import models as db_models
+        from django.db.models.sql.query import Query
+
+        # Create a constraint with OR operator
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=5, discounted_price__isnull=False) | models.Q(price__lte=5),
+            name='test_or_constraint'
+        )
+
+        # Build the WHERE clause
+        query = Query(model=Product)
+        where = query.build_where(constraint.check)
+
+        # Get the SQL representation
+        from django.db import connection
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain fully qualified column references
+        # Get the actual table name
+        table_name = Product._meta.db_table
+
+        # Check that the SQL doesn't contain qualified column references
+        # The bug causes SQL like: ("table_name"."field" IS NOT NULL AND ...)
+        # It should just be: ("field" IS NOT NULL AND ...)
+        self.assertNotIn(f'"{table_name}".', sql,
+                       f"SQL should not contain fully qualified field names: {sql}")
+
+        # Verify that column names appear without table prefix
+        self.assertIn('"price"', sql, "SQL should contain price column")
+        self.assertIn('"discounted_price"', sql, "SQL should contain discounted_price column")
+
+    def test_check_constraint_with_complex_nested_or(self):
+        """
+        Test the exact scenario from the bug report:
+        Q(flag__exact=True, field_1__isnull=False) | Q(flag__exact=False)
+
+        This tests a complex OR with multiple conditions on one side.
+        """
+        from django.db.models.sql.query import Query
+
+        # Create the exact constraint from the bug report
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=5, discounted_price__isnull=False) | models.Q(discounted_price__isnull=True),
+            name='field_1_has_value_if_flag_set'
+        )
+
+        # Build the WHERE clause
+        query = Query(model=Product)
+        where = query.build_where(constraint.check)
+
+        # Get the SQL representation
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # Get the actual table name
+        table_name = Product._meta.db_table
+
+        # Ensure no part of the SQL contains fully qualified column references
+        # The correct SQL should be:
+        # (("discounted_price" IS NOT NULL AND "price" > %s) OR "discounted_price" IS NULL)
+        # Not:
+        # (("table_name"."discounted_price" IS NOT NULL AND "table_name"."price" > %s) OR "discounted_price" IS NULL)
+        self.assertNotIn(f'"{table_name}".', sql,
+                       f"SQL should not contain any fully qualified field names: {sql}")
+
     def test_repr(self):
         check = models.Q(price__gt=models.F('discounted_price'))
         name = 'price_gt_discounted_price'
