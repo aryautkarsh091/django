@@ -403,6 +403,52 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domain names with non-unicode encoding.
+        When the computer hostname contains non-ASCII characters and email
+        encoding is set to a non-unicode encoding (e.g., iso-8859-1), the
+        domain name should be converted to punycode to prevent encoding errors
+        in the Message-ID header.
+        """
+        from unittest.mock import patch
+        # Test with a Chinese hostname - simulate socket.getfqdn() returning non-ASCII
+        with patch('socket.getfqdn', return_value='漢字'):
+            # Create a new CachedDnsName instance to get the punycode conversion
+            from django.core.mail.utils import CachedDnsName
+            dns_name = CachedDnsName()
+
+            # Verify that the DNS name is converted to punycode
+            self.assertEqual(str(dns_name), 'xn--p8s937b')
+
+            # Now test with the actual email message
+            with patch('django.core.mail.message.DNS_NAME', dns_name):
+                email = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                # This should not raise UnicodeEncodeError
+                message = email.message()
+                self.assertIn('xn--p8s937b', message['Message-ID'])
+
+    def test_ascii_dns_unchanged(self):
+        """
+        Test that ASCII domain names remain unchanged (no punycode conversion).
+        """
+        from unittest.mock import patch
+        # Test with an ASCII hostname
+        with patch('socket.getfqdn', return_value='example.com'):
+            from django.core.mail.utils import CachedDnsName
+            dns_name = CachedDnsName()
+
+            # Verify that ASCII domain is not converted
+            self.assertEqual(str(dns_name), 'example.com')
+
+            # Test with email message
+            with patch('django.core.mail.message.DNS_NAME', dns_name):
+                email = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                message = email.message()
+                self.assertIn('example.com', message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
