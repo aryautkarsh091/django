@@ -2245,6 +2245,48 @@ class SchemaTests(TransactionTestCase):
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
 
+    def test_index_together_with_unique_together(self):
+        """
+        Test that removing index_together doesn't crash when unique_together
+        exists on the same fields (#28408).
+        """
+        # Create a model with both index_together and unique_together on the same fields
+        with connection.schema_editor() as editor:
+            editor.create_model(Tag)
+        # Add unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [], [("slug", "title")])
+        # Add index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [], [("slug", "title")])
+        # Ensure both exist
+        constraints = self.get_constraints("schema_tag")
+        # Check for unique constraint
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ["slug", "title"] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Check for index (could be the unique constraint or a separate index)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ["slug", "title"] and details['index']
+        ]
+        self.assertGreaterEqual(len(index_constraints), 1)
+        # Remove index_together - this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [("slug", "title")], [])
+        # Ensure unique_together still exists
+        constraints = self.get_constraints("schema_tag")
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ["slug", "title"] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Clean up
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [("slug", "title")], [])
+
     @isolate_apps('schema')
     def test_db_table(self):
         """
