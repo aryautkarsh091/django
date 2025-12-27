@@ -74,6 +74,26 @@ class BasicExpressionsTests(TestCase):
         companies = Company.objects.annotate(foo=RawSQL('%s', ['value']))
         self.assertEqual(companies.count(), 3)
 
+    def test_expressionwrapper_with_constant_values_and_aggregates(self):
+        # ExpressionWrapper around constant values (e.g., Value(3)) should not
+        # be included in the GROUP BY clause.
+        # Regression test for #xxxxx - constant expressions wrapped in
+        # ExpressionWrapper were incorrectly placed in GROUP BY causing
+        # "aggregate functions are not allowed in GROUP BY" on PostgreSQL.
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        result = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(
+            employee_count=Sum('num_employees')
+        ).order_by('name')
+
+        expected = [
+            {'expr_res': 3, 'name': 'Example Inc.', 'employee_count': 2300},
+            {'expr_res': 3, 'name': 'Foobar Ltd.', 'employee_count': 3},
+            {'expr_res': 3, 'name': 'Test GmbH', 'employee_count': 32},
+        ]
+        self.assertSequenceEqual(list(result), expected)
+
     @skipUnlessDBFeature('supports_boolean_expr_in_select_clause')
     def test_filtering_on_annotate_that_uses_q(self):
         self.assertEqual(
