@@ -5,10 +5,10 @@ from django.db.models import Q
 from django.test import SimpleTestCase, TestCase
 
 from .models import (
-    AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
-    ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    AllowsNullGFK, Animal, Carrot, CharFieldGFKModel, CharFieldGFKTag,
+    Comparison, ConcreteRelatedModel, ForConcreteModelModel,
+    ForProxyModelModel, Gecko, ManualPK, Mineral, ProxyRelatedModel, Rock,
+    TaggedItem, UUIDModel, ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,68 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class UUIDPrimaryKeyTests(TestCase):
+    """
+    Tests for GenericForeignKey and prefetch_related when the related model
+    uses a UUID field as its primary key.
+    """
+
+    def test_prefetch_generic_foreign_key_with_uuid(self):
+        """
+        Test that prefetch_related works correctly when the related model
+        has a UUID primary key and the GFK uses a CharField for object_id.
+        """
+        # Create a model with UUID primary key
+        uuid_obj1 = UUIDModel.objects.create(name='UUID Object 1')
+        uuid_obj2 = UUIDModel.objects.create(name='UUID Object 2')
+
+        # Create GFK objects pointing to the UUID models
+        gfk1 = CharFieldGFKModel.objects.create(
+            content_object=uuid_obj1,
+            tag='tag1'
+        )
+        gfk2 = CharFieldGFKModel.objects.create(
+            content_object=uuid_obj2,
+            tag='tag2'
+        )
+
+        # Prefetch the related objects
+        qs = CharFieldGFKModel.objects.all().prefetch_related('content_object')
+        results = list(qs)
+
+        # Verify that the content_object is correctly resolved
+        with self.assertNumQueries(0):
+            self.assertEqual(results[0].content_object, uuid_obj1)
+            self.assertEqual(results[1].content_object, uuid_obj2)
+
+    def test_generic_relation_prefetch_with_uuid(self):
+        """
+        Test that prefetch_related works correctly on the reverse side of
+        a GenericRelation when the model uses a UUID primary key.
+        """
+        # Create a model with UUID primary key
+        uuid_obj = UUIDModel.objects.create(name='UUID Object')
+
+        # Create tags for the UUID object using CharFieldGFKTag
+        # (which has CharField for object_id to support UUID)
+        tag1 = CharFieldGFKTag.objects.create(
+            content_object=uuid_obj,
+            tag='tag1'
+        )
+        tag2 = CharFieldGFKTag.objects.create(
+            content_object=uuid_obj,
+            tag='tag2'
+        )
+
+        # Prefetch tags
+        qs = UUIDModel.objects.all().prefetch_related('tags')
+        uuid_obj_prefetched = qs.first()
+
+        # Verify that tags are correctly prefetched
+        with self.assertNumQueries(0):
+            tags = list(uuid_obj_prefetched.tags.all())
+            self.assertEqual(len(tags), 2)
+            self.assertIn(tag1, tags)
+            self.assertIn(tag2, tags)

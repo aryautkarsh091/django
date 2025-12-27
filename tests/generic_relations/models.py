@@ -8,6 +8,7 @@ object, be it animal, vegetable, or mineral.
 The canonical example is tags (although this example implementation is *far*
 from complete).
 """
+import uuid
 
 from django.contrib.contenttypes.fields import (
     GenericForeignKey, GenericRelation,
@@ -146,3 +147,34 @@ class AllowsNullGFK(models.Model):
     content_type = models.ForeignKey(ContentType, models.SET_NULL, null=True)
     object_id = models.PositiveIntegerField(null=True)
     content_object = GenericForeignKey()
+
+
+# To test fix for UUID primary key with GenericForeignKey
+class CharFieldGFKTag(models.Model):
+    """TaggedItem that uses CharField for object_id to support UUID."""
+    tag = models.SlugField()
+    content_type = models.ForeignKey(ContentType, models.CASCADE)
+    object_id = models.CharField(max_length=255)
+    content_object = GenericForeignKey()
+
+    class Meta:
+        ordering = ["tag", "content_type__model"]
+
+    def __str__(self):
+        return self.tag
+
+
+class UUIDModel(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    tags = GenericRelation(CharFieldGFKTag, related_query_name='uuidmodel')
+
+    def __str__(self):
+        return self.name
+
+
+class CharFieldGFKModel(models.Model):
+    content_type = models.ForeignKey(ContentType, models.CASCADE)
+    object_id = models.CharField(max_length=255)
+    content_object = GenericForeignKey()
+    tag = models.CharField(max_length=50)
