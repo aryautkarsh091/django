@@ -23,7 +23,7 @@ from django.db import DEFAULT_DB_ALIAS, NotSupportedError, connections
 from django.db.models.aggregates import Count
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import (
-    BaseExpression, Col, F, OuterRef, Ref, SimpleCol,
+    BaseExpression, Col, F, OuterRef, Ref, ResolvedOuterRef, SimpleCol,
 )
 from django.db.models.fields import Field
 from django.db.models.fields.related_lookups import MultiColSource
@@ -1703,6 +1703,13 @@ class Query(BaseExpression):
         """
         filter_lhs, filter_rhs = filter_expr
         if isinstance(filter_rhs, F):
+            filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
+        elif isinstance(filter_rhs, OuterRef):
+            # OuterRef is already correct for referencing the outer query
+            pass
+        elif isinstance(filter_rhs, ResolvedOuterRef):
+            # This shouldn't normally happen, but if we have a ResolvedOuterRef,
+            # convert it back to OuterRef to avoid issues with resolution
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
