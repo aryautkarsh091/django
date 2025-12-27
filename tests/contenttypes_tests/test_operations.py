@@ -64,3 +64,52 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+
+@override_settings(
+    MIGRATION_MODULES=dict(
+        settings.MIGRATION_MODULES,
+        contenttypes_tests='contenttypes_tests.operations_migrations',
+    ),
+)
+class ContentTypeOperationsMultiDBTests(TransactionTestCase):
+    """Test that RenameContentType saves on the correct database."""
+    databases = {'default', 'other'}
+    available_apps = [
+        'contenttypes_tests',
+        'django.contrib.contenttypes',
+    ]
+
+    def test_rename_on_other_database(self):
+        """
+        Test that RenameModel operations update content types on the correct
+        database when using a non-default database.
+        """
+        # Create content type on 'other' database
+        ContentType.objects.using('other').create(
+            app_label='contenttypes_tests', model='foo'
+        )
+        # Run migration on 'other' database
+        call_command('migrate', 'contenttypes_tests', database='other', interactive=False, verbosity=0)
+        # Verify content type was renamed on 'other' database
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests', model='foo'
+            ).exists()
+        )
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests', model='renamedfoo'
+            ).exists()
+        )
+        # Verify the content type doesn't exist on default database
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests', model='foo'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests', model='renamedfoo'
+            ).exists()
+        )
