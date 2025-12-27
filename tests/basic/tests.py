@@ -139,6 +139,69 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        when the pk field has a default correctly performs an UPDATE
+        if the object exists, or an INSERT if it doesn't.
+        Regression test for issue where Django 3.0 would always INSERT.
+        """
+        # Create an initial instance
+        obj1 = PrimaryKeyWithDefault()
+        obj1.save()
+        pk_value = obj1.pk
+
+        # Verify it was created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Create a new instance with the same pk (should UPDATE)
+        obj2 = PrimaryKeyWithDefault(uuid=pk_value)
+        # This should perform an UPDATE, not an INSERT
+        obj2.save()
+
+        # Verify there's still only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Verify the pk is the same
+        self.assertEqual(obj2.pk, pk_value)
+
+    def test_save_with_explicit_pk_value_matches_field_default(self):
+        """
+        Regression test for the issue described in ticket.
+
+        When a model has a primary key with a default value,
+        and you create a new instance with an explicitly provided pk
+        that matches an existing row, save() should UPDATE not INSERT.
+
+        This is particularly important for fixtures and manual object
+        creation where the developer explicitly provides a pk value.
+        """
+        import uuid
+
+        # Create a UUID to use
+        test_uuid = uuid.uuid4()
+
+        # Create instance with explicit pk
+        obj1 = PrimaryKeyWithDefault(uuid=test_uuid)
+        obj1.save()
+
+        # Verify it was created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(obj1.pk, test_uuid)
+
+        # Now simulate what happens when loading fixtures or
+        # creating an object with an existing pk
+        obj2 = PrimaryKeyWithDefault(uuid=test_uuid)
+        obj2.save()  # Should UPDATE, not INSERT (which would fail)
+
+        # Verify there's still only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Verify both objects refer to the same database record
+        self.assertEqual(obj1.pk, obj2.pk)
+        obj1.refresh_from_db()
+        self.assertEqual(obj1.pk, test_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
