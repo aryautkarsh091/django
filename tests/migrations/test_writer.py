@@ -731,7 +731,11 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests."
+            "test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +751,39 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes - they should use the qualified
+        name (OuterClass.InnerClass) rather than just the class name.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                'migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass',
+                {'import migrations.test_writer'},
+            ),
+        )
+
+    def test_serialize_inner_model_field(self):
+        """
+        Test that inner classes used as model field types are serialized
+        with their qualified name.
+
+        Regression test for the bug where makemigrations would produce
+        incorrect paths for inner classes (e.g., test.models.Inner instead
+        of test.models.Outer.Inner).
+        """
+        from .models import OuterClass
+
+        # Test that the InnerCharField is serialized with full qualified path
+        field = OuterClass.InnerCharField(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+
+        # Should contain the qualified path "OuterClass.InnerCharField"
+        self.assertIn('migrations.models.OuterClass.InnerCharField', string)
+        self.assertIn('import migrations.models', imports)
