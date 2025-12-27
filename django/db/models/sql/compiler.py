@@ -409,12 +409,17 @@ class SQLCompiler:
 
     def get_combinator_sql(self, combinator, all):
         features = self.connection.features
+        # Clone combined queries to avoid modifying the original query objects.
+        combined_queries = [
+            query.clone() if not query.is_empty() else query
+            for query in self.query.combined_queries
+        ]
         compilers = [
             query.get_compiler(self.using, self.connection)
-            for query in self.query.combined_queries if not query.is_empty()
+            for query in combined_queries if not query.is_empty()
         ]
         if not features.supports_slicing_ordering_in_compound:
-            for query, compiler in zip(self.query.combined_queries, compilers):
+            for query, compiler in zip(combined_queries, compilers):
                 if query.low_mark or query.high_mark:
                     raise DatabaseError('LIMIT/OFFSET not allowed in subqueries of compound statements.')
                 if compiler.get_order_by():

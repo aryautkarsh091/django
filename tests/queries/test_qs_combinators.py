@@ -225,3 +225,65 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_values_list_change_columns(self):
+        """
+        Test that calling values_list() multiple times with different columns
+        on a union queryset works correctly.
+        Regression test for #29367.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+
+        # First call with 'name' and 'order'
+        result1 = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+
+        # Second call with only 'order' should return only order
+        result2 = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+
+    def test_union_values_change_columns(self):
+        """
+        Test that calling values() multiple times with different columns
+        on a union queryset works correctly.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+
+        # First call with 'name' and 'order'
+        result1 = qs1.union(qs1).values('name', 'order').get()
+        self.assertEqual(result1, {'name': 'a', 'order': 2})
+
+        # Second call with only 'order' should return only order
+        result2 = qs1.union(qs1).values('order').get()
+        self.assertEqual(result2, {'order': 2})
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_values_list_change_columns(self):
+        """Test that intersection queries can change columns with values_list()."""
+        ReservedName.objects.create(name='b', order=3)
+        qs1 = ReservedName.objects.all()
+
+        # First call with 'name' and 'order'
+        result1 = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('b', 3))
+
+        # Second call with only 'name' should return only name
+        result2 = qs1.intersection(qs1).values_list('name').get()
+        self.assertEqual(result2, ('b',))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_values_list_change_columns(self):
+        """Test that difference queries can change columns with values_list()."""
+        ReservedName.objects.create(name='c', order=4)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+
+        # First call with 'name' and 'order'
+        result1 = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result1, ('c', 4))
+
+        # Second call with only 'order' should return only order
+        result2 = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result2, (4,))
