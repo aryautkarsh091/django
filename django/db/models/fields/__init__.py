@@ -792,6 +792,12 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        # Convert enum members to their value for database storage.
+        if hasattr(value, '__class__') and hasattr(value.__class__, '__mro__'):
+            import enum
+            # Check if value is an enum member
+            if isinstance(value, enum.Enum):
+                return value.value
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
@@ -1008,7 +1014,14 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Handle enum members - extract the value before converting to str
+        # Check for Enum before str since TextChoices inherits from both
+        import enum
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
@@ -1769,6 +1782,10 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Handle enum members - extract the value before converting to int
+        import enum
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -2023,7 +2040,14 @@ class TextField(Field):
         return "TextField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Handle enum members - extract the value before converting to str
+        # Check for Enum before str since TextChoices inherits from both
+        import enum
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
