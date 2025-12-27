@@ -917,6 +917,64 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_allows_registered_lookups_on_related_fields(self):
+        """Test that ordering can use registered lookups like __isnull on related fields."""
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ['supply__product__parent__isnull']
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_allows_registered_lookups_on_related_fields_multiple(self):
+        """Test that ordering works with multiple lookups and field references."""
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+            quantity = models.IntegerField(null=True)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = [
+                    'supply__product__parent__isnull',
+                    '-supply__quantity__isnull',
+                    'supply__product__name',
+                ]
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_nonexistent_related_field_and_invalid_lookup(self):
+        """Test that invalid lookups are still caught."""
+        class Parent(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ['parent__nonexistent_field__isnull']
+
+        self.assertEqual(Child.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'parent__nonexistent_field__isnull'.",
+                obj=Child,
+                id='models.E015',
+            )
+        ])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
