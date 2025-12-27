@@ -2,9 +2,9 @@ import copy
 from datetime import datetime
 
 from django.forms import (
-    CharField, FileInput, MultipleChoiceField, MultiValueField, MultiWidget,
-    RadioSelect, SelectMultiple, SplitDateTimeField, SplitDateTimeWidget,
-    TextInput,
+    CharField, CheckboxInput, FileInput, MultipleChoiceField, MultiValueField,
+    MultiWidget, RadioSelect, SelectMultiple, SplitDateTimeField,
+    SplitDateTimeWidget, TextInput,
 )
 
 from .base import WidgetTest
@@ -183,3 +183,50 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_multiwidget_with_initial_data(self):
+        """
+        MultiWidget with CheckboxInput should correctly handle initial data
+        with mixed True/False values. Regression test for bug where widgets
+        that modify attrs in get_context() (like CheckboxInput) would cause
+        subsequent widgets to inherit the modified attributes.
+        """
+        class BooleanMultiWidget(MultiWidget):
+            def __init__(self, attrs=None):
+                widgets = [CheckboxInput() for _ in range(5)]
+                super().__init__(widgets, attrs)
+
+            def decompress(self, value):
+                return value if value else [None] * 5
+
+        widget = BooleanMultiWidget()
+        context = widget.get_context('booleans', [False, True, False, True, False], attrs={'id': 'id_booleans'})
+
+        # Only widgets at index 1 and 3 should be checked
+        for i, subwidget in enumerate(context['widget']['subwidgets']):
+            should_be_checked = i in [1, 3]
+            is_checked = subwidget['attrs'].get('checked', False)
+            self.assertEqual(
+                is_checked,
+                should_be_checked,
+                f"Widget {i}: expected checked={should_be_checked}, got checked={is_checked}"
+            )
+
+    def test_checkbox_multiwidget_without_id(self):
+        """
+        MultiWidget with CheckboxInput should work correctly even without an
+        ID attribute. Regression test for the attrs copy bug.
+        """
+        class BooleanMultiWidget(MultiWidget):
+            def __init__(self, attrs=None):
+                widgets = [CheckboxInput() for _ in range(3)]
+                super().__init__(widgets, attrs)
+
+            def decompress(self, value):
+                return value if value else [None] * 3
+
+        widget = BooleanMultiWidget()
+        context = widget.get_context('booleans', [False, True, False], attrs={})
+
+        results = [subwidget['attrs'].get('checked', False) for subwidget in context['widget']['subwidgets']]
+        self.assertEqual(results, [False, True, False])

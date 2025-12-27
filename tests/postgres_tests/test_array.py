@@ -1130,3 +1130,36 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_with_initial_data(self):
+        """
+        Test that SplitArrayWidget with CheckboxInput correctly handles
+        initial data with mixed True/False values. Regression test for bug
+        where once a True value was encountered, all subsequent widgets
+        would be checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('booleans', [False, True, False, True, False], attrs={'id': 'id_booleans'})
+
+        # Only widgets at index 1 and 3 should be checked
+        for i, subwidget in enumerate(context['widget']['subwidgets']):
+            should_be_checked = i in [1, 3]
+            is_checked = subwidget['attrs'].get('checked', False)
+            self.assertEqual(
+                is_checked,
+                should_be_checked,
+                f"Widget {i}: expected checked={should_be_checked}, got checked={is_checked}"
+            )
+
+    def test_checkbox_input_rendering_with_initial_data(self):
+        """
+        Test that SplitArrayWidget with CheckboxInput renders correctly
+        with initial data containing mixed True/False values.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        html = widget.render('booleans', [False, True, False, True, False], attrs={'id': 'id_booleans'})
+
+        # Count checked checkboxes in rendered HTML
+        import re
+        checked_count = len(re.findall(r'checked', html))
+        self.assertEqual(checked_count, 2, f"Expected 2 checked boxes, found {checked_count}")
