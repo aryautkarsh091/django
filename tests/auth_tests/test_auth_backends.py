@@ -261,6 +261,49 @@ class ModelBackendTest(BaseModelBackendTest, TestCase):
         )
         self.assertEqual(authenticate(username='test', password='test'), user)
 
+    def test_authenticate_with_none_username(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        username is None.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_with_none_password(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        password is None.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username='test', password=None))
+
+    def test_authenticate_with_both_none(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        both username and password are None.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_with_none_does_not_run_hasher(self):
+        """
+        ModelBackend.authenticate() shouldn't run password hasher when
+        username or password is None, avoiding expensive computation for
+        credentials intended for another backend.
+        """
+        CountingMD5PasswordHasher.calls = 0
+        backend = ModelBackend()
+        # When username is None
+        backend.authenticate(None, username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+        # When password is None
+        backend.authenticate(None, username='test', password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 @override_settings(AUTH_USER_MODEL='auth_tests.ExtensionUser')
 class ExtensionUserModelBackendTest(BaseModelBackendTest, TestCase):
