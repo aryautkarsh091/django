@@ -94,11 +94,46 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # When decimal_pos is specified and the number is too small to be
+            # represented, it should return zeros instead of exponential notation.
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
+            ('1e-200', 2, '0.00'),
+            ('1e-201', 2, '0.00'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
                 self.assertEqual(nformat(Decimal(value), '.', decimal_pos), expected_value)
+
+    def test_very_small_decimals_with_decimal_pos(self):
+        """
+        Test that extremely small decimals render as zeros (not exponential)
+        when decimal_pos is specified and the number is smaller than what
+        can be represented with the given decimal positions.
+        """
+        tests = [
+            # (value, decimal_pos, expected_output)
+            ('1e-200', 2, '0.00'),
+            ('1e-201', 2, '0.00'),
+            ('1e-300', 5, '0.00000'),
+            ('1e-999', 10, '0.0000000000'),
+            ('-1e-200', 2, '-0.00'),
+            ('-1e-300', 5, '-0.00000'),
+            # Edge case: exactly at the boundary
+            ('1e-199', 2, '0.00'),
+            # With grouping (should still work)
+            ('1e-200', 2, '0.00'),  # No grouping on zero
+        ]
+        for value, decimal_pos, expected in tests:
+            with self.subTest(value=value, decimal_pos=decimal_pos):
+                result = nformat(Decimal(value), '.', decimal_pos=decimal_pos)
+                self.assertEqual(result, expected)
+
+        # Test with grouping
+        result = nformat(
+            Decimal('1e-200'), '.', decimal_pos=2,
+            grouping=3, thousand_sep=',', force_grouping=True
+        )
+        self.assertEqual(result, '0.00')
 
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):
