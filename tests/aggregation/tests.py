@@ -403,6 +403,58 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_avg_distinct(self):
+        """
+        Avg aggregate should support the distinct parameter.
+        """
+        # Ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Regular average: (4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0) / 6 = 4.083...
+        vals = Book.objects.aggregate(Avg("rating"))
+        self.assertAlmostEqual(vals["rating__avg"], 4.08, places=1)
+
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0
+        # Distinct average: (3.0 + 4.0 + 4.5 + 5.0) / 4 = 4.125
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        self.assertEqual(vals["rating__avg"], 4.125)
+
+    def test_sum_distinct(self):
+        """
+        Sum aggregate should support the distinct parameter.
+        """
+        # Ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Regular sum: 4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0 = 24.5
+        vals = Book.objects.aggregate(Sum("rating"))
+        self.assertEqual(vals["rating__sum"], Decimal('24.5'))
+
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0
+        # Distinct sum: 3.0 + 4.0 + 4.5 + 5.0 = 16.5
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        self.assertEqual(vals["rating__sum"], Decimal('16.5'))
+
+    def test_min_distinct(self):
+        """
+        Min aggregate should support the distinct parameter.
+        Although DISTINCT on MIN is redundant, it should not raise an error.
+        """
+        vals = Book.objects.aggregate(Min("rating"))
+        self.assertEqual(vals["rating__min"], 3.0)
+
+        # DISTINCT shouldn't change the result for MIN
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals["rating__min"], 3.0)
+
+    def test_max_distinct(self):
+        """
+        Max aggregate should support the distinct parameter.
+        Although DISTINCT on MAX is redundant, it should not raise an error.
+        """
+        vals = Book.objects.aggregate(Max("rating"))
+        self.assertEqual(vals["rating__max"], 5.0)
+
+        # DISTINCT shouldn't change the result for MAX
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals["rating__max"], 5.0)
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
