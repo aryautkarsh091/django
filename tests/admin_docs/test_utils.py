@@ -118,3 +118,36 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line
+        contains text (common docstring format).
+        """
+        # Docstring with text starting on the first line
+        docstring = """test tests something.
+
+        This is a longer description
+        that spans multiple lines.
+        """
+        expected = (
+            "test tests something.\n\n"
+            "This is a longer description\n"
+            "that spans multiple lines."
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_first_line_not_empty_parse_rst(self):
+        """
+        Test that parse_rst works correctly with docstrings where the
+        first line is not empty (reproduces the reported error).
+        """
+        # This is the format that causes the error
+        docstring = """test tests something.
+
+        This is a longer description.
+        """
+        title, body, metadata = parse_docstring(docstring)
+        # Should not raise an error when parsing
+        result = parse_rst(title, 'view')
+        self.assertIn('test tests something', result)
