@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,62 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+    def test_choice_enum_not_called(self):
+        """
+        Template system should not call Choices enums, allowing member access.
+        """
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        class Student:
+            def __init__(self, year):
+                self.year_in_school = year
+
+        student = Student(YearInSchool.FRESHMAN)
+        c = Context({'student': student, 'YearInSchool': YearInSchool})
+
+        # Test that we can access enum members in template comparisons
+        t = self.engine.from_string(
+            '{% if student.year_in_school == YearInSchool.FRESHMAN %}freshman{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'freshman')
+
+        # Test access to other enum members
+        t = self.engine.from_string('{{ YearInSchool.SOPHOMORE }}')
+        self.assertEqual(t.render(c), 'SO')
+
+        # Test that the enum class itself is not called
+        t = self.engine.from_string('{{ YearInSchool }}')
+        result = t.render(c)
+        # The enum class should be rendered as string representation, not called
+        self.assertIn('YearInSchool', result)
+
+    def test_integer_choice_enum_not_called(self):
+        """
+        IntegerChoices enums should also not be called in templates.
+        """
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            MEDIUM = 2, 'Medium'
+            HIGH = 3, 'High'
+
+        class Task:
+            def __init__(self, priority):
+                self.priority = priority
+
+        task = Task(Priority.HIGH)
+        c = Context({'task': task, 'Priority': Priority})
+
+        # Test that we can access enum members in template comparisons
+        t = self.engine.from_string(
+            '{% if task.priority == Priority.HIGH %}high{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'high')
+
+        # Test access to enum member values
+        t = self.engine.from_string('{{ Priority.LOW }}')
+        self.assertEqual(t.render(c), '1')
