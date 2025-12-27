@@ -98,6 +98,20 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        """Test that exclude works with FilteredRelation without raising FieldError."""
+        # Regression test for #XXXXX - exclude() should not raise FieldError
+        # when used with FilteredRelation.
+        # Before the fix, this would raise:
+        # FieldError: Cannot resolve keyword 'book_alice' into field.
+
+        # Test exclude with a field lookup
+        authors_excluded_field = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__editor=self.editor_a)
+        # This should return author2 (who doesn't have books matching the filtered relation with editor_a)
+        self.assertSequenceEqual(authors_excluded_field, [self.author2])
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(
