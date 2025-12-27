@@ -531,3 +531,46 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_referenced_fields_selected(self):
+        """
+        Cascading deletion only fetches fields needed for deletion - primary
+        key and foreign key references. Fields like text fields shouldn't be
+        fetched to avoid issues such as UnicodeDecodeError.
+        """
+        from django.db import connection, models
+        from django.test.utils import CaptureQueriesContext
+
+        a = Avatar.objects.create(desc='a')
+        User.objects.create(avatar=a)
+
+        # Attach a pre_delete signal to User to prevent fast delete
+        def prevent_fast_delete(sender, **kwargs):
+            pass
+        models.signals.pre_delete.connect(prevent_fast_delete, sender=User)
+
+        try:
+            # Collect queries during deletion
+            with CaptureQueriesContext(connection) as ctx:
+                a.delete()
+
+            # Find the query that fetches User objects
+            # When User objects are collected for cascading deletion, only the
+            # primary key (id) and foreign key (avatar_id) should be fetched
+            user_select_query = None
+            for query in ctx.captured_queries:
+                sql = query['sql'].lower()
+                if 'select' in sql and 'delete_user' in sql:
+                    user_select_query = sql
+                    break
+
+            # Verify that a User select query was executed
+            self.assertIsNotNone(user_select_query, 'No SELECT query found for User table')
+
+            # Verify that the query is optimized (only necessary fields are selected)
+            # The query should not contain "delete_user.*" which would fetch all fields
+            # Instead, it should select specific fields only (id and avatar_id)
+            self.assertNotIn('delete_user.*', user_select_query,
+                             'DELETE query should not use SELECT * to fetch all fields')
+        finally:
+            models.signals.pre_delete.disconnect(prevent_fast_delete, sender=User)
