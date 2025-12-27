@@ -462,6 +462,35 @@ class OrderingTests(TestCase):
             attrgetter('headline')
         )
 
+    def test_order_by_ptr_to_parent_with_expressions_in_meta_ordering(self):
+        """
+        Ordering by a pointer to a parent model with expressions in
+        Meta.ordering should not crash.
+
+        This is a regression test for a bug where get_order_dir() was
+        called with an OrderBy object instead of a string when following
+        foreign key relationships during multi-table inheritance.
+        """
+        first_author = Author.objects.create(name='Author A')
+        second_author = Author.objects.create(name='Author B')
+        self.a1.author = first_author
+        self.a1.second_author = second_author
+        self.a1.save()
+        self.a2.author = second_author
+        self.a2.second_author = first_author
+        self.a2.save()
+        r1 = Reference.objects.create(article_id=self.a1.pk)
+        r2 = Reference.objects.create(article_id=self.a2.pk)
+        # This should not crash even though Article has F() expressions
+        # and OrderBy expressions in its Meta.ordering
+        refs = list(Reference.objects.all())
+        # The ordering should be by Article's Meta.ordering (descending pub_date)
+        self.assertEqual(refs, [r2, r1])
+        # Test that descending ordering also works
+        refs_desc = list(Reference.objects.order_by('-article'))
+        # With reversed Article ordering, it should be ascending pub_date
+        self.assertEqual(refs_desc, [r1, r2])
+
     def test_deprecated_values_annotate(self):
         msg = (
             "Article QuerySet won't use Meta.ordering in Django 3.1. Add "
