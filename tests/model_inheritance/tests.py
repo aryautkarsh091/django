@@ -6,9 +6,9 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, CommonInfo, Derived, DerivedUUID, GrandChild, GrandParent,
+    ItalianRestaurant, Item, ItemUUID, MixinModel, ParkingLot, Place, Post,
+    Restaurant, Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,70 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class ChildPrimaryKeyResetTests(TestCase):
+    """
+    Test that resetting the primary key to None works for child models in
+    multi-table inheritance.
+    """
+
+    def test_reset_pk_creates_new_object(self):
+        """
+        Setting the primary key to None on a child model should create a new
+        object on save(), not overwrite the existing one.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object through the parent model and then access the child
+        item = Item.objects.get(pk=original_pk)
+        obj1 = item.derived
+
+        # Reset the primary key and change the field value
+        obj1.reset()  # Sets uid=None and f=False
+        obj1.save()  # Should create a new object
+
+        # The original object should still exist with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # A new object should have been created with f=False
+        self.assertEqual(Item.objects.filter(f=False).count(), 1)
+        new_obj = Item.objects.get(f=False)
+        self.assertNotEqual(new_obj.pk, original_pk)
+        self.assertFalse(new_obj.f)
+
+    def test_reset_pk_with_uuid_creates_new_object(self):
+        """
+        Setting the primary key to None on a child model with UUID primary key
+        should create a new object on save(), not overwrite the existing one.
+        """
+        # Import uuid here to set a value
+        import uuid
+
+        # Create the first object with explicit UUID
+        uid1 = uuid.uuid4()
+        derived = DerivedUUID.objects.create(uid=uid1, f=True)
+        original_pk = derived.pk
+
+        # Get the object through the parent model and then access the child
+        item = ItemUUID.objects.get(pk=original_pk)
+        obj1 = item.deriveduuid
+
+        # Reset the primary key and change the field value
+        obj1.reset()  # Sets uid=None and f=False
+        # Set a new UUID since it doesn't have a default callable
+        obj1.uid = uuid.uuid4()
+        obj1.save()  # Should create a new object
+
+        # The original object should still exist with f=True
+        original_obj = ItemUUID.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # A new object should have been created with f=False
+        self.assertEqual(ItemUUID.objects.filter(f=False).count(), 1)
+        new_obj = ItemUUID.objects.get(f=False)
+        self.assertNotEqual(new_obj.pk, original_pk)
+        self.assertFalse(new_obj.f)

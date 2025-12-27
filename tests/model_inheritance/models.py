@@ -194,3 +194,29 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+class Item(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class Derived(Item):
+    pass
+
+
+class ItemUUID(models.Model):
+    uid = models.UUIDField(primary_key=True, default=None, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class DerivedUUID(ItemUUID):
+    pass
