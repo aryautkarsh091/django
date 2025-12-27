@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, Entry, HiddenUser, HiddenUserProfile, M, M2MFrom,
+    M2MTo, MRNull, Origin, Parent, Person, R, RChild, RChildChild, Referrer, S, T,
+    User, UserProfile, create_a, get_default_r,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one combined fast delete
+        # for all related objects (optimization combines multiple batches into one query).
+        fetches_to_mem = 1 + 1  # 1 SELECT + 1 combined DELETE for related
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -349,14 +349,11 @@ class DeletionTests(TestCase):
         for i in range(TEST_SIZE):
             T.objects.create(s=s)
 
-        batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
-
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances)
+        # + 1 (combined delete for related `U` instances - optimization combines batches)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1 + 1 + ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 1
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -490,6 +487,52 @@ class DeletionTests(TestCase):
 
 
 class FastDeleteTests(TestCase):
+
+    def test_combined_fast_deletes_self_referential_m2m(self):
+        """
+        Test that deleting an instance with a self-referential M2M field
+        combines fast delete queries for the same through table.
+
+        For example, with Person.friends = ManyToManyField('self'), deleting
+        a person should result in:
+        - 1 DELETE query for person_friends table (combining from_id and to_id conditions)
+        - 1 DELETE query for person table
+
+        Instead of:
+        - 1 DELETE query for person_friends WHERE from_id = :id
+        - 1 DELETE query for person_friends WHERE to_id = :id
+        - 1 DELETE query for person table
+        """
+        p1 = Person.objects.create()
+        p2 = Person.objects.create()
+        p1.friends.add(p2)
+
+        # Should be 2 queries: 1 for through table (combined), 1 for Person
+        with self.assertNumQueries(2):
+            p1.delete()
+
+    def test_combined_fast_deletes_multiple_fk_same_table(self):
+        """
+        Test that deleting an instance referenced by multiple FKs from the
+        same table combines the fast delete queries.
+
+        For example, with Entry having both created_by and updated_by FKs to
+        UserProfile, deleting a UserProfile should result in:
+        - 1 DELETE query for entry table (combining created_by and updated_by conditions)
+        - 1 DELETE query for userprofile table
+
+        Instead of:
+        - 1 DELETE query for entry WHERE created_by = :id
+        - 1 DELETE query for entry WHERE updated_by = :id
+        - 1 DELETE query for userprofile table
+        """
+        user = UserProfile.objects.create()
+        Entry.objects.create(created_by=user, updated_by=user)
+        Entry.objects.create(created_by=user, updated_by=user)
+
+        # Should be 2 queries: 1 for Entry (combined), 1 for UserProfile
+        with self.assertNumQueries(2):
+            user.delete()
 
     def test_fast_delete_fk(self):
         u = User.objects.create(
