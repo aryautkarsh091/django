@@ -7,6 +7,18 @@ register = Library()
 
 
 @register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_default(*, kwarg=42):
+    """Test inclusion tag with keyword-only arg with default."""
+    return {"result": f"inclusion_keyword_only_default - Expected result: {kwarg}"}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_hello(*, greeting='hello'):
+    """Test inclusion tag from issue: keyword-only arg with default."""
+    return {"result": f"{greeting} world"}
+
+
+@register.inclusion_tag('inclusion.html')
 def inclusion_no_params():
     """Expected inclusion_no_params __doc__"""
     return {"result": "inclusion_no_params - Expected result"}

@@ -62,6 +62,12 @@ class SimpleTagTests(TagTestCase):
                 'simple_keyword_only_param - Expected result: 37'),
             ('{% load custom %}{% simple_keyword_only_default %}',
                 'simple_keyword_only_default - Expected result: 42'),
+            ('{% load custom %}{% simple_keyword_only_default kwarg=99 %}',
+                'simple_keyword_only_default - Expected result: 99'),
+            # Test tags from the issue
+            ('{% load custom %}{% hello %}', 'hello world'),
+            ('{% load custom %}{% hello greeting="hi" %}', 'hi world'),
+            ('{% load custom %}{% hi greeting="hi" %}', 'hi world'),
             ('{% load custom %}{% simple_one_default 37 %}', 'simple_one_default - Expected result: 37, hi'),
             ('{% load custom %}{% simple_one_default 37 two="hello" %}',
                 'simple_one_default - Expected result: 37, hello'),
@@ -101,6 +107,9 @@ class SimpleTagTests(TagTestCase):
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 40|add:2 eggs="scrambled" 56 four=1|add:3 %}'),
             ("'simple_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            # Test error messages from the issue
+            ("'hi' received multiple values for keyword argument 'greeting'",
+                '{% load custom %}{% hi greeting="hi" greeting="hello" %}'),
         ]
 
         for entry in errors:
@@ -190,6 +199,13 @@ class InclusionTagTests(TagTestCase):
                 'inclusion_only_unlimited_args - Expected result: 37, 42, 56, 89\n'),
             ('{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 40|add:2 56 eggs="scrambled" four=1|add:3 %}',
                 'inclusion_unlimited_args_kwargs - Expected result: 37, 42, 56 / eggs=scrambled, four=4\n'),
+            # Test inclusion tags with keyword-only args with defaults
+            ('{% load inclusion %}{% inclusion_keyword_only_default %}',
+                'inclusion_keyword_only_default - Expected result: 42\n'),
+            ('{% load inclusion %}{% inclusion_keyword_only_default kwarg=99 %}',
+                'inclusion_keyword_only_default - Expected result: 99\n'),
+            ('{% load inclusion %}{% inclusion_hello %}', 'hello world\n'),
+            ('{% load inclusion %}{% inclusion_hello greeting="hi" %}', 'hi world\n'),
         ]
 
         for entry in templates:
