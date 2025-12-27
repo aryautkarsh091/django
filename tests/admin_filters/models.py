@@ -77,3 +77,23 @@ class Bookmark(models.Model):
 
     def __str__(self):
         return self.url
+
+
+class OrderedModel(models.Model):
+    """Model with explicit Meta.ordering to test RelatedFieldListFilter."""
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class RelatedModel(models.Model):
+    """Model that has a foreign key to OrderedModel."""
+    title = models.CharField(max_length=100)
+    ordered = models.ForeignKey(OrderedModel, models.CASCADE, null=True, blank=True)
+
+    def __str__(self):
+        return self.title

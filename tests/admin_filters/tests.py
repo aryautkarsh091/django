@@ -12,7 +12,9 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
 
-from .models import Book, Bookmark, Department, Employee, TaggedItem
+from .models import (
+    Book, Bookmark, Department, Employee, OrderedModel, RelatedModel, TaggedItem
+)
 
 
 def select_by(dictlist, key, value):
@@ -1253,3 +1255,82 @@ class ListFiltersTests(TestCase):
         changelist = modeladmin.get_changelist_instance(request)
         changelist.get_results(request)
         self.assertEqual(changelist.full_result_count, 4)
+
+    def test_relatedfieldlistfilter_model_meta_ordering(self):
+        """
+        RelatedFieldListFilter should respect Model._meta.ordering when no
+        ModelAdmin ordering is defined.
+        """
+        # Create test data
+        obj_c = OrderedModel.objects.create(name='Charlie')
+        obj_a = OrderedModel.objects.create(name='Alice')
+        obj_b = OrderedModel.objects.create(name='Bob')
+
+        class RelatedModelAdmin(ModelAdmin):
+            list_filter = ('ordered',)
+
+        modeladmin = RelatedModelAdmin(RelatedModel, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Verify the filter choices are ordered by Model._meta.ordering
+        filterspec = changelist.get_filters(request)[0][0]
+        expected = [(obj_a.pk, 'Alice'), (obj_b.pk, 'Bob'), (obj_c.pk, 'Charlie')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_model_meta_ordering(self):
+        """
+        RelatedOnlyFieldListFilter should respect Model._meta.ordering when no
+        ModelAdmin ordering is defined.
+        """
+        # Create test data
+        obj_c = OrderedModel.objects.create(name='Charlie')
+        obj_a = OrderedModel.objects.create(name='Alice')
+        obj_b = OrderedModel.objects.create(name='Bob')
+        RelatedModel.objects.create(title='Book 1', ordered=obj_a)
+        RelatedModel.objects.create(title='Book 2', ordered=obj_c)
+
+        class RelatedModelAdmin(ModelAdmin):
+            list_filter = (('ordered', RelatedOnlyFieldListFilter),)
+
+        modeladmin = RelatedModelAdmin(RelatedModel, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Verify the filter choices are ordered by Model._meta.ordering
+        filterspec = changelist.get_filters(request)[0][0]
+        expected = [(obj_a.pk, 'Alice'), (obj_c.pk, 'Charlie')]
+        self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedonlyfieldlistfilter_modeladmin_ordering(self):
+        """
+        RelatedOnlyFieldListFilter should respect ModelAdmin.ordering when defined.
+        """
+        # Create test data
+        obj_c = OrderedModel.objects.create(name='Charlie')
+        obj_a = OrderedModel.objects.create(name='Alice')
+        obj_b = OrderedModel.objects.create(name='Bob')
+        RelatedModel.objects.create(title='Book 1', ordered=obj_a)
+        RelatedModel.objects.create(title='Book 2', ordered=obj_c)
+
+        # Register OrderedModel with reverse ordering
+        class OrderedModelAdmin(ModelAdmin):
+            ordering = ('-name',)
+
+        site.register(OrderedModel, OrderedModelAdmin)
+        self.addCleanup(lambda: site.unregister(OrderedModel))
+
+        class RelatedModelAdmin(ModelAdmin):
+            list_filter = (('ordered', RelatedOnlyFieldListFilter),)
+
+        modeladmin = RelatedModelAdmin(RelatedModel, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Verify the filter choices are ordered by ModelAdmin.ordering
+        filterspec = changelist.get_filters(request)[0][0]
+        expected = [(obj_c.pk, 'Charlie'), (obj_a.pk, 'Alice')]
+        self.assertEqual(filterspec.lookup_choices, expected)
