@@ -2454,3 +2454,73 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        When a field is moved from a parent model to a new child model,
+        the RemoveField operation should come before the CreateModel
+        operation to avoid field name clashes.
+        """
+        # Initial state: Readable model with title field
+        readable_with_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # Final state: Readable without title, Book subclass with title
+        readable_without_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_title = ModelState('app', 'Book', [
+            ("readable_ptr", models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                auto_created=True,
+                parent_link=True,
+                serialize=False,
+                primary_key=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+        changes = self.get_changes([readable_with_title], [readable_without_title, book_with_title])
+        # Check that we have the right operations
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        # Verify the RemoveField comes before CreateModel
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book', bases=('app.Readable',))
+
+    def test_create_model_with_multiple_fields_removed_from_base_model(self):
+        """
+        Test moving multiple fields from parent to child model.
+        All RemoveField operations should come before CreateModel.
+        """
+        # Initial state: Readable with title and author fields
+        readable_with_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ])
+        # Final state: Readable without those fields, Book subclass with them
+        readable_without_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_fields = ModelState('app', 'Book', [
+            ("readable_ptr", models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                auto_created=True,
+                parent_link=True,
+                serialize=False,
+                primary_key=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ], bases=('app.Readable',))
+        changes = self.get_changes([readable_with_fields], [readable_without_fields, book_with_fields])
+        # Check that we have the right operations
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+        # Verify RemoveField operations come before CreateModel
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 2, name='Book', bases=('app.Readable',))

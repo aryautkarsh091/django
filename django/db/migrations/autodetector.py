@@ -563,6 +563,25 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # Check if any fields in the new model are being removed from the base model
+                    # This handles the case where a field is moved from a parent to a child model
+                    base_key = (base_app_label, base_name.lower())
+                    if base_key in self.kept_model_keys:
+                        # Get the old and new states for the base model
+                        old_base_name = self.renamed_models.get(base_key, base_name.lower())
+                        old_base_model_state = self.from_state.models.get((base_app_label, old_base_name))
+                        new_base_model_state = self.to_state.models.get(base_key)
+                        if old_base_model_state and new_base_model_state:
+                            # Check each field in the new model
+                            for field_name, field in model_state.fields.items():
+                                # Skip the auto-created parent link field
+                                if hasattr(field, 'remote_field') and getattr(field.remote_field, 'parent_link', False):
+                                    continue
+                                # If this field exists in the old base model but not in the new base model,
+                                # it's being removed from the base, so we need to depend on that removal
+                                if (field_name in old_base_model_state.fields and
+                                    field_name not in new_base_model_state.fields):
+                                    dependencies.append((base_app_label, base_name.lower(), field_name, False))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((
