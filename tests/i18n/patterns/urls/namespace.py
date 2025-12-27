@@ -9,4 +9,6 @@ urlpatterns = [
     re_path(_(r'^register/$'), view, name='register'),
     re_path(_(r'^register-without-slash$'), view, name='register-without-slash'),
     path(_('register-as-path/'), view, name='register-as-path'),
+    # URL pattern with optional named group for testing translate_url
+    re_path(_(r'^register/(?P<step>\w+)(/(?P<optional>\w+))?/$'), view, name='register-step'),
 ]
