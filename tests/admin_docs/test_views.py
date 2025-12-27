@@ -3,6 +3,9 @@ import unittest
 
 from django.conf import settings
 from django.contrib.admindocs import utils, views
+from django.contrib.admindocs.utils import (
+    replace_named_groups, replace_unnamed_groups,
+)
 from django.contrib.admindocs.views import get_return_data_type, simplify_regex
 from django.contrib.sites.models import Site
 from django.db import models
@@ -354,7 +357,65 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
             (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^a/?$', '/a/'),
+            # Trailing groups without trailing characters (regression test for #XXXXX)
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
+            (r'(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/<pk>/relationships/<related_field>'),
+            (r'^(?P<a>\w+)/(?P<b>\w+)$', '/<a>/<b>'),
+            (r'api/(?P<version>\w+)/(?P<endpoint>\w+)', '/api/<version>/<endpoint>'),
+            # Trailing unnamed groups
+            (r'^(?P<a>\w+)/(\w+)$', '/<a>/<var>'),
+            (r'entries/(?P<pk>\w+)/(\w+)', '/entries/<pk>/<var>'),
         )
         for pattern, output in tests:
             with self.subTest(pattern=pattern):
                 self.assertEqual(simplify_regex(pattern), output)
+
+    def test_replace_named_groups(self):
+        """
+        Test replace_named_groups() correctly replaces all named groups,
+        including trailing groups.
+        """
+        tests = (
+            # Basic patterns
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^<a>/b/(\w+)$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+            # Trailing named groups without trailing characters (regression for #XXXXX)
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', r'entries/<pk>/relationships/<related_field>'),
+            (r'(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', r'<pk>/relationships/<related_field>'),
+            (r'^(?P<a>\w+)/(?P<b>\w+)$', r'^<a>/<b>$'),
+            (r'api/(?P<version>\w+)/(?P<endpoint>\w+)', r'api/<version>/<endpoint>'),
+            # Nested groups
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)$', r'^<a>/b/<c>$'),
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', r'^<a>/b/<c>ab'),
+            (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', r'^<a>/b/<c>ab'),
+            # Single trailing named group
+            (r'foo/(?P<bar>\w+)', r'foo/<bar>'),
+            (r'^test/(?P<id>\d+)$', r'^test/<id>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_unnamed_groups(self):
+        """
+        Test replace_unnamed_groups() correctly replaces all unnamed groups,
+        including trailing groups.
+
+        NOTE: replace_unnamed_groups() should be called AFTER replace_named_groups()
+        in practice, so these test patterns don't contain unreplaced named groups.
+        """
+        tests = (
+            # Basic patterns (named groups already replaced)
+            (r'^<a>/b/(\w+)$', r'^<a>/b/<var>$'),
+            (r'^<a>/b/((x|y)\w+)$', r'^<a>/b/<var>$'),
+            # Trailing unnamed groups (regression for #XXXXX)
+            (r'^<a>/(\w+)$', r'^<a>/<var>$'),
+            (r'entries/<pk>/(\w+)', r'entries/<pk>/<var>'),
+            (r'foo/(\w+)', r'foo/<var>'),
+            # Multiple unnamed groups
+            (r'^(\w+)/(\d+)$', r'^<var>/<var>$'),
+            (r'api/(\w+)/(\w+)', r'api/<var>/<var>'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
