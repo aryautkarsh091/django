@@ -75,6 +75,28 @@ class SchemaIndexesTests(TestCase):
         index_sql = connection.schema_editor()._model_indexes_sql(IndexTogetherSingleList)
         self.assertEqual(len(index_sql), 1)
 
+    def test_index_sql_whitespace_descending(self):
+        # Test that descending index has proper whitespace before DESC
+        editor = connection.schema_editor()
+        index = Index(fields=['-headline'], name='test_desc_idx')
+        index_sql = str(index.create_sql(Article, editor))
+        # Verify there's a space before DESC (not "column"DESC)
+        # The exact quote character depends on the database backend
+        quote_char = connection.ops.quote_name('x')[0]
+        expected_pattern = f'{quote_char}headline{quote_char} DESC'
+        self.assertIn(expected_pattern, index_sql)
+
+    def test_index_sql_no_trailing_whitespace(self):
+        # Test that ascending index has no trailing whitespace
+        editor = connection.schema_editor()
+        index = Index(fields=['headline'], name='test_asc_idx')
+        index_sql = str(index.create_sql(Article, editor))
+        # Verify column is followed by ) without trailing space
+        quote_char = connection.ops.quote_name('x')[0]
+        # Pattern should be: "column") not "column" )
+        expected_pattern = f'{quote_char}headline{quote_char})'
+        self.assertIn(expected_pattern, index_sql)
+
 
 @skipIf(connection.vendor == 'postgresql', 'opclasses are PostgreSQL only')
 class SchemaIndexesNotPostgreSQLTests(TransactionTestCase):
@@ -146,6 +168,9 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
             opclasses=['varchar_pattern_ops'],
         )
         with connection.schema_editor() as editor:
+            # Test SQL whitespace: should be "column" opclass) with no trailing space
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            self.assertIn('"headline" varchar_pattern_ops)', sql)
             editor.add_index(IndexedArticle2, index)
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % 'test_ops_class')
@@ -204,6 +229,9 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
             opclasses=['text_pattern_ops'],
         )
         with connection.schema_editor() as editor:
+            # Test SQL whitespace: should be "column" opclass DESC (no trailing space)
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            self.assertIn('"body" text_pattern_ops DESC', sql)
             editor.add_index(IndexedArticle2, index)
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % indexname)

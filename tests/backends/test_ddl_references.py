@@ -1,5 +1,5 @@
 from django.db.backends.ddl_references import (
-    Columns, ForeignKeyName, IndexName, Statement, Table,
+    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
 )
 from django.test import SimpleTestCase
 
@@ -55,6 +55,62 @@ class ColumnsTests(TableTests):
 
     def test_str(self):
         self.assertEqual(str(self.reference), 'FIRST_COLUMN, SECOND_COLUMN')
+
+    def test_str_with_suffix(self):
+        # Test proper whitespace with column suffix (e.g., DESC)
+        reference = Columns(
+            'table', ['first_column'], lambda column: '"%s"' % column, col_suffixes=('DESC',)
+        )
+        self.assertEqual(str(reference), '"first_column" DESC')
+
+    def test_str_with_empty_suffix(self):
+        # Test no trailing whitespace with empty suffix
+        reference = Columns(
+            'table', ['first_column'], lambda column: '"%s"' % column, col_suffixes=('',)
+        )
+        self.assertEqual(str(reference), '"first_column"')
+
+
+class IndexColumnsTests(SimpleTestCase):
+    def test_str_with_opclass_and_desc(self):
+        # Test proper whitespace with opclass and DESC suffix
+        reference = IndexColumns(
+            'table', ['column'], lambda column: '"%s"' % column,
+            col_suffixes=('DESC',), opclasses=('text_pattern_ops',)
+        )
+        self.assertEqual(str(reference), '"column" text_pattern_ops DESC')
+
+    def test_str_with_opclass_no_suffix(self):
+        # Test no trailing whitespace with opclass but no order suffix
+        reference = IndexColumns(
+            'table', ['column'], lambda column: '"%s"' % column,
+            col_suffixes=('',), opclasses=('text_pattern_ops',)
+        )
+        self.assertEqual(str(reference), '"column" text_pattern_ops')
+
+    def test_str_with_desc_no_opclass(self):
+        # Test proper whitespace with DESC suffix but no opclass
+        reference = IndexColumns(
+            'table', ['column'], lambda column: '"%s"' % column,
+            col_suffixes=('DESC',), opclasses=('',)
+        )
+        self.assertEqual(str(reference), '"column" DESC')
+
+    def test_str_no_opclass_no_suffix(self):
+        # Test no extra whitespace with no opclass and no suffix
+        reference = IndexColumns(
+            'table', ['column'], lambda column: '"%s"' % column,
+            col_suffixes=('',), opclasses=('',)
+        )
+        self.assertEqual(str(reference), '"column"')
+
+    def test_str_multiple_columns(self):
+        # Test multiple columns with mixed opclasses and suffixes
+        reference = IndexColumns(
+            'table', ['first', 'second'], lambda column: '"%s"' % column,
+            col_suffixes=('DESC', ''), opclasses=('text_pattern_ops', 'int4_ops')
+        )
+        self.assertEqual(str(reference), '"first" text_pattern_ops DESC, "second" int4_ops')
 
 
 class IndexNameTests(ColumnsTests):
