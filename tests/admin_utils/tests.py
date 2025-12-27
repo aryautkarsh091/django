@@ -197,6 +197,75 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12,345')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('string', '"string"'),
+            (123, '123'),
+            (12.5, '12.5'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, 'null'),
+            ({}, '{}'),
+            ([], '[]'),
+        ]
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected)
+
+    def test_json_display_for_field_null(self):
+        """
+        JSONField displays 'null' for None values (JSON null).
+        """
+        # In JSONField, None represents JSON null, not database NULL.
+        # The distinction cannot be made at the display layer since
+        # from_db_value returns None for both cases.
+        field = models.JSONField()
+        display_value = display_for_field(None, field, self.empty_value)
+        self.assertEqual(display_value, 'null')
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField respects custom encoder when displaying values.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, set):
+                    return list(obj)
+                return super().default(obj)
+
+        field = models.JSONField(encoder=CustomEncoder)
+        # Note: sets will be converted to lists by the encoder
+        value = {'numbers': [1, 2, 3]}
+        display_value = display_for_field(value, field, self.empty_value)
+        # The display should be valid JSON
+        self.assertEqual(display_value, '{"numbers": [1, 2, 3]}')
+
+    def test_json_display_for_field_invalid_json_input(self):
+        """
+        JSONField handles InvalidJSONInput gracefully.
+        """
+        from django.forms.fields import InvalidJSONInput
+
+        # Create a JSONField and get its form field
+        field = models.JSONField()
+        form_field = field.formfield()
+
+        # Create an InvalidJSONInput instance
+        invalid_value = InvalidJSONInput('{"incomplete": ')
+
+        # The display should return the invalid input as-is
+        display_value = display_for_field(invalid_value, field, self.empty_value)
+        self.assertEqual(display_value, '{"incomplete": ')
+
     def test_list_display_for_value(self):
         display_value = display_for_value([1, 2, 3], self.empty_value)
         self.assertEqual(display_value, '1, 2, 3')

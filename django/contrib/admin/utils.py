@@ -379,6 +379,7 @@ def help_text_for_field(name, model):
 
 def display_for_field(value, field, empty_value_display):
     from django.contrib.admin.templatetags.admin_list import _boolean_icon
+    from django.forms.fields import InvalidJSONInput
 
     if getattr(field, 'flatchoices', None):
         return dict(field.flatchoices).get(value, empty_value_display)
@@ -386,6 +387,24 @@ def display_for_field(value, field, empty_value_display):
     # general null test.
     elif isinstance(field, models.BooleanField):
         return _boolean_icon(value)
+    elif isinstance(field, models.JSONField):
+        # JSONField needs special handling before the general None test
+        # because None is a valid JSON value (null).
+        # Use the form field's prepare_value method to properly format JSON
+        # and handle InvalidJSONInput cases.
+        form_field = field.formfield()
+        if form_field:
+            prepared_value = form_field.prepare_value(value)
+            # If the value is InvalidJSONInput, return it as-is since it's
+            # already a string representation of the invalid input.
+            if isinstance(prepared_value, InvalidJSONInput):
+                return prepared_value
+            return prepared_value
+        # Fallback to json.dumps if formfield is not available
+        try:
+            return field.get_prep_value(value)
+        except TypeError:
+            return display_for_value(value, empty_value_display)
     elif value is None:
         return empty_value_display
     elif isinstance(field, models.DateTimeField):
