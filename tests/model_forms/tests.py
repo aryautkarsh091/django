@@ -2903,6 +2903,59 @@ class StrictAssignmentTests(SimpleTestCase):
         })
 
 
+class CleanedDataOverwritesDefaultTests(TestCase):
+    def test_cleaned_data_overrides_default_for_omitted_field(self):
+        """
+        Test that cleaned_data can overwrite fields with default values
+        when those fields are not included in the form.
+
+        This addresses the issue where if a field has a default value and
+        isn't in the POST data, it cannot be overwritten with cleaned_data.
+        """
+        class PubFormWithClean(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)  # Only title is in the form
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set category in cleaned_data even though it's not in the form
+                # This should overwrite the default value
+                cleaned_data['category'] = 2
+                return cleaned_data
+
+        # Submit form with only title
+        form = PubFormWithClean({'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        pub = form.save(commit=False)
+
+        # The category should be 2 (from cleaned_data), not 3 (the default)
+        self.assertEqual(pub.category, 2)
+        self.assertEqual(pub.title, 'Test Publication')
+
+    def test_cleaned_data_with_callable_default(self):
+        """
+        Test that cleaned_data can overwrite fields with callable defaults.
+        """
+        class PubFormWithClean(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Overwrite the mode field which has a callable default
+                cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        form = PubFormWithClean({'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        pub = form.save(commit=False)
+
+        # The mode should be 'de' (from cleaned_data), not 'di' (the default)
+        self.assertEqual(pub.mode, 'de')
+
+
 class ModelToDictTests(TestCase):
     def test_many_to_many(self):
         """Data for a ManyToManyField is a list rather than a lazy QuerySet."""
