@@ -802,8 +802,17 @@ class Field(RegisterLookupMixin):
 
     def get_prep_value(self, value):
         """Perform preliminary non-db specific value checks and conversions."""
+        from django.utils.functional import LazyObject, empty
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        elif isinstance(value, LazyObject):
+            # Unwrap LazyObject instances (e.g., SimpleLazyObject).
+            if value._wrapped is not empty:
+                value = value._wrapped
+            else:
+                # Force evaluation of the lazy object
+                value._setup()
+                value = value._wrapped
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
