@@ -328,6 +328,34 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_two_digit_year_rfc7231(self):
+        """
+        Test that two-digit year parsing follows RFC 7231 section 7.1.1.1:
+        "Recipients of a timestamp value in rfc850-date format, which uses a
+        two-digit year, MUST interpret a timestamp that appears to be more
+        than 50 years in the future as representing the most recent year in
+        the past that had the same last two digits."
+        """
+        current_year = datetime.now().year
+
+        # Test a year that's not more than 50 years in the future
+        # (should use current century)
+        next_year = (current_year + 1) % 100
+        parsed = parse_http_date(f'Sunday, 06-Nov-{next_year:02d} 08:49:37 GMT')
+        parsed_dt = datetime.utcfromtimestamp(parsed)
+        expected_year = current_year + 1
+        self.assertEqual(parsed_dt.year, expected_year)
+
+        # Test a year that's more than 50 years in the future
+        # (should use previous century)
+        future_year = (current_year + 51) % 100
+        parsed = parse_http_date(f'Sunday, 06-Nov-{future_year:02d} 08:49:37 GMT')
+        parsed_dt = datetime.utcfromtimestamp(parsed)
+        century = (current_year // 100) * 100
+        full_year = century + future_year
+        expected_year = full_year - 100 if full_year - current_year > 50 else full_year
+        self.assertEqual(parsed_dt.year, expected_year)
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
