@@ -184,6 +184,29 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
             'Hold down “Control”, or “Command” on a Mac, to select more than one.'
         )
 
+    def test_formfield_overrides_manytomany_widget(self):
+        """
+        The widget parameter on formfield_for_manytomany() should override
+        the default widget.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = CustomWidget
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        f = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget wrapper
+        if isinstance(f.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = f.widget.widget
+        else:
+            widget = f.widget
+        self.assertIsInstance(widget, CustomWidget)
+
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
 class AdminFormfieldForDBFieldWithRequestTests(TestDataMixin, TestCase):
