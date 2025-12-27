@@ -243,7 +243,7 @@ class MigrationAutodetector:
         if dependency[0] != '__setting__':
             return dependency, False
         resolved_app_label, resolved_object_name = getattr(settings, dependency[1]).split('.')
-        return (resolved_app_label, resolved_object_name.lower()) + dependency[2:], True
+        return (resolved_app_label.lower(), resolved_object_name.lower()) + dependency[2:], True
 
     def _build_migration_list(self, graph=None):
         """
