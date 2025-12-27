@@ -522,3 +522,53 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class MultipleParentLinksTests(SimpleTestCase):
+    """
+    Test that parent_link detection works correctly when a model has multiple
+    OneToOneField references to the same parent model.
+    """
+    @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_o2o_to_parent(self):
+        """
+        When a child model has multiple OneToOneField references to the parent,
+        the field with parent_link=True should be used as the parent link,
+        regardless of the order in which the fields are declared.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test with parent_link field declared first
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking1_set',
+                on_delete=models.PROTECT,
+            )
+
+        self.assertEqual(Picking1._meta.pk.name, 'document_ptr')
+        self.assertTrue(Picking1._meta.pk.remote_field.parent_link)
+
+        # Test with parent_link field declared last
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking2_set',
+                on_delete=models.PROTECT,
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+
+        self.assertEqual(Picking2._meta.pk.name, 'document_ptr')
+        self.assertTrue(Picking2._meta.pk.remote_field.parent_link)
