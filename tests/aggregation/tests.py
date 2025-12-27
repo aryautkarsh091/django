@@ -8,6 +8,7 @@ from django.db.models import (
     Avg, Count, DecimalField, DurationField, F, FloatField, Func, IntegerField,
     Max, Min, Sum, Value,
 )
+from django.db.models.expressions import Case, When
 from django.test import TestCase
 from django.test.utils import Approximate, CaptureQueriesContext
 from django.utils import timezone
@@ -394,6 +395,34 @@ class AggregateTestCase(TestCase):
             Book.objects.aggregate(n=Count("*"))
         sql = ctx.captured_queries[0]['sql']
         self.assertIn('SELECT COUNT(*) ', sql)
+
+    def test_count_distinct_with_case(self):
+        """
+        Count with distinct=True and Case should generate valid SQL
+        with proper spacing between DISTINCT and CASE keywords.
+        """
+        # This test ensures that the SQL generated is valid and
+        # contains a space between DISTINCT and CASE
+        with self.assertNumQueries(1) as ctx:
+            vals = Book.objects.aggregate(
+                count=Count(
+                    Case(
+                        When(rating__gte=4.0, then=1),
+                        output_field=IntegerField(),
+                    ),
+                    distinct=True
+                )
+            )
+        sql = ctx.captured_queries[0]['sql']
+        # Check that the SQL contains proper spacing
+        self.assertIn('DISTINCT CASE', sql)
+        # Should not have DISTINCTCASE without space
+        self.assertNotIn('DISTINCTCASE', sql)
+        # Verify the result is correct
+        self.assertIsInstance(vals['count'], int)
+        # We have 4 books with rating >= 4.0 and one of them has duplicate value (4.0)
+        # So with distinct, we should get 2 distinct values (1 for books with rating >= 4.0, and NULL for others)
+        self.assertEqual(vals['count'], 1)
 
     def test_non_grouped_annotation_not_in_group_by(self):
         """
