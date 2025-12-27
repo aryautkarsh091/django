@@ -52,3 +52,22 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A field that simulates the PositionField behavior - it's accessible via
+    get_field() but hasattr(model_class, field_name) returns False because
+    its descriptor raises an exception when accessed on the class.
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # When accessed on the class (not an instance), raise an exception.
+            # This simulates the behavior of PositionField.
+            raise AttributeError("DescriptorField is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
+class DescriptorModel(models.Model):
+    name = models.CharField(max_length=100)
+    descriptor_field = DescriptorField(default=0)
