@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 
 from .models import (
@@ -35,6 +36,18 @@ class AlbumAdmin(admin.ModelAdmin):
 class SchoolAdmin(admin.ModelAdmin):
     filter_vertical = ('students',)
     filter_horizontal = ('alumni',)
+
+
+class CustomMTMWidget(forms.SelectMultiple):
+    """Custom widget for testing widget override in formfield_for_manytomany."""
+    pass
+
+
+class BandAdmin(admin.ModelAdmin):
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "members":
+            kwargs["widget"] = CustomMTMWidget
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 
 site = WidgetAdmin(name='widget-admin')

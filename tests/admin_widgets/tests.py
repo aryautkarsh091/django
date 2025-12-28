@@ -181,8 +181,82 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_foreignkey_widget_override(self):
+        """
+        The widget keyword argument in formfield_for_foreignkey() should
+        override the default widget.
+        """
+        class CustomWidget(forms.Select):
+            pass
+
+        class EventAdmin(admin.ModelAdmin):
+            def formfield_for_foreignkey(self, db_field, request, **kwargs):
+                if db_field.name == "main_band":
+                    kwargs["widget"] = CustomWidget
+                return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+        ma = EventAdmin(Event, admin.site)
+        ff = ma.formfield_for_foreignkey(Event._meta.get_field('main_band'), request=None)
+        self.assertIsInstance(ff.widget, CustomWidget)
+
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget keyword argument in formfield_for_manytomany() should
+        override the default widget.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "members":
+                    kwargs["widget"] = CustomWidget
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
+        self.assertIsInstance(ff.widget, CustomWidget)
+
+    def test_formfield_for_manytomany_widget_override_with_raw_id(self):
+        """
+        The widget override should take precedence over raw_id_fields.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            raw_id_fields = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "members":
+                    kwargs["widget"] = CustomWidget
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
+        self.assertIsInstance(ff.widget, CustomWidget)
+
+    def test_formfield_for_manytomany_widget_override_with_filter_vertical(self):
+        """
+        The widget override should take precedence over filter_vertical.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class SchoolAdmin(admin.ModelAdmin):
+            filter_vertical = ['students']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "students":
+                    kwargs["widget"] = CustomWidget
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SchoolAdmin(School, admin.site)
+        ff = ma.formfield_for_manytomany(School._meta.get_field('students'), request=None)
+        self.assertIsInstance(ff.widget, CustomWidget)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
