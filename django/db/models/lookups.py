@@ -11,7 +11,7 @@ from django.db.models.fields import (
 from django.db.models.query_utils import RegisterLookupMixin
 from django.utils.datastructures import OrderedSet
 from django.utils.deprecation import RemovedInDjango40Warning
-from django.utils.functional import cached_property
+from django.utils.functional import LazyObject, cached_property
 
 
 class Lookup:
@@ -71,7 +71,14 @@ class Lookup:
         if hasattr(self.rhs, 'resolve_expression'):
             return self.rhs
         if self.prepare_rhs and hasattr(self.lhs.output_field, 'get_prep_value'):
-            return self.lhs.output_field.get_prep_value(self.rhs)
+            # Unwrap LazyObject instances before calling get_prep_value().
+            # LazyObject doesn't proxy __int__() and other type conversion
+            # methods that get_prep_value() may use.
+            rhs = self.rhs
+            if isinstance(rhs, LazyObject):
+                # Force evaluation and get the wrapped object
+                rhs = rhs.__reduce__()[1][0]
+            return self.lhs.output_field.get_prep_value(rhs)
         return self.rhs
 
     def get_db_prep_lookup(self, value, connection):

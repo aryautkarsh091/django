@@ -747,3 +747,16 @@ class ReturningModel(models.Model):
 
 class NonIntegerPKReturningModel(models.Model):
     created = CreatedField(editable=False, primary_key=True)
+
+
+# Models for testing SimpleLazyObject with nested subquery annotation (regression test)
+class SimpleA(models.Model):
+    pass
+
+
+class SimpleB(models.Model):
+    a = models.ForeignKey(SimpleA, on_delete=models.CASCADE)
+
+
+class SimpleC(models.Model):
+    owner = models.ForeignKey(BaseUser, on_delete=models.CASCADE)

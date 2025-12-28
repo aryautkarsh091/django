@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
 
 from .models import (
-    FK1, Annotation, Article, Author, BaseA, Book, CategoryItem,
+    FK1, Annotation, Article, Author, BaseA, BaseUser, Book, CategoryItem,
     CategoryRelationship, Celebrity, Channel, Chapter, Child, ChildObjectA,
     Classroom, CommonMixedCaseForeignKeys, Company, Cover, CustomPk,
     CustomPkTag, DateTimePK, Detail, DumbCategory, Eaten, Employment,
@@ -25,10 +25,10 @@ from .models import (
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
     ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
     RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    SharedConnection, SimpleA, SimpleB, SimpleC, SimpleCategory, SingleObject,
+    SpecialCategory, Staff, StaffUser, Student, Tag, Task, Teacher,
+    Ticket21203Child, Ticket21203Parent, Ticket23605A, Ticket23605B,
+    Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -2129,6 +2129,41 @@ class SubqueryTests(TestCase):
                 ).order_by('id').distinct().values('double_id')[0:2],
             ).order_by('id').values_list('id', flat=True), [2, 4]
         )
+
+    def test_nested_subquery_with_lazy_object(self):
+        """
+        SimpleLazyObject instances should work correctly in nested subquery
+        annotations. Regression test for issue where SimpleLazyObject failed
+        to be properly unwrapped when used as a filter value with a nested
+        subquery annotation.
+        """
+        from django.db.models import OuterRef, Subquery
+        from django.utils.functional import SimpleLazyObject
+
+        user = BaseUser.objects.create()
+        a = SimpleA.objects.create()
+        b = SimpleB.objects.create(a=a)
+        SimpleC.objects.create(owner=user)
+
+        # Test with nested subquery annotation
+        owner_user = (
+            SimpleB.objects.filter(a=OuterRef("pk"))
+            .annotate(owner_user=Subquery(SimpleC.objects.values("owner")))
+            .values("owner_user")
+        )
+
+        # Use SimpleLazyObject to wrap the user pk
+        lazy_user_pk = SimpleLazyObject(lambda: user.pk)
+
+        # This should work without raising TypeError
+        qs = SimpleA.objects.annotate(owner_user=Subquery(owner_user)).filter(
+            owner_user=lazy_user_pk
+        )
+
+        # Verify the query works correctly
+        result = list(qs)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].id, a.id)
 
 
 @skipUnlessDBFeature('allow_sliced_subqueries_with_in')
