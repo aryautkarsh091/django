@@ -1,8 +1,10 @@
+import datetime
 import uuid
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from django.utils.duration import duration_microseconds
 from django.utils.encoding import force_str
 
@@ -298,6 +300,8 @@ class DatabaseOperations(BaseDatabaseOperations):
                 converters.append(self.convert_datetimefield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         return converters
 
     def convert_booleanfield_value(self, value, expression, connection):
@@ -314,6 +318,28 @@ class DatabaseOperations(BaseDatabaseOperations):
         if value is not None:
             value = uuid.UUID(value)
         return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL returns duration values as strings or decimals when using
+            # duration expressions. The base implementation expects an integer
+            # (microseconds), so we need to handle different types.
+            if isinstance(value, str):
+                # If it's a duration string format, parse it
+                parsed = parse_duration(value)
+                if parsed is not None:
+                    value = duration_microseconds(parsed)
+            elif isinstance(value, datetime.timedelta):
+                # If value is already a timedelta, return it as is
+                return value
+            elif not isinstance(value, int):
+                # Convert decimal/float to integer microseconds
+                try:
+                    value = int(value)
+                except (ValueError, TypeError):
+                    return None
+            if value is not None:
+                return datetime.timedelta(0, 0, value)
 
     def binary_placeholder_sql(self, value):
         return '_binary %s' if value is not None and not hasattr(value, 'as_sql') else '%s'
