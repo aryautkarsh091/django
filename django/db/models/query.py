@@ -689,8 +689,20 @@ class QuerySet:
         """
         assert not self.query.is_sliced, \
             "Cannot use 'limit' or 'offset' with in_bulk"
-        if field_name != 'pk' and not self.model._meta.get_field(field_name).unique:
-            raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
+        if field_name != 'pk':
+            # Check if field is unique via unique=True or a single-field UniqueConstraint
+            field = self.model._meta.get_field(field_name)
+            if not field.unique:
+                # Check if field is covered by a single-field UniqueConstraint without a condition
+                from django.db.models import UniqueConstraint
+                unique_constraint_exists = any(
+                    isinstance(constraint, UniqueConstraint) and
+                    constraint.fields == (field_name,) and
+                    constraint.condition is None
+                    for constraint in self.model._meta.constraints
+                )
+                if not unique_constraint_exists:
+                    raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
         if id_list is not None:
             if not id_list:
                 return {}

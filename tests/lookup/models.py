@@ -108,3 +108,43 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithUniqueConstraint(models.Model):
+    """Model with a slug field that is unique via UniqueConstraint."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='lookup_articleuc_slug_uniq'),
+        ]
+
+
+class ArticleWithMultiFieldConstraint(models.Model):
+    """Model with a multi-field UniqueConstraint."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    author_name = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug', 'author_name'], name='lookup_articlemfc_slug_author_uniq'),
+        ]
+
+
+class ArticleWithConditionalConstraint(models.Model):
+    """Model with a conditional UniqueConstraint."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    is_published = models.BooleanField(default=False)
+
+    class Meta:
+        required_db_features = {'supports_partial_indexes'}
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug'],
+                name='lookup_articlecc_slug_uniq',
+                condition=models.Q(is_published=True)
+            ),
+        ]
