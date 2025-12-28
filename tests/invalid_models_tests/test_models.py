@@ -824,6 +824,58 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_by_related_field_pk(self):
+        """
+        Regression test for issue where ordering by a related field's pk
+        would incorrectly raise models.E015 error.
+        """
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__pk',)
+
+        # Should not raise any errors as pk is a valid ordering field
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_by_multi_level_related_field_pk(self):
+        """
+        Test that ordering by pk works for multi-level related field lookups.
+        """
+        class Grandparent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grandparent = models.ForeignKey(Grandparent, models.CASCADE)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grandparent__pk',)
+
+        # Should not raise any errors as pk is a valid ordering field
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_by_related_field_with_descending_pk(self):
+        """
+        Test that ordering by pk works with descending order.
+        """
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('-parent__pk',)
+
+        # Should not raise any errors
+        self.assertEqual(Child.check(), [])
+
     def test_ordering_pointing_to_foreignkey_field(self):
         class Parent(models.Model):
             pass
