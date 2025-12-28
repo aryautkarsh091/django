@@ -154,3 +154,28 @@ class HttpResponseTests(SimpleTestCase):
         cache.set('my-response-key', response)
         response = cache.get('my-response-key')
         self.assertEqual(response.content, b'0123456789')
+
+    def test_memoryview_content(self):
+        """HttpResponse should handle memoryview objects correctly."""
+        content = b"My Content"
+        response = HttpResponse(memoryview(content))
+        self.assertEqual(response.content, content)
+
+    def test_memoryview_content_non_ascii(self):
+        """HttpResponse should handle memoryview with non-ASCII content."""
+        content = "Café :)".encode(UTF8)
+        response = HttpResponse(memoryview(content))
+        self.assertEqual(response.content, content)
+
+    def test_memoryview_write(self):
+        """HttpResponse.write() should handle memoryview objects."""
+        response = HttpResponse()
+        response.write(memoryview(b"First "))
+        response.write(memoryview(b"Second"))
+        self.assertEqual(response.content, b"First Second")
+
+    def test_memoryview_iterator(self):
+        """HttpResponse should handle iterators containing memoryview objects."""
+        content_parts = [memoryview(b"Part 1 "), memoryview(b"Part 2")]
+        response = HttpResponse(content=content_parts)
+        self.assertEqual(response.content, b"Part 1 Part 2")
