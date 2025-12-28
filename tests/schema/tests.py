@@ -2202,6 +2202,114 @@ class SchemaTests(TransactionTestCase):
         )
 
     @skipUnlessDBFeature('allows_multiple_constraints_on_same_fields')
+    def test_remove_index_together_with_unique_together_on_same_fields(self):
+        """
+        Tests that removing index_together doesn't crash when there's a
+        unique_together on the same fields (refs #28408).
+        """
+        # Create a model with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(Tag)
+        # Add unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [], [("slug", "title")])
+        # Add index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [], [("slug", "title")])
+        # Ensure both constraints exist
+        constraints = self.get_constraints("schema_tag")
+        unique_constraint = any(
+            c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        index_constraint = any(
+            c["index"] and not c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        self.assertTrue(unique_constraint)
+        # On databases that support multiple constraints on the same fields,
+        # there should be a separate index. On others, the unique constraint
+        # serves as the index.
+        if connection.features.allows_multiple_constraints_on_same_fields:
+            self.assertTrue(index_constraint)
+        # Remove index_together - this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [("slug", "title")], [])
+        # Ensure unique constraint still exists but index is gone
+        constraints = self.get_constraints("schema_tag")
+        unique_constraint = any(
+            c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        index_constraint = any(
+            c["index"] and not c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        self.assertTrue(unique_constraint)
+        self.assertFalse(index_constraint)
+        # Clean up - remove unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [("slug", "title")], [])
+
+    @skipUnlessDBFeature('allows_multiple_constraints_on_same_fields')
+    def test_remove_unique_together_with_index_together_on_same_fields(self):
+        """
+        Tests that removing unique_together doesn't crash when there's an
+        index_together on the same fields (refs #28408).
+        """
+        # Create a model with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(Tag)
+        # Add index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [], [("slug", "title")])
+        # Add unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [], [("slug", "title")])
+        # Ensure both constraints exist
+        constraints = self.get_constraints("schema_tag")
+        unique_constraint = any(
+            c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        index_constraint = any(
+            c["index"] and not c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        self.assertTrue(unique_constraint)
+        # On databases that support multiple constraints on the same fields,
+        # there should be a separate index. On others, the unique constraint
+        # serves as the index.
+        if connection.features.allows_multiple_constraints_on_same_fields:
+            self.assertTrue(index_constraint)
+        # Remove unique_together - this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [("slug", "title")], [])
+        # Ensure index constraint still exists but unique is gone
+        constraints = self.get_constraints("schema_tag")
+        unique_constraint = any(
+            c["unique"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        index_constraint = any(
+            c["index"]
+            for c in constraints.values()
+            if c['columns'] == ["slug", "title"]
+        )
+        self.assertFalse(unique_constraint)
+        self.assertTrue(index_constraint)
+        # Clean up - remove index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [("slug", "title")], [])
+
+    @skipUnlessDBFeature('allows_multiple_constraints_on_same_fields')
     def test_remove_index_together_does_not_remove_meta_indexes(self):
         with connection.schema_editor() as editor:
             editor.create_model(AuthorWithIndexedNameAndBirthday)
