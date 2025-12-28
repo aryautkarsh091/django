@@ -2400,3 +2400,76 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23405 - AlterField from a non-FK field to a ForeignKey should add
+        a dependency on the referenced model, similar to AddField.
+        """
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.UUIDField(null=True, blank=True)),
+        ])
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.ForeignKey("otherapp.Publisher", models.SET_NULL, null=True, blank=True)),
+        ])
+        publisher = ModelState("otherapp", "Publisher", [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        # Case 1: Create the author with a UUID field and the publisher
+        # at the same time. The AlterField should depend on the CreateModel.
+        changes = self.get_changes(
+            [author_with_uuid],
+            [author_with_fk, publisher]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id")
+        # Check the dependency is present - should depend on the otherapp
+        # migration that creates the Publisher model
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "auto_1")])
+        self.assertNumberMigrations(changes, 'otherapp', 1)
+        self.assertOperationTypes(changes, 'otherapp', 0, ["CreateModel"])
+        self.assertOperationAttributes(changes, 'otherapp', 0, 0, name="Publisher")
+
+        # Case 2: Publisher already exists. The AlterField should depend
+        # on the __first__ migration of otherapp.
+        changes = self.get_changes(
+            [author_with_uuid, publisher],
+            [author_with_fk, publisher]
+        )
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id")
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_fk_to_fk_dependency(self):
+        """
+        AlterField from one FK to another FK (only changing on_delete)
+        doesn't need to add dependencies since the FK relationship
+        already existed and would have had dependencies.
+        """
+        author_fk_to_publisher = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.ForeignKey("otherapp.Publisher", models.SET_NULL, null=True)),
+        ])
+        author_fk_to_publisher_cascade = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.ForeignKey("otherapp.Publisher", models.CASCADE)),
+        ])
+        publisher = ModelState("otherapp", "Publisher", [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        # Change FK on_delete parameter. Since both old and new fields are FKs
+        # to the same model, no new dependency is needed (it would have been
+        # established when the FK was first created).
+        changes = self.get_changes(
+            [author_fk_to_publisher, publisher],
+            [author_fk_to_publisher_cascade, publisher]
+        )
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        # No new dependency since the FK relationship already existed
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
