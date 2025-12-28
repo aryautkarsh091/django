@@ -569,6 +569,19 @@ class Model(metaclass=ModelBase):
         return getattr(self, meta.pk.attname)
 
     def _set_pk_val(self, value):
+        if value is None:
+            self._state.adding = True
+            # For child models in multi-table inheritance, also clear parent link
+            # fields and all ancestor primary keys to ensure a new object is created.
+            def clear_parent_pks(meta):
+                for parent, field in meta.parents.items():
+                    if field:
+                        setattr(self, field.attname, value)
+                    # Also clear the parent's primary key
+                    setattr(self, parent._meta.pk.attname, value)
+                    # Recursively clear all ancestor primary keys
+                    clear_parent_pks(parent._meta)
+            clear_parent_pks(self._meta)
         return setattr(self, self._meta.pk.attname, value)
 
     pk = property(_get_pk_val, _set_pk_val)
