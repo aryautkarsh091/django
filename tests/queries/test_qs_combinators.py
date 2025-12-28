@@ -228,3 +228,44 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Regression test for #29596.
+
+        When a union queryset with ordering is created, and then a derived
+        queryset is created with order_by().values_list(), the original
+        queryset should still be re-evaluable without errors.
+
+        The bug was that the ordering expressions were mutated in place when
+        the derived queryset was evaluated, causing "ORDER BY position X is
+        not in select list" errors when the original queryset was re-evaluated.
+        """
+        ReservedName.objects.create(name='a', order=1)
+        ReservedName.objects.create(name='b', order=2)
+        ReservedName.objects.create(name='c', order=3)
+        ReservedName.objects.create(name='d', order=4)
+
+        # Create a union queryset with ordering
+        qs = (
+            ReservedName.objects.filter(pk__in=[1, 2])
+            .union(ReservedName.objects.filter(pk__in=[3, 4]))
+            .order_by('order')
+        )
+
+        # Evaluate the original queryset first
+        results1 = list(qs)
+        self.assertEqual(len(results1), 4)
+
+        # Create a derived queryset that clears ordering and uses values_list
+        qs_derived = qs.order_by().values_list('pk', flat=True)
+
+        # Evaluate the derived queryset
+        results2 = list(qs_derived)
+        self.assertEqual(len(results2), 4)
+
+        # Re-evaluating the original queryset should still work without errors
+        # The bug was: "ORDER BY position X is not in select list"
+        qs._result_cache = None  # Clear cache to force re-evaluation
+        results3 = list(qs)
+        self.assertEqual(len(results3), 4)
