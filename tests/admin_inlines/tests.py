@@ -804,6 +804,59 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        """
+        Regression test for ticket #8060.
+        User with only view permission on Books should not be able to add,
+        change, or delete Author-Book relationships through the inline.
+        """
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View-only perm on Books means we can see the inline but not modify it
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+        # Should show the existing relationship
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-0-id" value="%i" '
+            'name="Author_books-0-id">' % self.author_book_auto_m2m_intermediate_id,
+            html=True
+        )
+        # Should not be able to add new relationships (no extra forms)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" name="Author_books-MAX_NUM_FORMS">',
+            html=True
+        )
+        # Should not be able to delete existing relationships
+        self.assertNotContains(response, 'id="id_Author_books-0-DELETE"')
+
+    def test_inline_change_fk_view_only_perm(self):
+        """
+        Regression test for ticket #8060.
+        User with only view permission on Inner2 should not be able to add,
+        change, or delete Inner2 instances through the inline.
+        """
+        permission = Permission.objects.get(codename='view_inner2', content_type=self.inner_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.holder_change_url)
+        # View-only perm on Inner2 means we can see the inline but not modify it
+        self.assertContains(response, '<h2>Inner2s</h2>')
+        # Should show the existing instance
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-0-id" value="%i" name="inner2_set-0-id">' % self.inner2.id,
+            html=True
+        )
+        # Should not be able to add new instances (max_num=0)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-MAX_NUM_FORMS" value="0" name="inner2_set-MAX_NUM_FORMS">',
+            html=True
+        )
+        # Should not be able to delete existing instances
+        self.assertNotContains(response, 'id="id_inner2_set-0-DELETE"')
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
