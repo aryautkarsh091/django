@@ -139,6 +139,64 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        """
+        Saving a model instance with an explicitly set pk value when the pk
+        field has a default should perform an UPDATE if the object exists,
+        not an INSERT.
+
+        Regression test for issue where Django 3.0+ would always INSERT
+        when pk field has a default, even if pk was explicitly set.
+        """
+        # Create an initial instance
+        s0 = PrimaryKeyWithDefault.objects.create()
+        pk_value = s0.pk
+
+        # Verify it was created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Create a new instance with the same explicit pk (should UPDATE)
+        s1 = PrimaryKeyWithDefault(pk=pk_value)
+        s1.save()  # Should perform UPDATE, not INSERT
+
+        # Verify there's still only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Verify the pk is the same
+        self.assertEqual(s1.pk, pk_value)
+
+    def test_save_with_explicit_uuid_and_default(self):
+        """
+        Similar to test_save_with_explicit_pk_and_default but explicitly
+        setting the uuid field name.
+
+        This reproduces the exact scenario from the issue description.
+        """
+        import uuid
+
+        # Create a test UUID
+        test_uuid = uuid.uuid4()
+
+        # Create instance with explicit UUID
+        obj1 = PrimaryKeyWithDefault(uuid=test_uuid)
+        obj1.save()
+
+        # Verify it was created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(obj1.pk, test_uuid)
+
+        # Now create another instance with the same UUID and save
+        # This should UPDATE, not INSERT (which would fail with duplicate key)
+        obj2 = PrimaryKeyWithDefault(uuid=test_uuid)
+        obj2.save()
+
+        # Verify there's still only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Verify both refer to the same database record
+        self.assertEqual(obj1.pk, obj2.pk)
+        self.assertEqual(obj2.pk, test_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
