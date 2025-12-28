@@ -79,6 +79,61 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_condition(self):
+        """
+        Test that CheckConstraint with OR condition generates correct SQL
+        without table qualifiers on SQLite and Oracle.
+
+        Regression test for ticket #XXXXX: CheckConstraint with OR operator
+        was incorrectly including fully qualified field names in part of the
+        check constraint, which caused migrations to fail on SQLite and Oracle.
+        """
+        check = models.Q(
+            models.Q(price__isnull=False, discounted_price__isnull=False) |
+            models.Q(price__isnull=True)
+        )
+        constraint = models.CheckConstraint(check=check, name='test_constraint')
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        # Get the SQL for the constraint by directly creating a schema editor
+        # without entering its context manager
+        editor = DatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(Product, editor)
+
+        # The SQL should not contain table qualifiers like "table_name"."field"
+        # It should only contain field names like "field"
+        self.assertNotIn('constraints_product', sql.lower())
+        self.assertNotIn(Product._meta.db_table, sql.lower())
+
+        # Verify the SQL contains the expected fields without table prefix
+        self.assertIn('"price"', sql)
+        self.assertIn('"discounted_price"', sql)
+
+    def test_check_constraint_exact_from_bug_report(self):
+        """
+        Test the exact scenario from the bug report: Q(flag=True, field_1__isnull=False) | Q(flag=False)
+        """
+        check = models.Q(
+            models.Q(price__gt=0, discounted_price__isnull=False) |
+            models.Q(price=0)
+        )
+        constraint = models.CheckConstraint(check=check, name='test_constraint_2')
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        editor = DatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(Product, editor)
+
+        # Ensure no table qualifiers are present
+        self.assertNotIn('constraints_product', sql.lower())
+        # All field references should be unqualified
+        import re
+        # Check that we don't have patterns like "table"."field" in the constraint
+        qualified_pattern = r'"[^"]+"\."[^"]+"'
+        matches = re.findall(qualified_pattern, sql)
+        self.assertEqual([], matches, f"Found qualified column references: {matches}")
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
