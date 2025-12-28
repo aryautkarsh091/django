@@ -43,6 +43,31 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_enum_value_type_consistency(self):
+        """
+        Test that TextChoices field values return the underlying type,
+        not the enum object, ensuring consistent str() representation.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST_CHOICE = "first", "The first choice"
+            SECOND_CHOICE = "second", "The second choice"
+
+        # Create object with enum value
+        p1 = Post.objects.create(title=MyChoice.FIRST_CHOICE, body="test")
+        # Field value should be a string, not an enum
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(str(p1.title), "first")
+
+        # After retrieval from database, value should still be a string
+        p1.refresh_from_db()
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(str(p1.title), "first")
+
+        # Retrieved object should also have string value
+        p2 = Post.objects.get(pk=p1.pk)
+        self.assertIsInstance(p2.title, str)
+        self.assertEqual(str(p2.title), "first")
+
 
 class ValidationTests(SimpleTestCase):
 

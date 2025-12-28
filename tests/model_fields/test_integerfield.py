@@ -154,6 +154,36 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_enum_value_type_consistency(self):
+        """
+        Test that IntegerChoices field values return the underlying type,
+        not the enum object, ensuring consistent str() representation.
+        """
+        class MyIntChoice(models.IntegerChoices):
+            FIRST = 1, "First"
+            SECOND = 2, "Second"
+
+        # Create object with enum value
+        instance = self.model(value=MyIntChoice.FIRST)
+        # Field value should be an int, not an enum
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(str(instance.value), "1")
+
+        # After save
+        instance.save()
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(str(instance.value), "1")
+
+        # After retrieval from database, value should still be an int
+        instance.refresh_from_db()
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(str(instance.value), "1")
+
+        # Retrieved object should also have int value
+        retrieved = self.model.objects.get(pk=instance.pk)
+        self.assertIsInstance(retrieved.value, int)
+        self.assertEqual(str(retrieved.value), "1")
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel
