@@ -2454,3 +2454,66 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Tests that RemoveField operation is ordered before CreateModel when
+        moving a field from base model to a new child model.
+        Regression test for issue where CreateModel for child with field
+        was being generated before RemoveField from parent, causing a FieldError.
+        """
+        # Before: Readable model with title field
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+        ]
+        # After: Readable model without title, Book model (child) with title
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+        # Ensure CreateModel has a dependency on RemoveField to maintain order
+        create_model_op = changes['app'][0].operations[1]
+        self.assertIn(('app', 'readable', 'title', False), create_model_op._auto_deps)
+
+    def test_create_model_with_multiple_fields_removed_from_base_model(self):
+        """
+        Tests that multiple fields being moved from base model to child model
+        are handled correctly with proper dependencies.
+        """
+        # Before: Readable model with title and author fields
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ]),
+        ]
+        # After: Readable model without fields, Book model (child) with both fields
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+        # Ensure CreateModel depends on both RemoveField operations
+        create_model_op = changes['app'][0].operations[2]
+        self.assertIn(('app', 'readable', 'title', False), create_model_op._auto_deps)
+        self.assertIn(('app', 'readable', 'author', False), create_model_op._auto_deps)

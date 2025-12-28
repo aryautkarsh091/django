@@ -571,6 +571,21 @@ class MigrationAutodetector:
                     None,
                     True
                 ))
+            # Check if any fields in this new model are being removed from a base model
+            # This handles the case where a field is moved from parent to child
+            for base in model_state.bases:
+                if isinstance(base, str) and "." in base:
+                    base_app_label, base_model_name = base.split(".", 1)
+                    # Check if the base model exists in the old state
+                    base_model_key = (base_app_label, base_model_name.lower())
+                    if base_model_key in self.kept_model_keys:
+                        # Check each field in the new model
+                        for field_name in model_state.fields:
+                            # Check if this field is being removed from the base model
+                            old_field_key = (base_app_label, base_model_name.lower(), field_name)
+                            if old_field_key in (self.old_field_keys - self.new_field_keys):
+                                # Add dependency on RemoveField operation
+                                dependencies.append((base_app_label, base_model_name.lower(), field_name, False))
             # Generate creation operation
             self.add_operation(
                 app_label,
