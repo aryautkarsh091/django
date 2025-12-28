@@ -87,3 +87,8 @@ class DecimalFieldTests(TestCase):
         obj = Foo.objects.create(a='bar', d=Decimal('8.320'))
         obj.refresh_from_db()
         self.assertEqual(obj.d.compare_total(Decimal('8.320')), Decimal('0'))
+    def test_to_python_with_dict(self):
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number.'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'key': 'value'})
