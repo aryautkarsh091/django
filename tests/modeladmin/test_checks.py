@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorFieldModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,48 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_descriptor_field(self):
+        """
+        Fields accessible only via instances (like django-positions PositionField)
+        should pass validation when used in list_display.
+        Regression test for #30392.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'order')
+
+        self.assertIsValid(TestModelAdmin, DescriptorFieldModel)
+
+    def test_invalid_field_still_raises_error(self):
+        """
+        Verify that truly non-existent fields still raise admin.E108 error.
+        This ensures the fix for descriptor fields doesn't break detection
+        of actual missing fields.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('non_existent',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, DescriptorFieldModel,
+            "The value of 'list_display[0]' refers to 'non_existent', "
+            "which is not a callable, an attribute of 'TestModelAdmin', "
+            "or an attribute or method on 'modeladmin.DescriptorFieldModel'.",
+            'admin.E108'
+        )
+
+    def test_descriptor_field_that_is_many_to_many(self):
+        """
+        If a descriptor field happens to be a ManyToManyField (unlikely but
+        theoretically possible), it should still raise admin.E109.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('users',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):
