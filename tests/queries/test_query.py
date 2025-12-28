@@ -113,3 +113,55 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """Test that resolve_lookup_value preserves list type."""
+        query = Query(Author)
+        # Test with list
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, input_list)
+
+    def test_resolve_lookup_value_preserves_tuple_type(self):
+        """Test that resolve_lookup_value preserves tuple type."""
+        query = Query(Author)
+        # Test with tuple
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, input_tuple)
+
+    def test_resolve_lookup_value_with_expressions_preserves_list_type(self):
+        """Test that resolve_lookup_value preserves list type with F expressions."""
+        query = Query(Author)
+        # Test with list containing F expressions
+        input_list = [F('num'), 2, F('id')]
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=True
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+        # First and third items should be resolved expressions
+        self.assertIsInstance(result[0], SimpleCol)
+        self.assertEqual(result[1], 2)
+        self.assertIsInstance(result[2], SimpleCol)
+
+    def test_resolve_lookup_value_with_expressions_preserves_tuple_type(self):
+        """Test that resolve_lookup_value preserves tuple type with F expressions."""
+        query = Query(Author)
+        # Test with tuple containing F expressions
+        input_tuple = (F('num'), 2, F('id'))
+        result = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=True, simple_col=True
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
+        # First and third items should be resolved expressions
+        self.assertIsInstance(result[0], SimpleCol)
+        self.assertEqual(result[1], 2)
+        self.assertIsInstance(result[2], SimpleCol)
