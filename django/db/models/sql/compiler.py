@@ -431,6 +431,18 @@ class SQLCompiler:
                         *self.query.values_select,
                         *self.query.annotation_select,
                     ))
+                elif (
+                    compiler.query.values_select and
+                    self.query.values_select and
+                    compiler.query.model is self.query.model
+                ):
+                    # Update values for subsequent calls to values()/values_list()
+                    # on combined queries with the same model.
+                    compiler.query.set_values((
+                        *self.query.extra_select,
+                        *self.query.values_select,
+                        *self.query.annotation_select,
+                    ))
                 part_sql, part_args = compiler.as_sql()
                 if compiler.query.combinator:
                     # Wrap in a subquery if wrapping in parentheses isn't
