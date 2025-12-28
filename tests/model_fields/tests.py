@@ -300,3 +300,23 @@ class GetChoicesLimitChoicesToTests(TestCase):
             field.get_choices(include_blank=False, limit_choices_to={}),
             [self.bar1, self.bar2],
         )
+
+
+class GetDisplayOverrideTests(TestCase):
+    """
+    Test that models can override the auto-generated get_FIELD_display() method.
+    Regression test for issue where Django 2.2+ would override custom
+    get_FIELD_display() methods.
+    """
+
+    def test_override_get_field_display(self):
+        """A custom get_FIELD_display() method should not be overridden."""
+        from .models import GetDisplayOverride
+
+        instance = GetDisplayOverride(field=1)
+        # The custom method should return "custom_display", not "foo"
+        self.assertEqual(instance.get_field_display(), "custom_display")
+
+        instance.field = 2
+        # Still should return the custom value, not "bar"
+        self.assertEqual(instance.get_field_display(), "custom_display")

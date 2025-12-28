@@ -405,3 +405,15 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class GetDisplayOverride(models.Model):
+    """
+    Test that a model can override the auto-generated get_FIELD_display() method.
+    """
+    CHOICES = [(1, 'foo'), (2, 'bar')]
+    field = models.IntegerField(choices=CHOICES)
+
+    def get_field_display(self):
+        """This should not be overridden by the auto-generated method."""
+        return "custom_display"
