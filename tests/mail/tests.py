@@ -403,6 +403,41 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_unicode_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domain names in Message-ID when email
+        encoding is non-unicode (e.g., iso-8859-1). The domain should be
+        converted to punycode (IDNA) to ensure ASCII compatibility.
+        """
+        from unittest.mock import Mock, patch
+        # Test with various non-ASCII hostnames
+        test_cases = [
+            ('正宗', 'xn--jbt908a'),  # Chinese characters
+            ('漢字', 'xn--p8s937b'),  # Chinese characters
+            ('münchen.de', 'xn--mnchen-3ya.de'),  # German umlaut
+            ('日本.jp', 'xn--wgv71a.jp'),  # Japanese
+        ]
+
+        for unicode_domain, expected_punycode in test_cases:
+            with self.subTest(domain=unicode_domain):
+                # Mock socket.getfqdn to return the unicode domain
+                with patch('socket.getfqdn', return_value=unicode_domain):
+                    # Import CachedDnsName to create a fresh instance
+                    from django.core.mail.utils import CachedDnsName
+
+                    # Create a new instance of CachedDnsName
+                    test_dns = CachedDnsName()
+
+                    # Patch DNS_NAME in the message module
+                    with patch('django.core.mail.message.DNS_NAME', test_dns):
+                        email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+                        email.encoding = 'iso-8859-1'
+                        message = email.message()
+
+                        # The Message-ID should contain the punycode version
+                        message_id = message['Message-ID']
+                        self.assertIn(expected_punycode, message_id)
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
