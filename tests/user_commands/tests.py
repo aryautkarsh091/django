@@ -229,6 +229,31 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_skip_checks_option(self):
+        """
+        Management commands can accept the --skip-checks option to skip system checks.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test that checks run by default when called from command line
+            management.ManagementUtility(['manage.py', 'dance']).execute()
+            self.assertEqual(self.counter, 1)
+
+            # Reset counter
+            self.counter = 0
+
+            # Test that --skip-checks prevents checks from running
+            management.ManagementUtility(['manage.py', 'dance', '--skip-checks']).execute()
+            self.assertEqual(self.counter, 0)
+        finally:
+            BaseCommand.check = saved_check
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
@@ -252,6 +277,15 @@ class CommandRunTests(AdminScriptTestCase):
         out, err = self.run_manage(['set_option', '--set', 'foo'])
         self.assertNoOutput(err)
         self.assertEqual(out.strip(), 'Set foo')
+
+    def test_skip_checks_option_from_command_line(self):
+        """
+        The --skip-checks option can be used from the command line.
+        """
+        self.write_settings('settings.py', apps=['user_commands'])
+        out, err = self.run_manage(['dance', '--skip-checks'])
+        self.assertIn("I don't feel like dancing", out)
+        self.assertNoOutput(err)
 
 
 class UtilsTests(SimpleTestCase):
