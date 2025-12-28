@@ -90,6 +90,16 @@ class SchemaIndexesNotPostgreSQLTests(TransactionTestCase):
             # This would error if opclasses weren't ignored.
             editor.add_index(IndexedArticle2, index)
 
+    def test_index_sql_whitespace_descending(self):
+        """Test that proper whitespace is used in CREATE INDEX with DESC ordering."""
+        index = Index(name='test_whitespace_desc', fields=['-headline'])
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have space before DESC
+            self.assertIn('"headline" DESC', sql)
+            # Should not have no-space version
+            self.assertNotIn('"headline"DESC', sql)
+
 
 # The `condition` parameter is ignored by databases that don't support partial
 # indexes.
@@ -222,6 +232,46 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
+
+    def test_index_sql_whitespace_descending(self):
+        """Test that proper whitespace is used in CREATE INDEX with DESC ordering."""
+        index = Index(name='test_whitespace_desc', fields=['-headline'])
+        with connection.schema_editor() as editor:
+            # Collect SQL to inspect the generated statement
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have space before DESC
+            self.assertIn('"headline" DESC', sql)
+            # Should not have no-space version
+            self.assertNotIn('"headline"DESC', sql)
+
+    def test_index_sql_whitespace_opclass_no_order(self):
+        """Test that proper whitespace is used with opclass but no explicit ordering."""
+        index = Index(
+            name='test_whitespace_opclass',
+            fields=['headline'],
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should not have trailing space after opclass
+            self.assertIn('"headline" varchar_pattern_ops)', sql)
+            # Should not have trailing space before closing paren
+            self.assertNotIn('varchar_pattern_ops )', sql)
+
+    def test_index_sql_whitespace_opclass_with_desc(self):
+        """Test proper whitespace with both opclass and DESC ordering."""
+        index = Index(
+            name='test_whitespace_both',
+            fields=['-body'],
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have proper spacing: column opclass DESC
+            self.assertIn('"body" text_pattern_ops DESC', sql)
+            # Should not have double spaces or missing spaces
+            self.assertNotIn('text_pattern_ops  DESC', sql)
+            self.assertNotIn('text_pattern_opsDESC', sql)
 
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')

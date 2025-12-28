@@ -1,5 +1,5 @@
 from django.db.backends.ddl_references import (
-    Columns, ForeignKeyName, IndexName, Statement, Table,
+    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
 )
 from django.test import SimpleTestCase
 
@@ -55,6 +55,26 @@ class ColumnsTests(TableTests):
 
     def test_str(self):
         self.assertEqual(str(self.reference), 'FIRST_COLUMN, SECOND_COLUMN')
+
+    def test_str_with_col_suffixes(self):
+        """Test proper whitespace with column suffixes like DESC."""
+        reference = Columns(
+            'table', ['first_column', 'second_column'],
+            lambda column: column.upper(),
+            col_suffixes=('DESC', '')
+        )
+        # Should have space before DESC, no trailing space for empty suffix
+        self.assertEqual(str(reference), 'FIRST_COLUMN DESC, SECOND_COLUMN')
+
+    def test_str_with_empty_col_suffixes(self):
+        """Test that empty column suffixes don't add trailing spaces."""
+        reference = Columns(
+            'table', ['first_column'],
+            lambda column: column.upper(),
+            col_suffixes=('',)
+        )
+        # Should not have trailing space
+        self.assertEqual(str(reference), 'FIRST_COLUMN')
 
 
 class IndexNameTests(ColumnsTests):
@@ -147,6 +167,41 @@ class MockReference:
 
     def __str__(self):
         return self.representation
+
+
+class IndexColumnsTests(SimpleTestCase):
+    def test_str_with_opclass_no_suffix(self):
+        """Test that opclass without ordering doesn't have trailing space."""
+        reference = IndexColumns(
+            'table', ['first_column'],
+            lambda column: column.upper(),
+            col_suffixes=('',),
+            opclasses=('text_pattern_ops',)
+        )
+        # Should not have trailing space after opclass
+        self.assertEqual(str(reference), 'FIRST_COLUMN text_pattern_ops')
+
+    def test_str_with_opclass_and_desc(self):
+        """Test proper whitespace with both opclass and DESC ordering."""
+        reference = IndexColumns(
+            'table', ['first_column'],
+            lambda column: column.upper(),
+            col_suffixes=('DESC',),
+            opclasses=('text_pattern_ops',)
+        )
+        # Should have proper spacing: column opclass DESC
+        self.assertEqual(str(reference), 'FIRST_COLUMN text_pattern_ops DESC')
+
+    def test_str_with_multiple_columns_mixed_ordering(self):
+        """Test multiple columns with mixed ordering and opclasses."""
+        reference = IndexColumns(
+            'table', ['first_column', 'second_column'],
+            lambda column: column.upper(),
+            col_suffixes=('DESC', ''),
+            opclasses=('varchar_pattern_ops', 'text_pattern_ops')
+        )
+        # Should have proper spacing throughout
+        self.assertEqual(str(reference), 'FIRST_COLUMN varchar_pattern_ops DESC, SECOND_COLUMN text_pattern_ops')
 
 
 class StatementTests(SimpleTestCase):
