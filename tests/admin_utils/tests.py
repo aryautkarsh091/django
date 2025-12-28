@@ -387,3 +387,24 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({"foo": "bar"}, '{"foo": "bar"}'),
+            ({"foo": "bar", "baz": "qux"}, '{"foo": "bar", "baz": "qux"}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ("test", '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, self.empty_value),
+            ({"nested": {"key": "value"}}, '{"nested": {"key": "value"}}'),
+        ]
+        field = models.JSONField()
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, field, self.empty_value)
+                self.assertEqual(display_value, expected)
