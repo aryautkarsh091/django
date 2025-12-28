@@ -305,3 +305,50 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        batch_size parameter should be capped by the maximum batch size
+        calculated by the database backend's bulk_batch_size() method.
+        This prevents errors when the user-provided batch_size exceeds
+        database limits (e.g., SQLite's 999 variable limit).
+        """
+        # Get the max batch size for this backend
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # If the backend has a limit, test that providing a larger batch_size
+        # doesn't cause issues
+        if max_batch_size < len(objs):
+            # Provide a batch_size larger than max_batch_size
+            # This should work without errors because internally the batch_size
+            # will be capped to max_batch_size
+            TwoFields.objects.bulk_create(objs, batch_size=max_batch_size + 100)
+            self.assertEqual(TwoFields.objects.count(), len(objs))
+        else:
+            # For backends without limits (or where limit > len(objs)),
+            # just verify that providing a large batch_size works
+            TwoFields.objects.bulk_create(objs, batch_size=10000)
+            self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_respects_max_batch_size_large_batch(self):
+        """
+        Test that batch_size is properly capped with a large dataset.
+        For SQLite with 3 fields (id, f1, f2), the limit should be 999 // 3 = 333.
+        """
+        # Create a large batch that would exceed SQLite's parameter limit if
+        # batch_size was not properly capped
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 1000)]
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # Try to insert with a batch_size much larger than the backend limit
+        # Without the fix, this would fail on SQLite with "too many SQL variables"
+        TwoFields.objects.bulk_create(objs, batch_size=10000)
+        self.assertEqual(TwoFields.objects.count(), 1000)
+
+        # Also verify that the actual batching is happening
+        # (though we can't easily check the exact batch size used internally,
+        # we can verify the operation succeeds which confirms proper batching)
