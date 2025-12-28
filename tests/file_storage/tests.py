@@ -892,8 +892,14 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_set_to_none(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
@@ -912,6 +918,22 @@ class FileStoragePermissions(unittest.TestCase):
         name = self.storage.save("the_directory/the_file", ContentFile("data"))
         dir_mode = os.stat(os.path.dirname(self.storage.path(name)))[0] & 0o777
         self.assertEqual(dir_mode, 0o777 & ~self.umask)
+
+    def test_file_upload_permissions_with_temporary_file(self):
+        """
+        Test that files saved from TemporaryUploadedFile (which uses
+        file_move_safe) have the correct default permissions of 0o644.
+        This addresses the issue where temporary files created with 0o600
+        permissions would be moved, preserving the restrictive permissions.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        # Create a temporary uploaded file to simulate large file upload
+        temp_file = TemporaryUploadedFile("temp_file", "text/plain", 0, "utf-8")
+        temp_file.write(b"data")
+        temp_file.seek(0)
+        name = self.storage.save("temp_uploaded_file", temp_file)
+        mode = os.stat(self.storage.path(name))[0] & 0o777
+        self.assertEqual(mode, 0o644)
 
 
 class FileStoragePathParsing(SimpleTestCase):

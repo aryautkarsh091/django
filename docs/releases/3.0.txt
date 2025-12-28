@@ -129,7 +129,9 @@ File Storage
 File Uploads
 ~~~~~~~~~~~~
 
-* ...
+* The default value of the :setting:`FILE_UPLOAD_PERMISSIONS` setting is changed
+  from ``None`` to ``0o644`` to avoid inconsistent file permissions depending on
+  whether the uploaded file was streamed to disk or held in memory.
 
 
 Forms
@@ -286,6 +288,16 @@ Django 3.0, we're removing these APIs at this time.
 
 Miscellaneous
 -------------
+
+* The default value of the :setting:`FILE_UPLOAD_PERMISSIONS` setting is changed
+  from ``None`` to ``0o644`` to avoid inconsistent file permissions depending on
+  whether a ``MemoryUploadedFile`` or ``TemporaryUploadedFile`` is used for the
+  uploaded file. In older versions, files uploaded larger than
+  :setting:`FILE_UPLOAD_MAX_MEMORY_SIZE` would receive 0o600 permissions while
+  smaller files would have 0o666 permissions masked by the system's umask.
+  Permissions are now consistently set to 0o644 for all uploaded files. If you
+  need the previous behavior, set ``FILE_UPLOAD_PERMISSIONS`` to ``None`` in
+  your settings.
 
 * ``ContentType.__str__()`` now includes the model's ``app_label`` to
   disambiguate model's with the same name in different apps.
