@@ -270,6 +270,33 @@ class WriterTests(SimpleTestCase):
             ("[list, tuple, dict, set, frozenset]", set())
         )
 
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested/inner classes.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Test serializing the nested class type
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                'migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass',
+                {'import migrations.test_writer'}
+            )
+        )
+
+        # Test with a nested model field class
+        class FieldContainer:
+            class CustomField(models.CharField):
+                pass
+
+        # Serialize the type itself
+        string, imports = MigrationWriter.serialize(FieldContainer.CustomField)
+        self.assertIn('FieldContainer.CustomField', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
     def test_serialize_lazy_objects(self):
         pattern = re.compile(r'^foo$')
         lazy_pattern = SimpleLazyObject(lambda: pattern)
@@ -731,7 +758,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
