@@ -39,6 +39,9 @@ http://-a.b.co
 http://a.b-.co
 http://a.-b.co
 http://a.b-.c.co
+http://foo/bar@example.com
+http://user@name:password@example.com
+http://user:pass/word@example.com
 http:/
 http://
 http://
