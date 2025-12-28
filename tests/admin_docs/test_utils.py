@@ -44,6 +44,41 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_first_line_not_empty(self):
+        """Test trim_docstring when the first line is not empty."""
+        # This is the standard Python docstring format where text starts on the first line
+        docstring = """test tests something.
+
+    Additional content here.
+    """
+        expected = "test tests something.\n\nAdditional content here."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_first_line_not_empty_complex(self):
+        """Test trim_docstring with first line not empty and nested indentation."""
+        docstring = """First line summary.
+
+    Second paragraph with more details.
+
+    Third paragraph:
+        - Item 1
+        - Item 2
+    """
+        expected = (
+            "First line summary.\n\n"
+            "Second paragraph with more details.\n\n"
+            "Third paragraph:\n"
+            "    - Item 1\n"
+            "    - Item 2"
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test trim_docstring with a single line docstring."""
+        docstring = """Single line docstring."""
+        expected = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring), expected)
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
@@ -118,3 +153,20 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_parse_rst_with_docstring_first_line_not_empty(self):
+        """
+        Test that parse_rst works correctly with docstrings where the first
+        line is not empty. This would previously cause a docutils error:
+        "Error in 'default-role' directive: no content permitted."
+        """
+        # Standard Python docstring format with text on first line
+        docstring = """test tests something.
+
+    More details here.
+    """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        result = parse_rst(trimmed, 'view')
+        self.assertIn('test tests something', result)
+        self.assertIn('More details here', result)
