@@ -704,6 +704,21 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Handle expressions (like OrderBy, F, etc.) that have resolve_expression
+        if hasattr(name, 'resolve_expression'):
+            # For OrderBy and other expression objects, just return them as-is
+            # since they're already properly formed ordering expressions.
+            # The expression will be resolved later in get_order_by().
+            order_by = name
+            if not isinstance(order_by, OrderBy):
+                order_by = order_by.asc()
+            # When called recursively for related model ordering with expressions,
+            # we need to respect the default_order being passed down from parent
+            if default_order == 'DESC':
+                order_by = order_by.copy()
+                order_by.reverse_ordering()
+            return [(order_by, False)]
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)

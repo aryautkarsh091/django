@@ -9,7 +9,9 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildModel, OrderedByFArticle, ParentModel, Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +473,27 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_multi_table_inheritance_with_ordering_expression(self):
+        """
+        Test that ordering with expressions in Meta.ordering works correctly
+        with multi-table inheritance (regression test for #XXXXX).
+        """
+        # Create test data
+        ParentModel.objects.create(name="Zebra")
+        ParentModel.objects.create(name="Apple")
+        ChildModel.objects.create(name="Banana", age=5)
+        ChildModel.objects.create(name="Cherry", age=3)
+
+        # ChildModel should inherit the ordering from ParentModel
+        # which is F('name').desc()
+        child_names = list(ChildModel.objects.values_list('name', flat=True))
+        # Should be ordered by name descending
+        self.assertEqual(child_names, ['Cherry', 'Banana'])
+
+        # Test that the query doesn't crash when using order_by() on parent field
+        parent_qs = ParentModel.objects.all()
+        parent_names = list(parent_qs.values_list('name', flat=True))
+        # Should be ordered by name descending
+        self.assertEqual(parent_names, ['Zebra', 'Cherry', 'Banana', 'Apple'])
+

@@ -59,3 +59,18 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Test models for multi-table inheritance with expression ordering
+class ParentModel(models.Model):
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = [models.F('name').desc()]  # F().desc() returns OrderBy
+
+
+class ChildModel(ParentModel):
+    age = models.IntegerField()
+
+    class Meta:
+        pass  # Inherits ordering from ParentModel
