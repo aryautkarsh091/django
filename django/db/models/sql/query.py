@@ -23,7 +23,7 @@ from django.db import DEFAULT_DB_ALIAS, NotSupportedError, connections
 from django.db.models.aggregates import Count
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import (
-    BaseExpression, Col, F, OuterRef, Ref, SimpleCol,
+    BaseExpression, Col, F, OuterRef, Ref, ResolvedOuterRef, SimpleCol,
 )
 from django.db.models.fields import Field
 from django.db.models.fields.related_lookups import MultiColSource
@@ -1704,6 +1704,19 @@ class Query(BaseExpression):
         filter_lhs, filter_rhs = filter_expr
         if isinstance(filter_rhs, F):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
+        elif isinstance(filter_rhs, ResolvedOuterRef):
+            filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
+        elif isinstance(filter_rhs, (list, tuple)):
+            # Handle lists/tuples that may contain F or ResolvedOuterRef objects
+            new_rhs = []
+            for item in filter_rhs:
+                if isinstance(item, F):
+                    new_rhs.append(OuterRef(item.name))
+                elif isinstance(item, ResolvedOuterRef):
+                    new_rhs.append(OuterRef(item.name))
+                else:
+                    new_rhs.append(item)
+            filter_expr = (filter_lhs, type(filter_rhs)(new_rhs))
         # Generate the inner query.
         query = Query(self.model)
         query._filtered_relations = self._filtered_relations

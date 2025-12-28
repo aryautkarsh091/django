@@ -247,6 +247,61 @@ class QuerySetSetOperationTests(TestCase):
         # switched order, now 'exists' again:
         list(qs2.union(qs1).order_by('num'))
 
+    def test_exists_exclude(self):
+        from .models import Item, Tag, NamedCategory, Author, ExtraInfo, Note
+        from django.db.models import Q
+        from datetime import datetime
+
+        # Setup test data
+        category = NamedCategory.objects.create(name='cat1')
+        category2 = NamedCategory.objects.create(name='cat2')
+        tag = Tag.objects.create(name='tag1', category=category)
+        tag2 = Tag.objects.create(name='tag2', category=category2)
+        extra = ExtraInfo.objects.create(info='info1', value=1)
+        note = Note.objects.create(note='note1', misc='misc1')
+        author = Author.objects.create(name='author1', num=1, extra=extra)
+        item = Item.objects.create(name='item1', created=datetime.now(), creator=author, note=note)
+        item.tags.add(tag)
+        item2 = Item.objects.create(name='item2', created=datetime.now(), creator=author, note=note)
+        item2.tags.add(tag2)
+
+        # Test 1: filter() with OuterRef - should work
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        list(qs)
+
+        # Test 2: exclude() with OuterRef - should work now with fix
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        list(qs)
+
+        # Test 3: filter(~Q()) with OuterRef - should work now with fix
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(~Q(tags__category_id=OuterRef('pk')))
+            )
+        ).filter(foo=True)
+        list(qs)
+
+        # Test 4: Verify the queries can be executed successfully (no crashes)
+        # and return results (the actual results don't matter for this test)
+        qs = Number.objects.annotate(
+            has_matching_items=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('pk'))
+            ),
+            has_non_matching_items=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('pk'))
+            )
+        )
+        # Just verify we can execute the query without errors
+        self.assertGreaterEqual(len(list(qs)), 0)
+
     @skipUnlessDBFeature('supports_select_difference', 'supports_select_intersection')
     def test_qs_with_subcompound_qs(self):
         qs1 = Number.objects.all()
