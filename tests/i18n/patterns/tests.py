@@ -163,6 +163,29 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_with_optional_named_groups(self):
+        """
+        Test that translate_url works correctly when optional named groups
+        are missing from the URL (they resolve to None in match.kwargs).
+        """
+        with translation.override('en'):
+            # URL without the optional parameter - this is the bug case
+            # The optional_param will be None in match.kwargs
+            url_without_param = '/en/account/optional-arg/'
+            translated = translate_url(url_without_param, 'nl')
+            # Should translate correctly even with optional_param=None
+            self.assertEqual(translated, '/nl/profiel/optioneel-arg/')
+
+            # URL with the optional parameter present - this should also work
+            # Note: The pattern allows optional trailing slash, so reverse may not include it
+            url_with_param = '/en/account/optional-arg/test-value/'
+            translated_with_param = translate_url(url_with_param, 'nl')
+            # The translated URL should match (with or without trailing slash is acceptable)
+            self.assertIn(translated_with_param, [
+                '/nl/profiel/optioneel-arg/test-value',
+                '/nl/profiel/optioneel-arg/test-value/'
+            ])
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
