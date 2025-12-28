@@ -1,8 +1,10 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst, replace_named_groups,
+    trim_docstring,
 )
+from django.test import SimpleTestCase
 
 from .tests import AdminDocsSimpleTestCase
 
@@ -118,3 +120,26 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+
+    def test_replace_named_groups(self):
+        tests = (
+            # Basic named group replacement
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^<a>/b/(\w+)$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+            # Trailing named group without trailing slash (regression test)
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)$', r'^<a>/b/<c>$'),
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', r'entries/<pk>/relationships/<related_field>'),
+            # Nested groups
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)$', r'^<a>/b/<c>$'),
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', r'^<a>/b/<c>ab'),
+            (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', r'^<a>/b/<c>ab'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
