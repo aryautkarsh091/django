@@ -403,6 +403,58 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_sum_distinct(self):
+        """
+        Sum aggregate should support DISTINCT modifier.
+        """
+        # Books have prices: 30.00, 23.09, 29.69, 29.69, 82.80, 75.00
+        # Distinct prices: 30.00, 23.09, 29.69, 82.80, 75.00
+        vals = Book.objects.aggregate(Sum("price", distinct=True))
+        # Sum of distinct prices = 30.00 + 23.09 + 29.69 + 82.80 + 75.00 = 240.58
+        self.assertEqual(vals, {"price__sum": Decimal('240.58')})
+
+        # Compare with non-distinct sum
+        vals_all = Book.objects.aggregate(Sum("price"))
+        # Sum of all prices = 30.00 + 23.09 + 29.69 + 29.69 + 82.80 + 75.00 = 270.27
+        self.assertEqual(vals_all, {"price__sum": Decimal('270.27')})
+
+    def test_avg_distinct(self):
+        """
+        Avg aggregate should support DISTINCT modifier.
+        """
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        # Avg of distinct ratings = (4.5 + 3.0 + 4.0 + 5.0) / 4 = 4.125
+        self.assertEqual(vals, {"rating__avg": 4.125})
+
+        # Compare with non-distinct average
+        vals_all = Book.objects.aggregate(Avg("rating"))
+        # Avg of all ratings = (4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0) / 6 = 4.083...
+        self.assertEqual(vals_all, {"rating__avg": Approximate(4.08, places=2)})
+
+    def test_min_distinct(self):
+        """
+        Min aggregate should support DISTINCT modifier (even though it's redundant).
+        """
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
+        # Should be same as non-distinct
+        vals_all = Book.objects.aggregate(Min("rating"))
+        self.assertEqual(vals_all, {"rating__min": 3.0})
+
+    def test_max_distinct(self):
+        """
+        Max aggregate should support DISTINCT modifier (even though it's redundant).
+        """
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+        # Should be same as non-distinct
+        vals_all = Book.objects.aggregate(Max("rating"))
+        self.assertEqual(vals_all, {"rating__max": 5.0})
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
