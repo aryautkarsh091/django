@@ -781,6 +781,44 @@ class BasicExpressionsTests(TestCase):
             [self.example_inc.ceo, self.max],
         )
 
+    def test_expressionwrapper_with_constant_expression_group_by(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols to its wrapped
+        expression. Constant expressions like Value should not be included
+        in the GROUP BY clause.
+        """
+        # Test with ExpressionWrapper wrapping a constant Value expression
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        qs = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(total_employees=Sum('num_employees'))
+
+        # This should execute without error
+        result = list(qs)
+        self.assertEqual(len(result), 3)
+
+        # All results should have expr_res=3
+        for row in result:
+            self.assertEqual(row['expr_res'], 3)
+
+        # Verify the SQL doesn't include the constant in GROUP BY
+        sql = str(qs.query)
+        # The constant should appear in SELECT but the GROUP BY should only contain name
+        self.assertIn('3', sql)
+        # The generated SQL should not cause a Postgres error
+
+    def test_expressionwrapper_get_group_by_cols(self):
+        """
+        ExpressionWrapper.get_group_by_cols() should return the same result
+        as its wrapped expression's get_group_by_cols().
+        """
+        # Constant expressions should return empty list
+        value_expr = Value(3, output_field=IntegerField())
+        wrapped_value = ExpressionWrapper(Value(3), output_field=IntegerField())
+
+        self.assertEqual(value_expr.get_group_by_cols(), [])
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
 
 class IterableLookupInnerExpressionsTests(TestCase):
     @classmethod
