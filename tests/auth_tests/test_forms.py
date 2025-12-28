@@ -265,6 +265,11 @@ class UserCreationFormTest(TestDataMixin, TestCase):
         form = UserCreationForm()
         self.assertEqual(form.fields['username'].widget.attrs.get('autocapitalize'), 'none')
 
+    def test_username_field_max_length_rendered(self):
+        form = UserCreationForm()
+        self.assertEqual(form.fields['username'].max_length, 150)
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), '150')
+
     def test_html_autocomplete_attributes(self):
         form = UserCreationForm()
         tests = (
@@ -457,6 +462,24 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
     def test_username_field_autocapitalize_none(self):
         form = AuthenticationForm()
         self.assertEqual(form.fields['username'].widget.attrs.get('autocapitalize'), 'none')
+
+    def test_username_field_max_length_rendered(self):
+        form = AuthenticationForm()
+        self.assertEqual(form.fields['username'].max_length, 150)
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), '150')
+        # Check that maxlength is rendered in the HTML
+        html = str(form['username'])
+        self.assertIn('maxlength="150"', html)
+
+    @override_settings(AUTH_USER_MODEL='auth_tests.CustomEmailField')
+    def test_username_field_max_length_rendered_custom_user(self):
+        self.assertEqual(CustomEmailField._meta.get_field('username').max_length, 255)
+        form = AuthenticationForm()
+        self.assertEqual(form.fields['username'].max_length, 255)
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), '255')
+        # Check that maxlength is rendered in the HTML
+        html = str(form['username'])
+        self.assertIn('maxlength="255"', html)
 
     def test_username_field_label_empty_string(self):
 
@@ -775,6 +798,11 @@ class UserChangeFormTest(TestDataMixin, TestCase):
     def test_username_field_autocapitalize_none(self):
         form = UserChangeForm()
         self.assertEqual(form.fields['username'].widget.attrs.get('autocapitalize'), 'none')
+
+    def test_username_field_max_length_rendered(self):
+        form = UserChangeForm()
+        self.assertEqual(form.fields['username'].max_length, 150)
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), '150')
 
 
 @override_settings(TEMPLATES=AUTH_TEMPLATES)
