@@ -2916,3 +2916,150 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverwritesDefaultsTests(TestCase):
+    """
+    Tests that cleaned_data can overwrite fields with default values,
+    even when the field wasn't in the original POST data.
+    """
+
+    def test_cleaned_data_overrides_default_value(self):
+        """
+        Test that a value set in cleaned_data overrides the model field's
+        default value, even when the field is not in the form data.
+        """
+        class PubDefaultsForm(forms.ModelForm):
+            category = forms.IntegerField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ['category']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set category based on some business logic
+                # Even though 'category' has a default value of 3 and isn't
+                # in the POST data, this should override it
+                cleaned_data['category'] = 1
+                return cleaned_data
+
+        # Submit form with no data (category has default of 3)
+        form = PubDefaultsForm({})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # Should use the value from cleaned_data (1), not the default (3)
+        self.assertEqual(instance.category, 1)
+
+    def test_cleaned_data_overrides_default_with_callable(self):
+        """
+        Test that cleaned_data can override a field with a callable default.
+        """
+        class PubDefaultsForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ['mode']
+
+            def clean_mode(self):
+                # Override the default mode based on some logic
+                # mode has a callable default: default_mode() which returns 'di'
+                return 'de'  # Override with 'delayed'
+
+        # Submit form with no data (mode has callable default returning 'di')
+        form = PubDefaultsForm({})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # Should use the value from clean_mode ('de'), not the default ('di')
+        self.assertEqual(instance.mode, 'de')
+
+    def test_cleaned_data_overrides_boolean_default(self):
+        """
+        Test that cleaned_data can override a BooleanField with a default value.
+        """
+        class PubDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['active']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Business logic: set inactive
+                cleaned_data['active'] = False
+                return cleaned_data
+
+        # Submit form with no data
+        # The 'active' field is not in POST data, and has default True
+        form = PubDefaultsForm({})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # Should use the value from cleaned_data (False), not the default (True)
+        self.assertFalse(instance.active)
+
+    def test_multiple_fields_with_defaults_override(self):
+        """
+        Test that multiple fields with defaults can all be overridden via cleaned_data.
+        """
+        class PubDefaultsForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+            category = forms.IntegerField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ['mode', 'category', 'active']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set all fields via business logic
+                cleaned_data['mode'] = 'di'
+                cleaned_data['category'] = 2
+                cleaned_data['active'] = True
+                return cleaned_data
+
+        # Submit form with no data
+        form = PubDefaultsForm({})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # All values should come from cleaned_data
+        self.assertEqual(instance.mode, 'di')
+        self.assertEqual(instance.category, 2)
+        self.assertTrue(instance.active)
+
+    def test_field_with_no_default_still_works(self):
+        """
+        Test that fields without defaults still work correctly.
+        """
+        class PubDefaultsForm(forms.ModelForm):
+            category = forms.IntegerField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ['category']
+
+            def clean_category(self):
+                # Modify the category field (set to a specific value)
+                return 2
+
+        form = PubDefaultsForm({})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        self.assertEqual(instance.category, 2)
+
+    def test_default_value_used_when_not_in_cleaned_data(self):
+        """
+        Test that when a field is excluded from the form and not in cleaned_data,
+        the default is still applied by the model layer.
+        """
+        class PubDefaultsForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ['mode']  # category is not in the form
+
+        form = PubDefaultsForm({})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # category should use its default since it's not in the form at all
+        self.assertEqual(instance.category, 3)  # default_category() returns 3
