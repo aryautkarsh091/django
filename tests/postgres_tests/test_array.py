@@ -1065,6 +1065,35 @@ class TestSplitFormField(PostgreSQLSimpleTestCase):
                 form = Form(data, instance=obj)
                 self.assertIs(form.has_changed(), expected_result)
 
+    def test_splitarrayfield_with_booleanfield(self):
+        """
+        Regression test for SplitArrayField with BooleanField.
+        Checkboxes should correctly reflect their True/False values.
+        """
+        class SplitBooleanForm(forms.Form):
+            array = SplitArrayField(forms.BooleanField(required=False), size=5)
+
+        # Test initial rendering with mixed True/False values
+        form = SplitBooleanForm(initial={'array': [True, False, True, False, False]})
+        rendered = str(form['array'])
+
+        # Count checked and unchecked inputs
+        # Only positions 0 and 2 should have 'checked'
+        self.assertEqual(rendered.count('checked'), 2)
+
+        # Verify data submission and cleaning
+        data = {
+            'array_0': 'on',  # True
+            'array_1': '',    # False (not submitted)
+            'array_2': 'on',  # True
+            'array_3': '',    # False (not submitted)
+            'array_4': '',    # False (not submitted)
+        }
+        form = SplitBooleanForm(data)
+        self.assertTrue(form.is_valid())
+        # BooleanField value_from_datadict returns False for missing values
+        self.assertEqual(form.cleaned_data['array'], [True, False, True, False, False])
+
 
 class TestSplitFormWidget(PostgreSQLWidgetTestCase):
 
@@ -1130,3 +1159,29 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_checked_state(self):
+        """
+        Regression test for BooleanField widgets in SplitArrayWidget.
+        When rendering CheckboxInput widgets with mixed True/False values,
+        only the checkboxes corresponding to True values should be checked.
+        The attrs dict should not be modified in a way that affects other widgets.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Test with a pattern where True is followed by False values
+        context = widget.get_context('name', [True, False, True, False, False], attrs={'id': 'id'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify the correct checkboxes are checked
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertEqual(subwidgets[2]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
+
+        # Verify all have the correct id attributes
+        self.assertEqual(subwidgets[0]['attrs']['id'], 'id_0')
+        self.assertEqual(subwidgets[1]['attrs']['id'], 'id_1')
+        self.assertEqual(subwidgets[2]['attrs']['id'], 'id_2')
+        self.assertEqual(subwidgets[3]['attrs']['id'], 'id_3')
+        self.assertEqual(subwidgets[4]['attrs']['id'], 'id_4')
