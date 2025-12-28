@@ -147,3 +147,27 @@ class ForeignKeyTests(TestCase):
         )
         with self.assertRaisesMessage(FieldError, msg):
             Related._meta.get_field('child').related_fields
+
+    def test_mixed_case_app_label_foreign_key_deconstruct(self):
+        """
+        ForeignKey should preserve mixed-case app_label when deconstructing
+        string references (#31166).
+        """
+        # Test with string reference that has mixed-case app label
+        field = models.ForeignKey('MixedCase_App.Category', on_delete=models.CASCADE)
+        # Simulate the field being added to a model for deconstruction
+        name, path, args, kwargs = field.deconstruct()
+        # The 'to' argument should preserve the mixed case of the app label
+        self.assertEqual(kwargs['to'], 'MixedCase_App.category')
+
+    def test_mixed_case_app_label_one_to_one_deconstruct(self):
+        """
+        OneToOneField should preserve mixed-case app_label when deconstructing
+        string references (#31166).
+        """
+        # Test with string reference that has mixed-case app label
+        field = models.OneToOneField('MixedCase_App.Category', on_delete=models.CASCADE)
+        # Simulate the field being added to a model for deconstruction
+        name, path, args, kwargs = field.deconstruct()
+        # The 'to' argument should preserve the mixed case of the app label
+        self.assertEqual(kwargs['to'], 'MixedCase_App.category')
