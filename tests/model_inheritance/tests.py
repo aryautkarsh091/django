@@ -204,6 +204,50 @@ class ModelInheritanceTests(TestCase):
 
         self.assertEqual(A.attr.called, (A, 'attr'))
 
+    @isolate_apps('model_inheritance')
+    def test_multiple_o2o_fields_with_parent_link(self):
+        """
+        Test that a model with multiple OneToOne references to the parent
+        doesn't raise ImproperlyConfigured when parent_link=True is explicitly
+        set, regardless of field declaration order.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test case 1: parent_link field defined before other O2O field
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking1_origin',
+                on_delete=models.PROTECT
+            )
+
+        # Test case 2: parent_link field defined after other O2O field
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking2_origin',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        # Both cases should work without ImproperlyConfigured error
+        self.assertIsInstance(Picking1._meta.pk, models.OneToOneField)
+        self.assertTrue(Picking1._meta.pk.remote_field.parent_link)
+        self.assertIsInstance(Picking2._meta.pk, models.OneToOneField)
+        self.assertTrue(Picking2._meta.pk.remote_field.parent_link)
+
 
 class ModelInheritanceDataTests(TestCase):
     @classmethod
