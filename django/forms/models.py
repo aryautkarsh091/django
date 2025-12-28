@@ -1185,17 +1185,26 @@ class ModelChoiceField(ChoiceField):
                  required=True, widget=None, label=None, initial=None,
                  help_text='', to_field_name=None, limit_choices_to=None,
                  **kwargs):
-        if required and (initial is not None):
-            self.empty_label = None
-        else:
-            self.empty_label = empty_label
-
         # Call Field instead of ChoiceField __init__() because we don't need
         # ChoiceField.__init__().
         Field.__init__(
             self, required=required, widget=widget, label=label,
             initial=initial, help_text=help_text, **kwargs
         )
+
+        # Determine whether to include an empty label
+        # For RadioSelect and CheckboxSelectMultiple widgets, blank options
+        # are not idiomatic - these widgets have an inherent "nothing selected"
+        # state. For Select widgets, blank options are standard UX even for
+        # required fields.
+        from django.forms.widgets import RadioSelect, CheckboxSelectMultiple
+        if required and isinstance(self.widget, (RadioSelect, CheckboxSelectMultiple)):
+            self.empty_label = None
+        elif required and (initial is not None):
+            self.empty_label = None
+        else:
+            self.empty_label = empty_label
+
         self.queryset = queryset
         self.limit_choices_to = limit_choices_to   # limit the queryset later.
         self.to_field_name = to_field_name
