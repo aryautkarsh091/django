@@ -325,8 +325,89 @@ class HttpDateProcessingTests(unittest.TestCase):
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
     def test_parsing_year_less_than_70(self):
+        # This test is year-dependent. In 2025, year '37' would be interpreted
+        # as 2037 (12 years in the future, less than 50 years).
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+
+    def test_parsing_rfc850_two_digit_year(self):
+        # Test RFC 7231 two-digit year interpretation
+        # RFC 7231: A timestamp that appears to be more than 50 years in the
+        # future should be interpreted as representing the most recent year in
+        # the past that had the same last two digits.
+
+        # Get current year for relative tests
+        current_year = datetime.utcnow().year
+        current_century = current_year - (current_year % 100)
+
+        # Test a year that's about 25 years in the past (should stay in past)
+        # Example: if current year is 2025, year '00' should be 2000 (not 2100)
+        two_digit_year = (current_year - 25) % 100
+        expected_year = current_century + two_digit_year
+        if expected_year - current_year > 50:
+            expected_year -= 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % two_digit_year
+        parsed = parse_http_date(test_date)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
+        # Test a year that's about 25 years in the future (should stay in future)
+        two_digit_year = (current_year + 25) % 100
+        expected_year = current_century + two_digit_year
+        if expected_year - current_year > 50:
+            expected_year -= 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % two_digit_year
+        parsed = parse_http_date(test_date)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
+        # Test a year that appears to be >50 years in the future (should wrap to past)
+        # Example: if current year is 2025, year '76' would be 2076 (51 years ahead),
+        # so it should be interpreted as 1976
+        two_digit_year = (current_year + 51) % 100
+        expected_year = current_century + two_digit_year - 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % two_digit_year
+        parsed = parse_http_date(test_date)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
+    def test_parsing_rfc850_year_edge_cases(self):
+        # Specific test cases based on current behavior
+        # These tests assume the current year is in the 2000s
+
+        # Year '94' in RFC850 format - this is from the original test
+        # In 2025, '94' would be 2094 (69 years ahead, >50), so it wraps to 1994
+        parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
+
+        # Test exact 50-year boundary
+        current_year = datetime.utcnow().year
+        year_50_ahead = (current_year + 50) % 100
+        expected_year = current_year + 50
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % year_50_ahead
+        parsed = parse_http_date(test_date)
+        # At exactly 50 years, it should still be in the future (not >50)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
+
+        # Test 51 years ahead (should wrap to past)
+        year_51_ahead = (current_year + 51) % 100
+        current_century = current_year - (current_year % 100)
+        expected_year = current_century + year_51_ahead - 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % year_51_ahead
+        parsed = parse_http_date(test_date)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_year
+        )
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
