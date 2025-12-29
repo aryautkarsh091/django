@@ -7,8 +7,8 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, ParkingLot, Place, Post, ResetDerived, ResetGrandChild,
+    ResetItem, Restaurant, Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -203,6 +203,91 @@ class ModelInheritanceTests(TestCase):
             attr = ClassAttr()
 
         self.assertEqual(A.attr.called, (A, 'attr'))
+
+    def test_pk_reset_on_child_model(self):
+        """
+        Test that resetting primary key to None on a child model
+        creates a new object instead of updating the existing one.
+        Regression test for issue where parent link field prevented
+        new object creation.
+        """
+        # Create the first object
+        derived = ResetDerived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get it back as the child type via parent
+        item = ResetItem.objects.get(pk=derived.pk)
+        obj1 = item.resetderived
+
+        # Reset the object (including pk)
+        obj1.reset()
+
+        # Save should create a new object, not overwrite the existing one
+        obj1.save()
+        new_pk = obj1.pk
+
+        # The new object should have a different pk
+        self.assertNotEqual(original_pk, new_pk)
+
+        # The original object should still exist with f=True
+        original_obj = ResetDerived.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # The new object should have f=False
+        new_obj = ResetDerived.objects.get(pk=new_pk)
+        self.assertFalse(new_obj.f)
+
+    def test_pk_reset_direct_child_instance(self):
+        """
+        Test that resetting pk to None on a child model instance
+        obtained directly (not via parent) also creates a new object.
+        """
+        # Create the first object
+        derived = ResetDerived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get it back directly as child type
+        obj1 = ResetDerived.objects.get(pk=derived.pk)
+
+        # Reset the object (including pk)
+        obj1.reset()
+
+        # Save should create a new object
+        obj1.save()
+        new_pk = obj1.pk
+
+        # The new object should have a different pk
+        self.assertNotEqual(original_pk, new_pk)
+
+        # Both objects should exist
+        self.assertEqual(ResetDerived.objects.count(), 2)
+
+        # Verify both parent and child records exist
+        self.assertEqual(ResetItem.objects.count(), 2)
+
+    def test_pk_reset_multi_level_inheritance(self):
+        """
+        Test that resetting pk to None on a model with multi-level
+        inheritance (grandchild) creates a new object correctly.
+        """
+        # Create the first object
+        grandchild = ResetGrandChild.objects.create(f=True, g=True)
+        original_pk = grandchild.pk
+
+        # Reset the pk
+        grandchild.uid = None
+
+        # Save should create a new object
+        grandchild.save()
+        new_pk = grandchild.pk
+
+        # The new object should have a different pk
+        self.assertNotEqual(original_pk, new_pk)
+
+        # Both objects should exist at all levels
+        self.assertEqual(ResetGrandChild.objects.count(), 2)
+        self.assertEqual(ResetDerived.objects.count(), 2)
+        self.assertEqual(ResetItem.objects.count(), 2)
 
 
 class ModelInheritanceDataTests(TestCase):

@@ -194,3 +194,21 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+class ResetItem(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class ResetDerived(ResetItem):
+    pass
+
+
+class ResetGrandChild(ResetDerived):
+    """Test multi-level inheritance for pk reset."""
+    g = models.BooleanField(default=False)
