@@ -35,3 +35,11 @@ msgstr "^account/"
 #: urls/namespace.py:9 urls/wrong_namespace.py:10
 msgid "^register/$"
 msgstr "^register/$"
+
+#: urls/namespace.py:12
+msgid "register-as-path/"
+msgstr "register-as-path/"
+
+#: urls/namespace.py:13
+msgid "^optional-arg/(?P<optional_param>[\\w-]+)?/?$"
+msgstr "^optional-arg/(?P<optional_param>[\\w-]+)?/?$"
