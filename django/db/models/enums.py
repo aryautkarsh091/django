@@ -57,6 +57,11 @@ class ChoicesMeta(enum.EnumMeta):
     def values(cls):
         return [value for value, _ in cls.choices]
 
+    # Prevent Django templates from calling the Choices class directly.
+    # This allows using Choices members in template conditionals like:
+    # {% if student.year_in_school == YearInSchool.FRESHMAN %}
+    do_not_call_in_templates = True
+
 
 class Choices(enum.Enum, metaclass=ChoicesMeta):
     """Class for creating enumerated choices."""

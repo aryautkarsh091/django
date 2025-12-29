@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,97 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+class ChoicesCallableTests(TestCase):
+    """Test that Choices enums are not called in templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_choices_not_called_in_templates(self):
+        """Test that Choices classes have do_not_call_in_templates attribute."""
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        # Verify the attribute is set on the class
+        self.assertTrue(getattr(YearInSchool, 'do_not_call_in_templates', False))
+
+    def test_textchoices_members_accessible_in_templates(self):
+        """Test that TextChoices enum members can be accessed in templates."""
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        c = Context({'YearInSchool': YearInSchool, 'year': YearInSchool.FRESHMAN})
+
+        # Should be able to access enum members
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Should be able to use in comparisons
+        t = self.engine.from_string('{% if year == YearInSchool.FRESHMAN %}match{% endif %}')
+        self.assertEqual(t.render(c), 'match')
+
+        t = self.engine.from_string('{% if year == YearInSchool.SOPHOMORE %}match{% else %}no match{% endif %}')
+        self.assertEqual(t.render(c), 'no match')
+
+    def test_integerchoices_members_accessible_in_templates(self):
+        """Test that IntegerChoices enum members can be accessed in templates."""
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            MEDIUM = 2, 'Medium'
+            HIGH = 3, 'High'
+
+        c = Context({'Priority': Priority, 'priority': Priority.HIGH})
+
+        # Should be able to access enum members
+        t = self.engine.from_string('{{ Priority.HIGH }}')
+        self.assertEqual(t.render(c), '3')
+
+        # Should be able to use in comparisons
+        t = self.engine.from_string('{% if priority == Priority.HIGH %}high priority{% endif %}')
+        self.assertEqual(t.render(c), 'high priority')
+
+        t = self.engine.from_string('{% if priority == Priority.LOW %}low{% else %}not low{% endif %}')
+        self.assertEqual(t.render(c), 'not low')
+
+    def test_choices_members_accessible_in_templates(self):
+        """Test that base Choices enum members can be accessed in templates."""
+        class Status(models.Choices):
+            PENDING = 'P', 'Pending'
+            APPROVED = 'A', 'Approved'
+            REJECTED = 'R', 'Rejected'
+
+        c = Context({'Status': Status, 'status': Status.APPROVED})
+
+        # Should be able to access enum members
+        # Note: base Choices without a type mixin renders as a tuple
+        t = self.engine.from_string('{{ Status.APPROVED }}')
+        self.assertIn('A', t.render(c))
+
+        # Should be able to use in comparisons
+        t = self.engine.from_string('{% if status == Status.APPROVED %}approved{% endif %}')
+        self.assertEqual(t.render(c), 'approved')
+
+    def test_choices_label_accessible_in_templates(self):
+        """Test that Choices enum member labels can be accessed in templates."""
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+
+        c = Context({'YearInSchool': YearInSchool})
+
+        # Should be able to access the label property
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+        # Should be able to access the value property
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.value }}')
+        self.assertEqual(t.render(c), 'FR')
