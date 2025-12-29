@@ -414,6 +414,14 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+        # Track whether primary key was explicitly passed in kwargs
+        # Check for pk alias, field name, or attname
+        if 'pk' in kwargs or opts.pk.attname in kwargs or opts.pk.name in kwargs:
+            # Primary key was explicitly passed
+            self._state.pk_from_default = False
+        else:
+            # Primary key may be generated from default or passed via args
+            self._state.pk_from_default = True
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -848,11 +856,15 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, only apply this optimization if the pk wasn't explicitly set
+        # in the constructor, to allow updating existing objects when pk is
+        # explicitly provided.
         if (
             not force_insert and
             self._state.adding and
-            self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            getattr(self._state, 'pk_from_default', False) and
+            meta.pk.default and
+            meta.pk.default is not NOT_PROVIDED
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
