@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OrderedByFArticle, Reference, RelatedModel,
+    SelfRefModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,84 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_id_field(self):
+        """
+        Ordering by a self-referencing foreign key's _id field should not
+        trigger the related model's default ordering or create unnecessary joins.
+        Regression test for #31407.
+        """
+        # Create test data
+        parent1 = SelfRefModel.objects.create(id=1, name='Parent 1')
+        parent2 = SelfRefModel.objects.create(id=2, name='Parent 2')
+        parent3 = SelfRefModel.objects.create(id=3, name='Parent 3')
+
+        child1 = SelfRefModel.objects.create(id=10, parent=parent1, name='Child 1')
+        child2 = SelfRefModel.objects.create(id=20, parent=parent2, name='Child 2')
+        child3 = SelfRefModel.objects.create(id=30, parent=parent3, name='Child 3')
+
+        rel1 = RelatedModel.objects.create(ref=child1, value=100)
+        rel2 = RelatedModel.objects.create(ref=child2, value=200)
+        rel3 = RelatedModel.objects.create(ref=child3, value=300)
+
+        # Test ordering by ref__parent_id (should be ASC)
+        qs = RelatedModel.objects.filter(value__in=[100, 200, 300])
+        qs = qs.order_by('ref__parent_id')
+
+        # Verify the SQL doesn't have unnecessary joins and orders correctly
+        sql = str(qs.query)
+        # Should only have one INNER JOIN, not multiple
+        self.assertEqual(sql.count('INNER JOIN'), 1)
+        self.assertEqual(sql.count('LEFT OUTER JOIN'), 0)
+        # Should order by parent_id ASC, not DESC
+        self.assertIn('ASC', sql)
+        # The ordering should not use T3 or other extra table aliases
+        self.assertNotIn('T3', sql)
+
+        # Verify results are in correct order (ascending by parent_id)
+        result = list(qs)
+        self.assertEqual(result, [rel1, rel2, rel3])
+
+        # Test ordering by -ref__parent_id (should be DESC)
+        qs_desc = RelatedModel.objects.filter(value__in=[100, 200, 300])
+        qs_desc = qs_desc.order_by('-ref__parent_id')
+
+        sql_desc = str(qs_desc.query)
+        # Should still only have one INNER JOIN
+        self.assertEqual(sql_desc.count('INNER JOIN'), 1)
+        self.assertEqual(sql_desc.count('LEFT OUTER JOIN'), 0)
+        # Should order by parent_id DESC
+        self.assertIn('DESC', sql_desc)
+        # Should not have extra table aliases
+        self.assertNotIn('T3', sql_desc)
+
+        # Verify results are in correct order (descending by parent_id)
+        result_desc = list(qs_desc)
+        self.assertEqual(result_desc, [rel3, rel2, rel1])
+
+        # Test ordering by ref__parent__id (explicit pk traversal - should work same as ref__parent_id)
+        qs_explicit = RelatedModel.objects.filter(value__in=[100, 200, 300])
+        qs_explicit = qs_explicit.order_by('ref__parent__id')
+
+        sql_explicit = str(qs_explicit.query)
+        # Should only have one INNER JOIN
+        self.assertEqual(sql_explicit.count('INNER JOIN'), 1)
+        self.assertEqual(sql_explicit.count('LEFT OUTER JOIN'), 0)
+        self.assertIn('ASC', sql_explicit)
+
+        # Verify results are in correct order (ascending by parent__id)
+        result_explicit = list(qs_explicit)
+        self.assertEqual(result_explicit, [rel1, rel2, rel3])
+
+        # Test ordering by ref__parent (relation object, not _id field)
+        # This SHOULD trigger the related model's default ordering
+        qs_relation = RelatedModel.objects.filter(value__in=[100, 200, 300])
+        qs_relation = qs_relation.order_by('ref__parent')
+
+        sql_relation = str(qs_relation.query)
+        # When ordering by the relation object itself, it may need additional join
+        # and should apply the SelfRefModel's default ordering which is ('-id',)
+        # So the results should be ordered by parent.id descending
+        result_relation = list(qs_relation)
+        # parent1.id=1, parent2.id=2, parent3.id=3, so descending should be: 3, 2, 1
+        self.assertEqual(result_relation, [rel3, rel2, rel1])
