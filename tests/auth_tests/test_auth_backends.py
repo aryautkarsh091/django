@@ -226,6 +226,54 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_with_none_username(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        username is None.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_with_none_password(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        password is None.
+        """
+        backend = ModelBackend()
+        username = getattr(self.user, self.UserModel.USERNAME_FIELD)
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=username, password=None))
+
+    def test_authenticate_with_none_username_and_password(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        both username and password are None.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_with_none_does_not_run_hasher(self):
+        """
+        ModelBackend.authenticate() shouldn't run the password hasher when
+        username or password is None.
+        """
+        backend = ModelBackend()
+        # Re-set the password, because this tests overrides PASSWORD_HASHERS
+        self.user.set_password('test')
+        self.user.save()
+
+        CountingMD5PasswordHasher.calls = 0
+        backend.authenticate(None, username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        username = getattr(self.user, self.UserModel.USERNAME_FIELD)
+        backend.authenticate(None, username=username, password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
