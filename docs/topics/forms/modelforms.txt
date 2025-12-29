@@ -338,7 +338,13 @@ doesn't validate -- i.e., if ``form.errors`` evaluates to ``True``.
 
 If an optional field doesn't appear in the form's data, the resulting model
 instance uses the model field :attr:`~django.db.models.Field.default`, if
-there is one, for that field. This behavior doesn't apply to fields that use
+there is one, for that field. However, if the form's ``cleaned_data`` contains
+a non-empty value for the field (for example, set in the form's ``clean()``
+method), that value will be used instead of the default. This allows you to
+derive field values from other fields even when they don't appear in the form
+data.
+
+This default fallback behavior doesn't apply to fields that use
 :class:`~django.forms.CheckboxInput`,
 :class:`~django.forms.CheckboxSelectMultiple`, or
 :class:`~django.forms.SelectMultiple` (or any custom widget whose

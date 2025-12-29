@@ -704,6 +704,37 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_can_overwrite_defaults(self):
+        """
+        Test that a field with a default value can be overwritten by
+        cleaned_data, even when the field is not present in POST data.
+        This is useful when deriving field values in the form's clean() method.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('mode', 'category')
+
+            def clean(self):
+                # Simulate deriving mode from another field, even though
+                # mode wasn't in the POST data
+                if 'category' in self.cleaned_data:
+                    # For category 1 (Games), set mode to 'de' (delayed)
+                    if self.cleaned_data['category'] == 1:
+                        self.cleaned_data['mode'] = 'de'
+                return self.cleaned_data
+
+        # Submit form without mode field but with category=1
+        # The clean() method will set mode='de' in cleaned_data
+        mf = PubForm({'category': '1'})
+        self.assertEqual(mf.errors, {})
+        m = mf.save(commit=False)
+        # The value from cleaned_data should be used, not the model default ('di')
+        self.assertEqual(m.mode, 'de')
+        self.assertEqual(m.category, 1)
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
