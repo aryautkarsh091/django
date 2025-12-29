@@ -353,3 +353,50 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_option(self):
+        """
+        RadioSelect widget for a required ModelChoiceField shouldn't have a
+        blank option.
+        """
+        # Required field with RadioSelect widget (class)
+        f = forms.ModelChoiceField(Category.objects.all(), widget=forms.RadioSelect)
+        self.assertEqual(list(f.choices), [
+            (self.c1.pk, 'Entertainment'),
+            (self.c2.pk, 'A test'),
+            (self.c3.pk, 'Third'),
+        ])
+
+        # Required field with RadioSelect widget (instance)
+        f = forms.ModelChoiceField(Category.objects.all(), widget=forms.RadioSelect())
+        self.assertEqual(list(f.choices), [
+            (self.c1.pk, 'Entertainment'),
+            (self.c2.pk, 'A test'),
+            (self.c3.pk, 'Third'),
+        ])
+
+        # Optional field with RadioSelect widget still has blank option
+        f = forms.ModelChoiceField(Category.objects.all(), widget=forms.RadioSelect, required=False)
+        self.assertEqual(list(f.choices), [
+            ('', '---------'),
+            (self.c1.pk, 'Entertainment'),
+            (self.c2.pk, 'A test'),
+            (self.c3.pk, 'Third'),
+        ])
+
+        # Required field with Select widget still has blank option
+        f = forms.ModelChoiceField(Category.objects.all())
+        self.assertEqual(list(f.choices), [
+            ('', '---------'),
+            (self.c1.pk, 'Entertainment'),
+            (self.c2.pk, 'A test'),
+            (self.c3.pk, 'Third'),
+        ])
+
+        # Required field with RadioSelect and initial value has no blank option
+        f = forms.ModelChoiceField(Category.objects.all(), widget=forms.RadioSelect, initial=self.c1.pk)
+        self.assertEqual(list(f.choices), [
+            (self.c1.pk, 'Entertainment'),
+            (self.c2.pk, 'A test'),
+            (self.c3.pk, 'Third'),
+        ])
