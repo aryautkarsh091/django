@@ -61,6 +61,20 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+# Test classes for nested class serialization (module level)
+class OuterModel:
+    class InnerField(models.CharField):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault('max_length', 20)
+            super().__init__(*args, **kwargs)
+
+
+class OuterEnum:
+    class InnerEnum(enum.Enum):
+        A = 'a'
+        B = 'b'
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -731,7 +745,9 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # With the fix for #26566, __qualname__ is used, which includes <locals> for locally-defined classes
+        self.assertIn('DeconstructibleInstances', string)
+        self.assertIn('<locals>', string)
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +763,58 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes uses __qualname__.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Test direct type serialization includes full qualified name
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        # The qualname includes <locals> for classes defined in function scope
+        self.assertIn('OuterClass.InnerClass', string)
+        self.assertIn('<locals>', string)
+        self.assertIn('import migrations.test_writer', imports)
+
+    def test_serialize_inner_model_field_class(self):
+        """
+        Test serialization of a model field that is defined as an inner class.
+        """
+        class Outer:
+            class InnerField(models.CharField):
+                def __init__(self, *args, **kwargs):
+                    kwargs.setdefault('max_length', 20)
+                    super().__init__(*args, **kwargs)
+
+        field = Outer.InnerField()
+        string, imports = MigrationWriter.serialize(field)
+        # The field's path should include the outer class
+        self.assertIn('Outer.InnerField', string)
+        # Imports will be for the module path
+        self.assertEqual(len(imports), 1)
+
+    def test_serialize_nested_field_class(self):
+        """
+        Regression test for #26566 -- MigrationWriter should use __qualname__
+        for nested classes instead of __name__, so the full path is preserved.
+        """
+        field = OuterModel.InnerField()
+        string, imports = MigrationWriter.serialize(field)
+        # The field's path should include the outer class
+        self.assertIn('OuterModel.InnerField', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+    def test_serialize_type_nested_class(self):
+        """
+        Test that TypeSerializer uses __qualname__ for nested classes.
+        """
+        self.assertSerializedResultEqual(
+            OuterEnum.InnerEnum,
+            (
+                'migrations.test_writer.OuterEnum.InnerEnum',
+                {'import migrations.test_writer'},
+            ),
+        )

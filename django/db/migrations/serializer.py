@@ -90,10 +90,32 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
+        # Find the module by trying to import increasingly shorter paths
+        # This handles nested classes like "myapp.models.Outer.Inner"
+        module = None
+        name = path
+
+        # Split path and try to find the module boundary
+        path_parts = path.split(".")
+        for i in range(len(path_parts), 0, -1):
+            possible_module = ".".join(path_parts[:i])
+            try:
+                __import__(possible_module)
+                module = possible_module
+                name = path
+                break
+            except ImportError:
+                continue
+
+        # If no module was found, fall back to the old behavior
+        if module is None:
+            module, name = path.rsplit(".", 1)
+
         if module == "django.db.models":
             imports = {"from django.db import models"}
-            name = "models.%s" % name
+            # Remove the module prefix and add "models." prefix
+            class_path = path[len(module) + 1:]  # +1 for the dot
+            name = "models.%s" % class_path
         else:
             imports = {"import %s" % module}
             name = path
@@ -269,7 +291,7 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                return "%s.%s" % (module, self.value.__qualname__), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):
