@@ -781,6 +781,30 @@ class BasicExpressionsTests(TestCase):
             [self.example_inc.ceo, self.max],
         )
 
+    def test_expressionwrapper_with_constant_group_by(self):
+        """
+        ExpressionWrapper wrapping a constant expression (e.g., Value) should
+        not be included in the GROUP BY clause, similar to unwrapped Value.
+        """
+        # Test with unwrapped Value - this should work
+        result1 = Company.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum_chairs=Sum('num_chairs'))
+        list(result1)  # Force evaluation
+
+        # Test with ExpressionWrapper wrapping Value - should also work
+        expr = Value(3, output_field=IntegerField())
+        expr_wrapped = ExpressionWrapper(expr, output_field=IntegerField())
+        result2 = Company.objects.annotate(
+            expr_res=expr_wrapped
+        ).values('expr_res', 'name').annotate(sum_chairs=Sum('num_chairs'))
+
+        # Should not raise an exception
+        list(result2)
+
+        # Both queries should produce the same results
+        self.assertCountEqual(list(result1), list(result2))
+
 
 class IterableLookupInnerExpressionsTests(TestCase):
     @classmethod
@@ -1080,6 +1104,24 @@ class SimpleExpressionTests(SimpleTestCase):
             hash(Expression(TestModel._meta.get_field('field'))),
             hash(Expression(TestModel._meta.get_field('other_field'))),
         )
+
+    def test_expressionwrapper_get_group_by_cols(self):
+        """
+        ExpressionWrapper.get_group_by_cols() should delegate to the wrapped
+        expression's get_group_by_cols() method.
+        """
+        # Test with Value (constant expression that returns [])
+        value_expr = Value(3, output_field=IntegerField())
+        wrapped_value = ExpressionWrapper(value_expr, output_field=IntegerField())
+        self.assertEqual(value_expr.get_group_by_cols(), [])
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
+        # Test with nested ExpressionWrapper
+        double_wrapped = ExpressionWrapper(wrapped_value, output_field=IntegerField())
+        self.assertEqual(double_wrapped.get_group_by_cols(), [])
+
+        # Test that alias parameter is passed through
+        self.assertEqual(wrapped_value.get_group_by_cols(alias='test'), [])
 
 
 class ExpressionsNumericTests(TestCase):
