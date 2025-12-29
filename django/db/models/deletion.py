@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -280,6 +280,89 @@ class Collector:
                 return
         self.data = {model: self.data[model] for model in sorted_models}
 
+    def _combine_fast_deletes(self):
+        """
+        Combine fast delete querysets targeting the same model to reduce
+        the number of DELETE queries.
+
+        When multiple foreign keys or relationships point to the same table,
+        this method combines their DELETE queries using OR conditions.
+        For example:
+            DELETE FROM table WHERE field1__in=[...] OR field2__in=[...]
+        instead of:
+            DELETE FROM table WHERE field1__in=[...]
+            DELETE FROM table WHERE field2__in=[...]
+        """
+        # Group querysets by model
+        grouped = defaultdict(list)
+        for qs in self.fast_deletes:
+            grouped[qs.model].append(qs)
+
+        # Combine querysets for each model
+        combined_deletes = []
+        for model, querysets in grouped.items():
+            if len(querysets) == 1:
+                # No combination needed
+                combined_deletes.append(querysets[0])
+            else:
+                # Try to combine multiple querysets into one
+                combined = self._try_combine_querysets(model, querysets)
+                combined_deletes.extend(combined)
+
+        self.fast_deletes = combined_deletes
+
+    def _try_combine_querysets(self, model, querysets):
+        """
+        Attempt to combine multiple querysets targeting the same model.
+
+        Returns a list containing either:
+        - A single combined queryset if combination was successful
+        - The original querysets if combination was not possible
+        """
+        # Check if all querysets are simple enough to combine
+        for qs in querysets:
+            query = qs.query
+            # We can only combine simple queries without complex features
+            # alias_map typically has at least one entry (the base table)
+            if (query.select_related or
+                query.distinct or
+                query.group_by is not None or
+                query.extra or
+                not query.where):
+                # Fall back to individual queries
+                return querysets
+
+            # Check for joins beyond the base table
+            # Count used aliases (refcount > 0)
+            used_aliases = sum(1 for alias in query.alias_map
+                             if query.alias_refcount.get(alias, 0) > 0)
+            if used_aliases > 1:
+                # Has joins, can't combine
+                return querysets
+
+        # Build a combined queryset with OR conditions by using Q objects
+        # Start with an empty Q object that will OR all conditions
+        from django.db.models.sql.where import OR
+
+        # Create a base queryset
+        base_qs = model._base_manager.using(self.using)
+
+        # Combine WHERE nodes using OR
+        combined_query = base_qs.query
+        combined_where = combined_query.where_class()
+        combined_where.connector = OR
+
+        for qs in querysets:
+            # Clone the WHERE node from each queryset
+            where_clone = qs.query.where.clone()
+            combined_where.children.append(where_clone)
+
+        # Create a new queryset with the combined WHERE clause
+        combined_qs = base_qs.all()
+        combined_qs.query.where = combined_where
+
+        return [combined_qs]
+
     def delete(self):
         # sort instance collections
         for model, instances in self.data.items():
@@ -308,6 +391,9 @@ class Collector:
                     signals.pre_delete.send(
                         sender=model, instance=obj, using=self.using
                     )
+
+            # Combine fast delete queries targeting the same model
+            self._combine_fast_deletes()
 
             # fast deletes
             for qs in self.fast_deletes:
