@@ -5,7 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
+    Article, ArticleWithCustomManager, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
     ModelToValidate,
 )
 
@@ -194,3 +195,54 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class CustomManagersValidationTests(ValidationAssertions, TestCase):
+    """
+    Tests for ForeignKey validation with custom managers.
+    Regression test for ensuring ForeignKey.validate() uses _base_manager
+    instead of _default_manager.
+    """
+
+    def test_fk_validation_with_custom_manager(self):
+        """
+        ForeignKey validation should use _base_manager to find related objects,
+        not _default_manager. This ensures that objects filtered out by a custom
+        default manager can still be validated when explicitly provided.
+        """
+        # Create an archived article (filtered out by the custom manager)
+        archived_article = ArticleWithCustomManager.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # Verify the custom manager filters out archived articles
+        self.assertEqual(ArticleWithCustomManager.objects.count(), 0)
+        # But _base_manager can still see them
+        self.assertEqual(ArticleWithCustomManager._base_manager.count(), 1)
+
+        # ForeignKey validation should succeed when using an archived article
+        # because validation should use _base_manager, not the default manager
+        favorite = FavoriteArticle(article_id=archived_article.pk)
+        # This should not raise ValidationError
+        self.assertIsNone(favorite.full_clean())
+
+        # Create a non-archived article (included by the custom manager)
+        active_article = ArticleWithCustomManager.objects.create(
+            title='Active Article',
+            archived=False
+        )
+
+        # Verify the custom manager includes non-archived articles
+        self.assertEqual(ArticleWithCustomManager.objects.count(), 1)
+
+        # ForeignKey validation should succeed for non-archived articles too
+        favorite2 = FavoriteArticle(article_id=active_article.pk)
+        self.assertIsNone(favorite2.full_clean())
+
+        # ForeignKey validation should fail for non-existent articles
+        favorite3 = FavoriteArticle(article_id=99999)
+        self.assertFieldFailsValidationWithMessage(
+            favorite3.full_clean, 'article',
+            ['article with custom manager instance with id 99999 does not exist.']
+        )
