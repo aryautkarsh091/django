@@ -1666,6 +1666,7 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations.copy()
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2160,6 +2161,52 @@ class Query(BaseExpression):
         # But the first entry in the query's FROM clause must not be a JOIN.
         for table in self.alias_map:
             if self.alias_refcount[table] > 0:
+                # If this is a filtered relation join, we need to preserve the
+                # condition by adding it to the WHERE clause.
+                join = self.alias_map[table]
+                if hasattr(join, 'filtered_relation') and join.filtered_relation:
+                    # The filtered_relation.condition is a Q object. Since we're converting
+                    # the JOIN to a base table, we need to add the JOIN condition to the WHERE clause.
+                    # The condition references fields using the relation name (e.g., 'book__title'),
+                    # but since the join is being trimmed, we need to resolve these against the
+                    # joined table (Book) directly using the table alias.
+                    filtered_rel = join.filtered_relation
+                    relation_name = filtered_rel.relation_name
+                    # Get the related model from the join field
+                    related_model = join.join_field.related_model
+                    # Process each condition in the Q object
+                    for child in filtered_rel.condition.children:
+                        if isinstance(child, tuple):
+                            # This is a (lookup, value) tuple, e.g., ('book__title__iexact', 'poem')
+                            lookup_str, value = child
+                            # Strip the relation prefix to get the field lookup on the related model
+                            # e.g., 'book__title__iexact' -> 'title__iexact'
+                            if lookup_str.startswith(relation_name + LOOKUP_SEP):
+                                field_lookup = lookup_str[len(relation_name) + len(LOOKUP_SEP):]
+                            else:
+                                field_lookup = lookup_str
+                            # Split into field parts and lookup
+                            parts = field_lookup.split(LOOKUP_SEP)
+                            # Navigate through the field path
+                            opts = related_model._meta
+                            field = None
+                            for part in parts[:-1]:  # All but the last part (which is the lookup)
+                                field = opts.get_field(part)
+                                if field.is_relation:
+                                    opts = field.related_model._meta
+                            # The last part could be a field name or a lookup
+                            try:
+                                field = opts.get_field(parts[-1])
+                                lookup_name = 'exact'
+                            except Exception:
+                                # It's a lookup, not a field
+                                field = opts.get_field(parts[-2]) if len(parts) > 1 else opts.pk
+                                lookup_name = parts[-1]
+                            # Build the lookup
+                            col = field.get_col(table)
+                            lookup_class = field.get_lookup(lookup_name)
+                            lookup = lookup_class(col, value)
+                            self.where.add(lookup, AND)
                 self.alias_map[table] = BaseTable(self.alias_map[table].table_name, table)
                 break
         self.set_select([f.get_col(select_alias) for f in select_fields])
