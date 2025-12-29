@@ -228,3 +228,38 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_querysets(self):
+        """
+        Regression test for issue where creating a derived queryset (e.g., with
+        values_list()) from a union queryset with ordering causes the original
+        union queryset to break when re-evaluated.
+        """
+        qs1 = Number.objects.filter(num__lte=1)
+        qs2 = Number.objects.filter(num__gte=8, num__lte=9)
+        # Create a union queryset with ordering
+        qs = qs1.union(qs2).order_by('num')
+        # Create a derived queryset with values_list() BEFORE evaluating original
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        # Evaluate the derived queryset
+        derived_list = list(derived_qs)
+        self.assertCountEqual(derived_list, [0, 1, 8, 9])
+        # Re-evaluating the original union queryset should still work
+        # without raising "ORDER BY position N is not in select list" error
+        second_list = list(qs)
+        self.assertEqual([item.num for item in second_list], [0, 1, 8, 9])
+
+    def test_union_with_nested_unions(self):
+        """
+        Test that nested unions work correctly after the fix for cloning
+        combined_queries.
+        """
+        qs1 = Number.objects.filter(num__lte=1)
+        qs2 = Number.objects.filter(num=5)
+        qs3 = Number.objects.filter(num__gte=8, num__lte=9)
+        # Create a nested union
+        union1 = qs1.union(qs2)
+        union2 = union1.union(qs3).order_by('num')
+        # Should work correctly
+        result = list(union2)
+        self.assertEqual([item.num for item in result], [0, 1, 5, 8, 9])
