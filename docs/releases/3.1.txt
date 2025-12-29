@@ -397,6 +397,14 @@ Miscellaneous
   ``django.db.models.query``, ``django.db.models.sql``, and
   ``django.db.models.sql.datastructures`` are removed.
 
+* The default value of the :setting:`SECURE_REFERRER_POLICY` setting is changed
+  from ``None`` to ``'same-origin'``. With this configured,
+  :class:`~django.middleware.security.SecurityMiddleware` sets the
+  :ref:`referrer-policy` header to ``same-origin`` on all responses that do not
+  already have that header. This prevents the ``Referer`` header being sent to
+  other origins. If you need the previous behavior, explicitly set
+  :setting:`SECURE_REFERRER_POLICY` to ``None`` in your project settings.
+
 * The compatibility import of ``django.core.exceptions.FieldDoesNotExist`` in
   ``django.db.models.fields`` is removed.
 
