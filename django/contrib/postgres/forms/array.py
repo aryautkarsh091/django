@@ -147,7 +147,7 @@ class SplitArrayWidget(forms.Widget):
             if id_:
                 final_attrs = {**final_attrs, 'id': '%s_%s' % (id_, i)}
             context['widget']['subwidgets'].append(
-                self.widget.get_context(name + '_%s' % i, widget_value, final_attrs)['widget']
+                self.widget.get_context(name + '_%s' % i, widget_value, dict(final_attrs))['widget']
             )
         return context
 

@@ -1130,3 +1130,18 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_get_context(self):
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('name', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+        self.assertEqual(len(subwidgets), 5)
+        # Verify each checkbox has the correct 'checked' attribute
+        expected_checked = [True, False, True, False, False]
+        for i, (subwidget, expected) in enumerate(zip(subwidgets, expected_checked)):
+            with self.subTest(i=i):
+                actual_checked = subwidget['attrs'].get('checked', False)
+                self.assertEqual(
+                    actual_checked, expected,
+                    f"Checkbox {i} should be {'checked' if expected else 'unchecked'}"
+                )

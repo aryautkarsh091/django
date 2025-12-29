@@ -2,9 +2,9 @@ import copy
 from datetime import datetime
 
 from django.forms import (
-    CharField, FileInput, MultipleChoiceField, MultiValueField, MultiWidget,
-    RadioSelect, SelectMultiple, SplitDateTimeField, SplitDateTimeWidget,
-    TextInput,
+    CharField, CheckboxInput, FileInput, MultipleChoiceField, MultiValueField,
+    MultiWidget, RadioSelect, SelectMultiple, SplitDateTimeField,
+    SplitDateTimeWidget, TextInput,
 )
 
 from .base import WidgetTest
@@ -183,3 +183,33 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_widgets_isolation(self):
+        """
+        CheckboxInput widgets in a MultiWidget should not share attrs.
+        Regression test to ensure each widget gets its own attrs dict copy,
+        preventing CheckboxInput from affecting other widgets when it sets
+        attrs['checked'] = True.
+        """
+        class BoolArrayWidget(MultiWidget):
+            def __init__(self, **kwargs):
+                widgets = [CheckboxInput() for _ in range(5)]
+                super().__init__(widgets, **kwargs)
+
+            def decompress(self, value):
+                if value:
+                    return value
+                return [None] * 5
+
+        # Test without id attribute
+        widget = BoolArrayWidget()
+        context = widget.get_context('test', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+        checked_states = [sw['attrs'].get('checked', False) for sw in subwidgets]
+        self.assertEqual(checked_states, [True, False, True, False, False])
+
+        # Test with id attribute
+        context = widget.get_context('test', [True, False, True, False, False], {'id': 'foo'})
+        subwidgets = context['widget']['subwidgets']
+        checked_states = [sw['attrs'].get('checked', False) for sw in subwidgets]
+        self.assertEqual(checked_states, [True, False, True, False, False])
