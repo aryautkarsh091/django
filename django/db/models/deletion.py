@@ -232,9 +232,23 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        qs = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+        # Load only fields required for deletion: the primary key, foreign keys,
+        # and fields needed for collecting related objects.
+        model = related.related_model
+        fields = {model._meta.pk.name}
+        # Include parent link fields for multi-table inheritance.
+        for ptr in model._meta.parents.values():
+            if ptr:
+                fields.add(ptr.name)
+        # Include all foreign key fields - they may be accessed in signals and
+        # are required for proper cascading to related objects.
+        for field in model._meta.get_fields():
+            if field.many_to_one and field.concrete:
+                fields.add(field.name)
+        return qs.only(*fields)
 
     def instances_with_model(self):
         for model, instances in self.data.items():

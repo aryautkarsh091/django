@@ -126,3 +126,17 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """Model to test deletion optimization with large text fields."""
+    pass
+
+
+class Referenced(models.Model):
+    """
+    Model with a large text field that should not be fetched during
+    cascaded deletion. This tests that deletion optimization works correctly.
+    """
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    large_data = models.TextField()

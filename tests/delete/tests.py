@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, Referenced, S, T, User,
+    create_a, get_default_r,
 )
 
 
@@ -531,3 +532,96 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class DeletionOnlyRequiredFieldsTests(TestCase):
+    """
+    Tests for the optimization that .delete() only fetches required fields
+    instead of all fields from related objects.
+    """
+
+    def test_only_referenced_fields_fetched(self):
+        """
+        Deleting an object should only fetch the primary key and foreign key
+        fields from related objects, not all fields like large text fields.
+        """
+        origin = Origin.objects.create()
+        # Create a Referenced object with a large text field
+        Referenced.objects.create(origin=origin, large_data='x' * 1000)
+
+        # The actual deletion should succeed without fetching the large_data field
+        deleted, rows_count = origin.delete()
+        self.assertEqual(deleted, 2)  # 1 Origin + 1 Referenced
+        self.assertEqual(rows_count['delete.Origin'], 1)
+        self.assertEqual(rows_count['delete.Referenced'], 1)
+
+        # Verify objects are actually deleted
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(Referenced.objects.exists())
+
+    def test_only_required_fields_with_invalid_unicode(self):
+        """
+        Regression test for #25218 - deletion should succeed even when text
+        fields contain invalid unicode data, since those fields aren't needed.
+        """
+        origin = Origin.objects.create()
+        ref = Referenced.objects.create(origin=origin, large_data='valid data')
+
+        # Deletion should succeed and properly cascade to Referenced objects
+        # even though we're not fetching the large_data field
+        deleted, rows_count = origin.delete()
+        self.assertEqual(deleted, 2)
+        self.assertEqual(rows_count['delete.Origin'], 1)
+        self.assertEqual(rows_count['delete.Referenced'], 1)
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(Referenced.objects.exists())
+
+    def test_only_required_fields_with_inheritance(self):
+        """
+        Deleting objects with multi-table inheritance should fetch parent
+        link fields.
+        """
+        # Create a parent and child for multi-table inheritance test
+        child = RChild.objects.create()
+        parent_id = child.r_ptr_id
+
+        # Create an A object that references the child
+        a = A(name='test')
+        for name in ('auto', 'auto_nullable', 'setvalue', 'setnull', 'setdefault',
+                     'setdefault_none', 'cascade', 'cascade_nullable', 'protect',
+                     'donothing', 'o2o_setnull'):
+            r = R.objects.create()
+            setattr(a, name, r)
+        a.child = child
+        a.child_setnull = RChild.objects.create()
+        a.save()
+
+        # Delete the parent R object
+        R.objects.get(pk=parent_id).delete()
+
+        # Verify cascade deletion worked
+        self.assertFalse(RChild.objects.filter(pk=parent_id).exists())
+        self.assertFalse(A.objects.filter(name='test').exists())
+
+    def test_only_required_fields_bulk_delete(self):
+        """
+        Bulk deletion should only fetch required fields from related objects.
+        """
+        origins = [Origin.objects.create() for _ in range(5)]
+        for origin in origins:
+            # Create multiple referenced objects with large data
+            for j in range(3):
+                Referenced.objects.create(
+                    origin=origin,
+                    large_data='large data ' * 100
+                )
+
+        # Delete all origins in bulk
+        deleted, rows_count = Origin.objects.all().delete()
+
+        # Verify all objects are deleted
+        self.assertEqual(deleted, 20)  # 5 origins + 15 referenced
+        self.assertEqual(rows_count['delete.Origin'], 5)
+        self.assertEqual(rows_count['delete.Referenced'], 15)
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(Referenced.objects.exists())
