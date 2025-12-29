@@ -75,6 +75,18 @@ class SchemaIndexesTests(TestCase):
         index_sql = connection.schema_editor()._model_indexes_sql(IndexTogetherSingleList)
         self.assertEqual(len(index_sql), 1)
 
+    def test_descending_index_whitespace(self):
+        """
+        Test that descending indexes have proper whitespace before DESC keyword.
+        Regression test for https://code.djangoproject.com/ticket/XXXXX
+        """
+        editor = connection.schema_editor()
+        index = Index(fields=['-headline'], name='test_desc_idx')
+        sql = str(index.create_sql(Article, editor))
+        # Check that there's proper spacing: "column" DESC, not "column"DESC
+        self.assertIn('" DESC', sql)
+        self.assertNotIn('"DESC', sql)
+
 
 @skipIf(connection.vendor == 'postgresql', 'opclasses are PostgreSQL only')
 class SchemaIndexesNotPostgreSQLTests(TransactionTestCase):
@@ -222,6 +234,22 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
+
+    def test_ops_class_ascending_whitespace(self):
+        """
+        Test that ascending indexes with opclasses don't have trailing whitespace.
+        Regression test for https://code.djangoproject.com/ticket/XXXXX
+        """
+        index = Index(
+            name='test_ops_asc_whitespace',
+            fields=['body'],
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Check no trailing space after opclass: "column" opclass), not "column" opclass )
+            self.assertIn('text_pattern_ops)', sql)
+            self.assertNotIn('text_pattern_ops )', sql)
 
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
