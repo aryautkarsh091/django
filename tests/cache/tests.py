@@ -1071,6 +1071,42 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_query_result(self):
+        """
+        Regression test for #31169: _cull should handle the case where
+        cache_key_culling_sql() returns no rows (e.g., due to concurrent
+        deletions between counting entries and executing the culling query).
+        """
+        # Populate the cache to exceed MAX_ENTRIES to trigger culling
+        for i in range(35):  # More than MAX_ENTRIES (30)
+            cache.set('cull%d' % i, 'value', 1000)
+
+        # Now we'll directly test _cull with a mocked cursor that simulates
+        # the race condition where fetchone() returns None
+        with connection.cursor() as cursor:
+            # Mock cursor's execute and fetchone to simulate empty result
+            original_execute = cursor.execute
+            original_fetchone = cursor.fetchone
+            execute_count = [0]
+
+            def mock_execute(sql, params=None):
+                execute_count[0] += 1
+                return original_execute(sql, params)
+
+            def mock_fetchone():
+                result = original_fetchone()
+                # On the 3rd execute (cache_key_culling_sql), return None
+                # 1st execute: DELETE expired, 2nd execute: SELECT COUNT, 3rd execute: cache_key_culling_sql
+                if execute_count[0] == 3:
+                    return None
+                return result
+
+            cursor.execute = mock_execute
+            cursor.fetchone = mock_fetchone
+            now = timezone.now()
+            # This should not raise 'NoneType' object is not subscriptable
+            cache._cull(connection.alias, cursor, now)
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
