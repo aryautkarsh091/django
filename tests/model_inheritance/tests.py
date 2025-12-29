@@ -6,9 +6,10 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, ChildOfParentWithOrderByExpression, CommonInfo, GrandChild,
+    GrandParent, ItalianRestaurant, MixinModel, ParentWithOrderByExpression,
+    ParkingLot, Place, Post, Restaurant, Student, SubBase, Supplier, Title,
+    Worker,
 )
 
 
@@ -522,3 +523,72 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritanceOrderingExpressionTests(TestCase):
+    """
+    Test that ordering with expressions in Meta.ordering works correctly
+    with multi-table inheritance.
+
+    Regression test for: order_by() a parent model crash when Meta.ordering
+    contains expressions.
+    """
+
+    def test_child_inherits_parent_ordering_with_expressions(self):
+        """
+        Test that a child model can be queried when the parent model has
+        ordering expressions (OrderBy, F()) in Meta.ordering.
+
+        This used to crash with TypeError when get_order_dir() tried to
+        access field[0] on an OrderBy object.
+        """
+        # Create some test data
+        from datetime import datetime
+        parent = ParentWithOrderByExpression.objects.create(
+            name='Parent',
+            created=datetime(2021, 1, 1)
+        )
+        child = ChildOfParentWithOrderByExpression.objects.create(
+            name='Child',
+            created=datetime(2021, 1, 2),
+            description='Test child'
+        )
+
+        # This should not crash - the bug was in query compilation
+        queryset = ChildOfParentWithOrderByExpression.objects.all()
+        # Force query execution
+        list(queryset)
+
+        # Verify that ordering is applied
+        self.assertEqual(queryset.count(), 1)
+        self.assertEqual(queryset.first(), child)
+
+    def test_parent_ordering_expression_sql_generation(self):
+        """
+        Test that SQL is generated correctly for child models when parent
+        has ordering expressions.
+        """
+        from datetime import datetime
+
+        # Create test data
+        ChildOfParentWithOrderByExpression.objects.create(
+            name='B',
+            created=datetime(2021, 1, 1),
+            description='First'
+        )
+        ChildOfParentWithOrderByExpression.objects.create(
+            name='A',
+            created=datetime(2021, 1, 2),
+            description='Second'
+        )
+
+        queryset = ChildOfParentWithOrderByExpression.objects.all()
+        # This should generate valid SQL without crashing
+        sql, params = queryset.query.sql_with_params()
+
+        # SQL should contain ORDER BY clause
+        self.assertIn('ORDER BY', sql.upper())
+
+        # Verify results are ordered correctly (by created desc, then name asc)
+        results = list(queryset.values_list('name', flat=True))
+        self.assertEqual(results, ['A', 'B'])

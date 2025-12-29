@@ -704,6 +704,18 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Check if name is an expression object (like OrderBy or F())
+        if hasattr(name, 'resolve_expression'):
+            # For expressions, we don't recurse into related model ordering.
+            # The expression should already be fully specified, so we just
+            # return it as-is without applying any default ordering.
+            if isinstance(name, OrderBy):
+                return [(name, False)]
+            # For F() or other expressions that aren't OrderBy, wrap in OrderBy
+            # using ascending order by default (expressions don't have direction
+            # unless explicitly wrapped in OrderBy)
+            return [(name.asc(), False)]
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
@@ -722,8 +734,15 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
-                results.extend(self.find_ordering_name(item, opts, alias,
-                                                       order, already_seen))
+                # When recursing into related model ordering with expression objects,
+                # pass 'ASC' as default_order since expressions already have their
+                # own direction specified and shouldn't inherit the parent's order
+                if hasattr(item, 'resolve_expression'):
+                    results.extend(self.find_ordering_name(item, opts, alias,
+                                                           'ASC', already_seen))
+                else:
+                    results.extend(self.find_ordering_name(item, opts, alias,
+                                                           order, already_seen))
             return results
         targets, alias, _ = self.query.trim_joins(targets, joins, path)
         return [(OrderBy(transform_function(t, alias), descending=descending), False) for t in targets]

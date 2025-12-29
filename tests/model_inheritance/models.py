@@ -12,6 +12,8 @@ Model inheritance exists in two varieties:
 Both styles are demonstrated here.
 """
 from django.db import models
+from django.db.models import F
+from django.db.models.expressions import OrderBy
 
 #
 # Abstract base classes
@@ -194,3 +196,22 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+#
+# Multi-table inheritance with Meta.ordering containing expressions
+# Test for bug: https://code.djangoproject.com/ticket/XXXXX
+#
+
+class ParentWithOrderByExpression(models.Model):
+    name = models.CharField(max_length=100)
+    created = models.DateTimeField()
+
+    class Meta:
+        # Use expression in ordering
+        # F().desc() already returns an OrderBy, so don't wrap it again
+        ordering = [F('created').desc(), F('name')]
+
+
+class ChildOfParentWithOrderByExpression(ParentWithOrderByExpression):
+    description = models.TextField()
