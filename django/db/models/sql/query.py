@@ -1123,12 +1123,19 @@ class Query(BaseExpression):
                     self.check_query_object_type(v, opts, field)
 
     def check_filterable(self, expression):
-        """Raise an error if expression cannot be used in a WHERE clause."""
-        if not getattr(expression, 'filterable', True):
-            raise NotSupportedError(
-                expression.__class__.__name__ + ' is disallowed in the filter '
-                'clause.'
-            )
+        """
+        Raise an error if expression cannot be used in a WHERE clause.
+
+        Only Expression objects (those with a resolve_expression method) are
+        checked for filterability. This prevents incorrectly treating model
+        instances with a 'filterable' attribute as non-filterable expressions.
+        """
+        if hasattr(expression, 'resolve_expression'):
+            if not getattr(expression, 'filterable', True):
+                raise NotSupportedError(
+                    expression.__class__.__name__ + ' is disallowed in the filter '
+                    'clause.'
+                )
         if hasattr(expression, 'get_source_expressions'):
             for expr in expression.get_source_expressions():
                 self.check_filterable(expr)

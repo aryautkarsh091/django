@@ -23,15 +23,16 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ModelB, ModelC, ModelD, ModelWithFKToFilterableModel,
+    ModelWithFilterableAttribute, MyObject, NamedCategory, Node, Note,
+    NullableName, Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order,
+    OrderItem, Page, Paragraph, Person, Plaything, PointerA, Program,
+    ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking, Related,
+    RelatedIndividual, RelatedObject, Report, ReportComment, ReservedName,
+    Responsibility, School, SharedConnection, SimpleCategory, SingleObject,
+    SpecialCategory, Staff, StaffUser, Student, Tag, Task, Teacher,
+    Ticket21203Child, Ticket21203Parent, Ticket23605A, Ticket23605B,
+    Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3975,92 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableAttributeTests(TestCase):
+    """Tests for filtering with models that have a 'filterable' attribute."""
+
+    def test_filter_with_filterable_attribute(self):
+        """
+        Regression test for #31707.
+
+        QuerySet filtering should work when the RHS model instance
+        has a 'filterable' attribute (e.g., a BooleanField named 'filterable').
+        The check_filterable() method should only check Expression objects,
+        not arbitrary model instances.
+        """
+        # Create a related object with filterable=False
+        related = ModelWithFilterableAttribute.objects.create(
+            name='test_related',
+            filterable=False
+        )
+
+        # Create an instance that references it
+        obj = ModelWithFKToFilterableModel.objects.create(
+            name='test_obj',
+            related=related
+        )
+
+        # This should work without raising NotSupportedError
+        result = ModelWithFKToFilterableModel.objects.filter(related=related)
+        self.assertSequenceEqual(result, [obj])
+
+        # Also test with filterable=True
+        related_true = ModelWithFilterableAttribute.objects.create(
+            name='test_related_true',
+            filterable=True
+        )
+        obj_true = ModelWithFKToFilterableModel.objects.create(
+            name='test_obj_true',
+            related=related_true
+        )
+        result_true = ModelWithFKToFilterableModel.objects.filter(related=related_true)
+        self.assertSequenceEqual(result_true, [obj_true])
+
+    def test_filter_with_filterable_attribute_and_Q(self):
+        """
+        Test that filtering with Q() objects also works correctly
+        when the model has a 'filterable' attribute.
+        """
+        related = ModelWithFilterableAttribute.objects.create(
+            name='test_q',
+            filterable=False
+        )
+        obj = ModelWithFKToFilterableModel.objects.create(
+            name='test_q_obj',
+            related=related
+        )
+
+        # Test with Q object
+        result = ModelWithFKToFilterableModel.objects.filter(
+            Q(related=related)
+        )
+        self.assertSequenceEqual(result, [obj])
+
+    def test_filter_with_filterable_attribute_in_list(self):
+        """
+        Test that filtering with __in lookup works correctly
+        when the model has a 'filterable' attribute.
+        """
+        related1 = ModelWithFilterableAttribute.objects.create(
+            name='test_in_1',
+            filterable=False
+        )
+        related2 = ModelWithFilterableAttribute.objects.create(
+            name='test_in_2',
+            filterable=True
+        )
+        obj1 = ModelWithFKToFilterableModel.objects.create(
+            name='test_in_obj1',
+            related=related1
+        )
+        obj2 = ModelWithFKToFilterableModel.objects.create(
+            name='test_in_obj2',
+            related=related2
+        )
+
+        # Test with __in lookup
+        result = ModelWithFKToFilterableModel.objects.filter(
+            related__in=[related1, related2]
+        )
+        self.assertCountEqual(result, [obj1, obj2])
