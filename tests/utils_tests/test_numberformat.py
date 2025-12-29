@@ -95,6 +95,13 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
             ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # Extremely small numbers with decimal_pos should return zeros
+            # instead of exponential notation (boundary at 200 digits)
+            ('1e-199', 2, '0.00'),
+            ('1e-200', 2, '0.00'),
+            ('1e-201', 2, '0.00'),
+            ('-1e-200', 2, '-0.00'),
+            ('1e-999', 5, '0.00000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
