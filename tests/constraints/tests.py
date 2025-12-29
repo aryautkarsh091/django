@@ -79,6 +79,47 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or(self):
+        """
+        Test that CheckConstraint with OR operator doesn't generate
+        qualified table names in the SQL (e.g. "table_name"."column").
+        Regression test for issue where nested Q objects with OR
+        operators were not passing simple_col=True recursively.
+        """
+        check = models.Q(price__gt=models.F('discounted_price')) | models.Q(price__isnull=True)
+        constraint = models.CheckConstraint(check=check, name='price_check')
+        # Use the Product model to test SQL generation
+        from django.db import connection
+        editor = connection.schema_editor()
+        sql = constraint._get_check_sql(Product, editor)
+        # Ensure no qualified table names in the SQL
+        # Should be "price" not "constraints_product"."price"
+        self.assertNotIn('constraints_product', sql.lower())
+        # Ensure it contains the columns without table qualification
+        self.assertIn('price', sql.lower())
+
+    def test_check_constraint_with_combined_or_and(self):
+        """
+        Test that CheckConstraint with both OR and AND operators doesn't
+        generate qualified table names in the SQL.
+        Regression test for the issue described where a combination of
+        AND and OR clauses causes incorrect SQL generation.
+        """
+        check = (
+            models.Q(price__isnull=False, discounted_price__gt=0) |
+            models.Q(price__isnull=True)
+        )
+        constraint = models.CheckConstraint(check=check, name='price_discounted_check')
+        # Use the Product model to test SQL generation
+        from django.db import connection
+        editor = connection.schema_editor()
+        sql = constraint._get_check_sql(Product, editor)
+        # Ensure no qualified table names in the SQL
+        self.assertNotIn('constraints_product', sql.lower())
+        # Ensure both columns are present without table qualification
+        self.assertIn('price', sql.lower())
+        self.assertIn('discounted_price', sql.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
