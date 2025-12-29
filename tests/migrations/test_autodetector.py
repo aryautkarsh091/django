@@ -821,6 +821,79 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Tests that changing a field to a foreign key generates a
+        dependency on the target model's creation in another app.
+        """
+        # First, test changing a UUIDField to ForeignKey to a model in another app
+        before = [
+            ModelState('testapp', 'Author', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('name', models.CharField(max_length=100)),
+            ]),
+            ModelState('testapp', 'Book', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+                ('author_id', models.UUIDField(null=True, blank=True)),
+            ]),
+        ]
+        after = [
+            ModelState('testapp', 'Author', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('name', models.CharField(max_length=100)),
+            ]),
+            ModelState('testapp', 'Book', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+                ('author_id', models.ForeignKey('testapp.Author', models.SET_NULL, null=True, blank=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name='author_id')
+        # Check that AlterField operation has the dependency on the Author model
+        self.assertEqual(
+            changes['testapp'][0].operations[0]._auto_deps,
+            [('testapp', 'Author', None, True)]
+        )
+
+        # Test changing a CharField to ForeignKey to a model in a different app
+        before_cross_app = [
+            ModelState('otherapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('name', models.CharField(max_length=100)),
+            ]),
+            ModelState('testapp', 'Book', [
+                ('id', models.AutoField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+                ('author_id', models.CharField(max_length=100, null=True)),
+            ]),
+        ]
+        after_cross_app = [
+            ModelState('otherapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('name', models.CharField(max_length=100)),
+            ]),
+            ModelState('testapp', 'Book', [
+                ('id', models.AutoField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+                ('author_id', models.ForeignKey('otherapp.Author', models.SET_NULL, null=True)),
+            ]),
+        ]
+        changes = self.get_changes(before_cross_app, after_cross_app)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name='author_id')
+        # Check that AlterField operation has the dependency on the Author model from otherapp
+        self.assertEqual(
+            changes['testapp'][0].operations[0]._auto_deps,
+            [('otherapp', 'Author', None, True)]
+        )
+
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
         changes = self.get_changes(
