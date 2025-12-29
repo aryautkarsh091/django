@@ -893,6 +893,62 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_allows_isnull_related_field_lookup(self):
+        """Test that ordering by isnull lookup on related fields is allowed."""
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ['supply__product__parent__isnull']
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_allows_isnull_lookup(self):
+        """Test that ordering by isnull lookup is allowed."""
+        class Model(models.Model):
+            fk = models.ForeignKey('self', models.CASCADE, null=True)
+
+            class Meta:
+                ordering = ['fk__isnull']
+
+        self.assertEqual(Model.check(), [])
+
+    def test_ordering_allows_exact_lookup(self):
+        """Test that ordering by exact lookup is allowed."""
+        class Model(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                ordering = ['name__exact']
+
+        self.assertEqual(Model.check(), [])
+
+    def test_ordering_invalid_lookup_still_fails(self):
+        """Test that ordering by invalid lookup still raises error."""
+        class Parent(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ['parent__invalid_lookup_name']
+
+        self.assertEqual(Child.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'parent__invalid_lookup_name'.",
+                obj=Child,
+                id='models.E015',
+            )
+        ])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
