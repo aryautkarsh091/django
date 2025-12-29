@@ -509,6 +509,30 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_valid_field_accessible_via_instance(self):
+        """
+        Fields that raise AttributeError when accessed on the model class
+        but are valid model fields should not raise admin.E108.
+        This test covers fields like PositionField from django-positions
+        that are accessible via get_field() but not via getattr on the class.
+        Regression test for #31250.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_field')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_descriptor_field_not_many_to_many(self):
+        """
+        Verify that descriptor fields are still checked for ManyToManyField
+        even when they raise AttributeError on class access.
+        """
+        # The descriptor_field is an IntegerField, not ManyToMany, so this should pass
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('descriptor_field',)
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 

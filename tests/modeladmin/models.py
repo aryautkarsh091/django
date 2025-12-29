@@ -2,6 +2,37 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that raises AttributeError when accessed on the model class.
+    This simulates fields like PositionField from django-positions.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError("This field must be accessed via instance.")
+        # In a real field, this would return the actual field value
+        return instance.__dict__.get(self.field.name, self.field.get_default())
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that simulates fields like PositionField that raise
+    AttributeError when accessed on the model class (not on an instance).
+    This field uses a custom descriptor that's set during contribute_to_class.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the default descriptor with our custom one
+        # This makes hasattr(model, field_name) return False
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -45,6 +76,8 @@ class ValidationTestModel(models.Model):
     best_friend = models.OneToOneField(User, models.CASCADE, related_name='best_friend')
     # This field is intentionally 2 characters long (#16080).
     no = models.IntegerField(verbose_name="Number", blank=True, null=True)
+    # Field that raises AttributeError when accessed on model class
+    descriptor_field = DescriptorField(default=0)
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"
