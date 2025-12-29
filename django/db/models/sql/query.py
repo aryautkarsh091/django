@@ -23,7 +23,7 @@ from django.db import DEFAULT_DB_ALIAS, NotSupportedError, connections
 from django.db.models.aggregates import Count
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import (
-    BaseExpression, Col, F, OuterRef, Ref, SimpleCol,
+    BaseExpression, Col, F, OuterRef, Ref, ResolvedOuterRef, SimpleCol,
 )
 from django.db.models.fields import Field
 from django.db.models.fields.related_lookups import MultiColSource
@@ -1702,7 +1702,18 @@ class Query(BaseExpression):
         handle.
         """
         filter_lhs, filter_rhs = filter_expr
-        if isinstance(filter_rhs, F):
+        # Check if we have a ResolvedOuterRef, which indicates we're already in a
+        # subquery and the reference needs to be preserved.
+        # Note: isinstance check for ResolvedOuterRef must come before F check since
+        # ResolvedOuterRef is a subclass of F.
+        if isinstance(filter_rhs, ResolvedOuterRef):
+            # If we have a ResolvedOuterRef, keep it as-is. It will maintain its
+            # reference to the correct outer query level, even when creating
+            # additional nested subqueries (like this split_exclude subquery).
+            # Don't convert it to OuterRef, as that would cause it to resolve
+            # to the wrong query level.
+            pass
+        elif isinstance(filter_rhs, F):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)

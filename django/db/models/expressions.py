@@ -558,6 +558,19 @@ class ResolvedOuterRef(F):
             'only be used in a subquery.'
         )
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # ResolvedOuterRef should NOT be re-resolved in nested subqueries.
+        # When operations like split_exclude() create additional subquery levels,
+        # we must preserve the outer reference to the correct query level.
+        # Calling F.resolve_expression would incorrectly resolve it in the context
+        # of the immediate parent query instead of the intended outer query.
+        col = super().resolve_expression(query, allow_joins, reuse, summarize, for_save, simple_col)
+        # Mark the table alias as external so it won't be modified during SQL compilation
+        if hasattr(col, 'alias'):
+            query.external_aliases.add(col.alias)
+        return col
+
     def relabeled_clone(self, relabels):
         return self
 
