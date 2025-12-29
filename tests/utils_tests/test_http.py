@@ -328,6 +328,59 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_rfc850_two_digit_year(self):
+        """
+        Test RFC 7231 compliance for two-digit years in RFC 850 format.
+        Two-digit years should be interpreted relative to the current year
+        using a 50-year sliding window.
+        """
+        from unittest import mock
+
+        # Test when current year is 2025
+        with mock.patch('django.utils.http.datetime') as mock_datetime:
+            # Mock datetime for year 2025
+            mock_datetime.datetime.utcnow.return_value.year = 2025
+            mock_datetime.datetime.side_effect = lambda *args, **kw: datetime(*args, **kw)
+
+            # Year 94 in 2025 should be interpreted as 1994 (not 2094, which would be >50 years in future)
+            parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
+
+            # Year 76 in 2025 should be interpreted as 1976 (not 2076, which would be >50 years in future)
+            parsed = parse_http_date('Sunday, 06-Nov-76 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1976, 11, 6, 8, 49, 37))
+
+            # Year 74 in 2025 should be interpreted as 2074 (49 years in future, within 50-year window)
+            parsed = parse_http_date('Sunday, 06-Nov-74 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2074, 11, 6, 8, 49, 37))
+
+            # Year 25 in 2025 should be interpreted as 2025 (current year)
+            parsed = parse_http_date('Sunday, 06-Nov-25 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2025, 11, 6, 8, 49, 37))
+
+            # Year 00 in 2025 should be interpreted as 2000 (25 years in past)
+            parsed = parse_http_date('Sunday, 06-Nov-00 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2000, 11, 6, 8, 49, 37))
+
+    def test_parsing_rfc850_year_edge_cases(self):
+        """
+        Test edge cases for the 50-year sliding window.
+        """
+        from unittest import mock
+
+        # Test when current year is 2050
+        with mock.patch('django.utils.http.datetime') as mock_datetime:
+            mock_datetime.datetime.utcnow.return_value.year = 2050
+            mock_datetime.datetime.side_effect = lambda *args, **kw: datetime(*args, **kw)
+
+            # Year 00 in 2050: 2100 would be 50 years in future, so should be 2000
+            parsed = parse_http_date('Sunday, 06-Nov-00 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2000, 11, 6, 8, 49, 37))
+
+            # Year 99 in 2050: 2099 would be 49 years in future, within window
+            parsed = parse_http_date('Sunday, 06-Nov-99 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2099, 11, 6, 8, 49, 37))
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
