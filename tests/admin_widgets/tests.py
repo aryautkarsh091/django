@@ -184,6 +184,29 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
             'Hold down “Control”, or “Command” on a Mac, to select more than one.'
         )
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        Widget specified in formfield_for_manytomany() overrides
+        filter_vertical/filter_horizontal.
+        """
+        class SchoolAdmin(admin.ModelAdmin):
+            filter_vertical = ['students']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'students':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SchoolAdmin(School, admin.site)
+        # Verify that the widget specified in kwargs is used
+        f = ma.formfield_for_dbfield(School._meta.get_field('students'), request=None)
+        # unwrap the widget wrapper
+        if isinstance(f.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = f.widget.widget
+        else:
+            widget = f.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
 class AdminFormfieldForDBFieldWithRequestTests(TestDataMixin, TestCase):
