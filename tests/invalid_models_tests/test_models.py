@@ -1015,6 +1015,46 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_explicit_parent_link_with_multiple_o2o(self):
+        """
+        Test that explicit parent_link=True works regardless of field ordering
+        when there are multiple OneToOneFields to the same parent model.
+        """
+        class Document(models.Model):
+            pass
+
+        # This should work: explicit parent_link comes first
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(Document, on_delete=models.CASCADE, parent_link=True, related_name='+')
+            origin = models.OneToOneField(Document, related_name='picking1', on_delete=models.PROTECT)
+
+        # This should also work: explicit parent_link comes second
+        class Picking2(Document):
+            origin = models.OneToOneField(Document, related_name='picking2', on_delete=models.PROTECT)
+            document_ptr = models.OneToOneField(Document, on_delete=models.CASCADE, parent_link=True, related_name='+')
+
+        # Both should work without raising ImproperlyConfigured
+        self.assertIsNotNone(Picking1._meta.pk)
+        self.assertIsNotNone(Picking2._meta.pk)
+        self.assertEqual(Picking1._meta.pk.name, 'document_ptr')
+        self.assertEqual(Picking2._meta.pk.name, 'document_ptr')
+
+    def test_multiple_o2o_without_explicit_parent_link(self):
+        """
+        When there are multiple OneToOneFields to the parent model and none
+        explicitly set parent_link=True, an error should be raised.
+        """
+        class Place(models.Model):
+            pass
+
+        # The first field will be used as parent_link, but it doesn't have
+        # parent_link=True, so an error should be raised
+        msg = 'Add parent_link=True to invalid_models_tests.Restaurant.'
+        with self.assertRaisesMessage(ImproperlyConfigured, msg):
+            class Restaurant(Place):
+                place_ptr = models.OneToOneField(Place, on_delete=models.CASCADE, related_name='+')
+                another_place = models.OneToOneField(Place, on_delete=models.CASCADE, related_name='restaurant')
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
