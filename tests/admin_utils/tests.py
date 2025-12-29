@@ -204,6 +204,54 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_value([1, 2, 'buckle', 'my', 'shoe'], self.empty_value)
         self.assertEqual(display_value, '1, 2, buckle, my, shoe')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in the admin.
+        """
+        json_field = models.JSONField()
+
+        # Test dict with string values - should use double quotes for valid JSON
+        display_value = display_for_field({"foo": "bar"}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test nested dict
+        display_value = display_for_field(
+            {"foo": "bar", "nested": {"key": "value"}},
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '{"foo": "bar", "nested": {"key": "value"}}')
+
+        # Test list
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test list with nested dict
+        display_value = display_for_field(
+            [1, 2, {"key": "value"}],
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '[1, 2, {"key": "value"}]')
+
+        # Test None value - should return empty_value_display
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test empty dict
+        display_value = display_for_field({}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{}')
+
+        # Test empty list
+        display_value = display_for_field([], json_field, self.empty_value)
+        self.assertEqual(display_value, '[]')
+
+        # Test InvalidJSONInput - should be returned as-is
+        from django.forms.fields import InvalidJSONInput
+        invalid_json = InvalidJSONInput('{"invalid": json}')
+        display_value = display_for_field(invalid_json, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"invalid": json}')
+
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_list_display_for_value_boolean(self):
         self.assertEqual(
