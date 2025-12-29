@@ -21,6 +21,29 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        #15849 -- render_to_string() should honor the autoescape attribute.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        template_name = 'test_context.html'
+        output = engine.render_to_string(template_name, {'obj': '<script>alert("XSS")</script>'})
+        # With autoescape=False, the HTML should not be escaped
+        self.assertIn('<script>', output)
+        self.assertNotIn('&lt;script&gt;', output)
+
+    def test_autoescape_on(self):
+        """
+        #15849 -- render_to_string() should honor the autoescape attribute.
+        Default is autoescape=True so HTML should be escaped.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        template_name = 'test_context.html'
+        output = engine.render_to_string(template_name, {'obj': '<script>alert("XSS")</script>'})
+        # With autoescape=True, the HTML should be escaped
+        self.assertIn('&lt;script&gt;', output)
+        self.assertNotIn('<script>', output)
+
 
 class GetDefaultTests(SimpleTestCase):
 
