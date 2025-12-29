@@ -80,6 +80,16 @@ class AuthorWithUniqueNameAndBirthday(models.Model):
         unique_together = [['name', 'birthday']]
 
 
+class AuthorWithIndexAndUnique(models.Model):
+    name = models.CharField(max_length=255)
+    birthday = models.DateField()
+
+    class Meta:
+        apps = new_apps
+        index_together = [['name', 'birthday']]
+        unique_together = [['name', 'birthday']]
+
+
 class Book(models.Model):
     author = models.ForeignKey(Author, models.CASCADE)
     title = models.CharField(max_length=100, db_index=True)
