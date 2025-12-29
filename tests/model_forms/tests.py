@@ -2912,3 +2912,37 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+    def test_empty_fields_list(self):
+        """model_to_dict() with fields=[] should return an empty dict."""
+        writer = Writer.objects.create(name='John Doe')
+        # With an empty fields list, no fields should be returned
+        data = model_to_dict(writer, fields=[])
+        self.assertEqual(data, {})
+
+    def test_fields_parameter(self):
+        """model_to_dict() should respect the fields parameter."""
+        writer = Writer.objects.create(name='Jane Smith')
+        # Test with specific fields
+        data = model_to_dict(writer, fields=['name'])
+        self.assertEqual(data, {'name': 'Jane Smith'})
+        # Test with None (should return all editable fields)
+        data_all = model_to_dict(writer, fields=None)
+        self.assertIn('name', data_all)
+        self.assertIn('id', data_all)
+
+    def test_exclude_parameter(self):
+        """model_to_dict() should respect the exclude parameter."""
+        writer = Writer.objects.create(name='Bob Johnson')
+        # Test with empty exclude list (should return all editable fields)
+        data = model_to_dict(writer, exclude=[])
+        self.assertIn('name', data)
+        self.assertIn('id', data)
+        # Test with specific exclusions
+        data_no_id = model_to_dict(writer, exclude=['id'])
+        self.assertIn('name', data_no_id)
+        self.assertNotIn('id', data_no_id)
+        # Test with fields and exclude together (exclude takes precedence)
+        data_conflicting = model_to_dict(writer, fields=['name', 'id'], exclude=['id'])
+        self.assertIn('name', data_conflicting)
+        self.assertNotIn('id', data_conflicting)
