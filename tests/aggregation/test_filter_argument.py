@@ -87,3 +87,16 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_case_count_with_distinct(self):
+        """Test that Count with Case and distinct=True generates valid SQL."""
+        # This tests the fix for the missing space between DISTINCT and CASE
+        # The SQL should be "COUNT(DISTINCT CASE WHEN ...)" not "COUNT(DISTINCTCASE WHEN ...)"
+        agg = Count(
+            Case(When(age__gte=50, then='age')),
+            distinct=True
+        )
+        # This should execute without SQL syntax errors
+        result = Author.objects.aggregate(count=agg)
+        # We have 2 authors with age >= 50 (age 60 and age 100)
+        self.assertEqual(result['count'], 2)
