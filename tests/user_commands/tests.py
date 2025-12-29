@@ -254,6 +254,55 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        """
+        call_command() should work when passing options from a required
+        mutually exclusive group via **options.
+        """
+        out = StringIO()
+        # Passing shop_id as a kwarg should work
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_options_alternate(self):
+        """
+        call_command() should work when passing the alternate option from a
+        required mutually exclusive group via **options.
+        """
+        out = StringIO()
+        # Passing shop_name as a kwarg should work
+        management.call_command('mutually_exclusive', shop_name='test_shop', stdout=out)
+        self.assertIn('shop_name=test_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_positional_arg(self):
+        """
+        call_command() should work when passing options from a required
+        mutually exclusive group via positional args.
+        """
+        out = StringIO()
+        # Passing as positional arg should work (this already works)
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_subparser_mutually_exclusive_group(self):
+        """
+        call_command() should work when a subparser has a required mutually
+        exclusive group and options are passed via **options.
+        """
+        out = StringIO()
+        # Passing option from a required mutually exclusive group in a subparser
+        management.call_command('subparser_mutually_exclusive', 'foo', option_a=42, stdout=out)
+        self.assertIn('option_a=42', out.getvalue())
+
+    def test_call_command_mutually_exclusive_options_both_provided(self):
+        """
+        call_command() should raise an error when both options from a mutually
+        exclusive group are provided.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test')
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
