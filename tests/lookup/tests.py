@@ -11,7 +11,9 @@ from django.test import TestCase, skipUnlessDBFeature
 from django.utils.deprecation import RemovedInDjango40Warning
 
 from .models import (
-    Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
+    Article, ArticleWithConditionalConstraint, ArticleWithMultiFieldConstraint,
+    ArticleWithUniqueConstraint, Author, Freebie, Game, IsNullWithNoneAsRHS,
+    Player, Season, Tag,
 )
 
 
@@ -193,6 +195,105 @@ class LookupTests(TestCase):
         msg = "in_bulk()'s field_name must be a unique field but 'author' isn't."
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
+
+    def test_in_bulk_with_unique_constraint(self):
+        """
+        in_bulk() should work with fields that have UniqueConstraint
+        instead of unique=True.
+        """
+        # Create test objects
+        a1 = ArticleWithUniqueConstraint.objects.create(
+            slug='unique-1',
+            headline='Article 1',
+            pub_date=datetime(2005, 7, 26),
+        )
+        a2 = ArticleWithUniqueConstraint.objects.create(
+            slug='unique-2',
+            headline='Article 2',
+            pub_date=datetime(2005, 7, 27),
+        )
+        a3 = ArticleWithUniqueConstraint.objects.create(
+            slug='unique-3',
+            headline='Article 3',
+            pub_date=datetime(2005, 7, 28),
+        )
+
+        # Test in_bulk with UniqueConstraint field
+        result = ArticleWithUniqueConstraint.objects.in_bulk(
+            ['unique-1', 'unique-2', 'unique-3'],
+            field_name='slug'
+        )
+        self.assertEqual(result, {
+            'unique-1': a1,
+            'unique-2': a2,
+            'unique-3': a3,
+        })
+
+        # Test in_bulk with empty list
+        self.assertEqual(
+            ArticleWithUniqueConstraint.objects.in_bulk([], field_name='slug'),
+            {}
+        )
+
+        # Test in_bulk with non-existent slug
+        self.assertEqual(
+            ArticleWithUniqueConstraint.objects.in_bulk(['nonexistent'], field_name='slug'),
+            {}
+        )
+
+        # Test in_bulk without id_list (all objects)
+        all_result = ArticleWithUniqueConstraint.objects.in_bulk(field_name='slug')
+        self.assertEqual(all_result, {
+            'unique-1': a1,
+            'unique-2': a2,
+            'unique-3': a3,
+        })
+
+    def test_in_bulk_non_unique_field_with_unique_constraint(self):
+        """
+        in_bulk() should still raise ValueError for non-unique fields even if
+        the model has UniqueConstraint on other fields.
+        """
+        ArticleWithUniqueConstraint.objects.create(
+            slug='unique-1',
+            headline='Article 1',
+            pub_date=datetime(2005, 7, 26),
+        )
+        # headline is not unique, should raise error
+        msg = "in_bulk()'s field_name must be a unique field but 'headline' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithUniqueConstraint.objects.in_bulk(['Article 1'], field_name='headline')
+
+    def test_in_bulk_with_multi_field_unique_constraint(self):
+        """
+        in_bulk() should raise ValueError for fields that are only unique
+        as part of a multi-field UniqueConstraint.
+        """
+        ArticleWithMultiFieldConstraint.objects.create(
+            slug='slug-1',
+            author_name='Author 1',
+            pub_date=datetime(2005, 7, 26),
+        )
+        # slug is only unique together with author_name, not alone
+        msg = "in_bulk()'s field_name must be a unique field but 'slug' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithMultiFieldConstraint.objects.in_bulk(['slug-1'], field_name='slug')
+
+    @skipUnlessDBFeature('supports_partial_indexes')
+    def test_in_bulk_with_conditional_unique_constraint(self):
+        """
+        in_bulk() should raise ValueError for fields with conditional
+        UniqueConstraint since they're not globally unique.
+        """
+        ArticleWithConditionalConstraint.objects.create(
+            slug='slug-1',
+            status='published',
+            pub_date=datetime(2005, 7, 26),
+        )
+        # slug has conditional uniqueness only, not total uniqueness
+        msg = "in_bulk()'s field_name must be a unique field but 'slug' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithConditionalConstraint.objects.in_bulk(['slug-1'], field_name='slug')
 
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --

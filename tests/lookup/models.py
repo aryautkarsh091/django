@@ -108,3 +108,53 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithUniqueConstraint(models.Model):
+    """
+    Model with a UniqueConstraint instead of unique=True.
+    Used to test in_bulk() with UniqueConstraint fields.
+    """
+    slug = models.CharField(max_length=255)
+    headline = models.CharField(max_length=100)
+    pub_date = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='lookup_article_slug_unq'),
+        ]
+
+
+class ArticleWithMultiFieldConstraint(models.Model):
+    """
+    Model with a multi-field UniqueConstraint.
+    Used to test that in_bulk() correctly rejects multi-field constraints.
+    """
+    slug = models.CharField(max_length=255)
+    author_name = models.CharField(max_length=100)
+    pub_date = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug', 'author_name'], name='lookup_article_multi_unq'),
+        ]
+
+
+class ArticleWithConditionalConstraint(models.Model):
+    """
+    Model with a conditional UniqueConstraint.
+    Used to test that in_bulk() correctly rejects conditional constraints.
+    """
+    slug = models.CharField(max_length=255)
+    status = models.CharField(max_length=50, null=True)
+    pub_date = models.DateTimeField()
+
+    class Meta:
+        required_db_features = {'supports_partial_indexes'}
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug'],
+                name='lookup_article_conditional_unq',
+                condition=models.Q(status='published')
+            ),
+        ]
