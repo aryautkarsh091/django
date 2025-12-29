@@ -43,6 +43,23 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_textchoices_enum_value_is_str_immediately(self):
+        """
+        Test that TextChoices values are stored as str, not enum instances,
+        immediately after object creation (before refresh_from_db).
+        Regression test for #31877.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST_CHOICE = "first", "The first choice"
+            SECOND_CHOICE = "second", "The second choice"
+
+        p = Post.objects.create(title=MyChoice.FIRST_CHOICE, body="test")
+        # The value should be a str immediately after creation
+        self.assertIsInstance(p.title, str)
+        self.assertEqual(str(p.title), "first")
+        # Should not have the enum representation in str()
+        self.assertNotIn("MyChoice", str(p.title))
+
 
 class ValidationTests(SimpleTestCase):
 

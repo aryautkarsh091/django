@@ -137,6 +137,23 @@ class IntegerFieldTests(TestCase):
         instance = self.model.objects.get(value='10')
         self.assertEqual(instance.value, 10)
 
+    def test_integerchoices_enum_value_is_int_immediately(self):
+        """
+        Test that IntegerChoices values are stored as int, not enum instances,
+        immediately after object creation (before refresh_from_db).
+        Regression test for #31877.
+        """
+        class MyChoice(models.IntegerChoices):
+            FIRST_CHOICE = 1, "The first choice"
+            SECOND_CHOICE = 2, "The second choice"
+
+        instance = self.model.objects.create(value=MyChoice.FIRST_CHOICE)
+        # The value should be an int immediately after creation
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        # Should not have the enum representation in str()
+        self.assertNotIn("MyChoice", str(instance.value))
+
     def test_invalid_value(self):
         tests = [
             (TypeError, ()),
