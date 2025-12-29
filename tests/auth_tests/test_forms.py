@@ -513,6 +513,26 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
             with self.subTest(field_name=field_name, autocomplete=autocomplete):
                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
 
+    def test_username_field_has_maxlength_attribute(self):
+        form = AuthenticationForm()
+        username_field = User._meta.get_field('username')
+        rendered_html = str(form['username'])
+        # Check that the maxlength attribute is present in the rendered HTML
+        self.assertIn('maxlength', rendered_html)
+        # Verify the maxlength matches the model field's max_length
+        expected_maxlength = username_field.max_length
+        self.assertIn(f'maxlength="{expected_maxlength}"', rendered_html)
+
+    @override_settings(AUTH_USER_MODEL='auth_tests.CustomEmailField')
+    def test_username_field_maxlength_attribute_matches_custom_user_model(self):
+        form = AuthenticationForm()
+        username_field = CustomEmailField._meta.get_field('username')
+        rendered_html = str(form['username'])
+        # Check that the maxlength attribute matches custom user model
+        expected_maxlength = username_field.max_length
+        self.assertEqual(expected_maxlength, 255)
+        self.assertIn(f'maxlength="{expected_maxlength}"', rendered_html)
+
 
 class SetPasswordFormTest(TestDataMixin, TestCase):
 
