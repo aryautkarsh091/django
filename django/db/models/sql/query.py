@@ -1073,7 +1073,10 @@ class Query(BaseExpression):
                         ))
                 else:
                     resolved_values.append(sub_value)
-            value = tuple(resolved_values)
+            # Preserve the type of the original iterable. This is important
+            # for ORM field types that depend on the input type being preserved,
+            # such as PickledField where [1, 2, 3] and (1, 2, 3) are distinct.
+            value = type(value)(resolved_values)
         return value
 
     def solve_lookup_type(self, lookup):
