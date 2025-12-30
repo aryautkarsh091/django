@@ -460,3 +460,12 @@ class Award(models.Model):
 
 class NullableUniqueCharFieldModel(models.Model):
     codename = models.CharField(max_length=50, blank=True, null=True, unique=True)
+
+
+# Model to test that cleaned_data can overwrite field defaults
+class ModelWithDefaults(models.Model):
+    name = models.CharField(max_length=100)
+    # Field with default that is not on the form
+    derived_field = models.CharField(max_length=100, default='default_value')
+    # Field with default that is on the form
+    optional_field = models.CharField(max_length=100, default='optional_default', blank=True)
