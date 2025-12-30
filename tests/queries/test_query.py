@@ -113,3 +113,47 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_input_type(self):
+        """
+        resolve_lookup_value() should preserve the input iterable type
+        (list vs tuple) for field types that depend on exact type matching.
+        """
+        query = Query(Author)
+        # Test that list input returns list
+        list_value = [1, 2, 3]
+        resolved_list = query.resolve_lookup_value(
+            list_value, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved_list, list)
+        self.assertEqual(resolved_list, [1, 2, 3])
+
+        # Test that tuple input returns tuple
+        tuple_value = (1, 2, 3)
+        resolved_tuple = query.resolve_lookup_value(
+            tuple_value, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved_tuple, tuple)
+        self.assertEqual(resolved_tuple, (1, 2, 3))
+
+        # Test with F() expressions in list - should return list
+        list_with_f = [F('num'), 2, 3]
+        resolved_list_with_f = query.resolve_lookup_value(
+            list_with_f, can_reuse=None, allow_joins=True, simple_col=True
+        )
+        self.assertIsInstance(resolved_list_with_f, list)
+        self.assertEqual(len(resolved_list_with_f), 3)
+        self.assertIsInstance(resolved_list_with_f[0], SimpleCol)
+        self.assertEqual(resolved_list_with_f[1], 2)
+        self.assertEqual(resolved_list_with_f[2], 3)
+
+        # Test with F() expressions in tuple - should return tuple
+        tuple_with_f = (F('num'), 2, 3)
+        resolved_tuple_with_f = query.resolve_lookup_value(
+            tuple_with_f, can_reuse=None, allow_joins=True, simple_col=True
+        )
+        self.assertIsInstance(resolved_tuple_with_f, tuple)
+        self.assertEqual(len(resolved_tuple_with_f), 3)
+        self.assertIsInstance(resolved_tuple_with_f[0], SimpleCol)
+        self.assertEqual(resolved_tuple_with_f[1], 2)
+        self.assertEqual(resolved_tuple_with_f[2], 3)
