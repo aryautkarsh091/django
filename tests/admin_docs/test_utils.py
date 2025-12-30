@@ -44,6 +44,24 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line
+        of the docstring is not empty, which is the common case for
+        non-Django docstrings.
+        """
+        # Docstring with text on first line
+        docstring = "test tests something.\n    More details here.\n    Even more details."
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\nMore details here.\nEven more details."
+        self.assertEqual(trimmed, expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test that trim_docstring handles single-line docstrings."""
+        docstring = "Single line docstring."
+        trimmed = trim_docstring(docstring)
+        self.assertEqual(trimmed, "Single line docstring.")
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
