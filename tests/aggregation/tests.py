@@ -876,6 +876,32 @@ class AggregateTestCase(TestCase):
         self.assertIsInstance(v, Decimal)
         self.assertEqual(v, Approximate(Decimal('47.39'), places=2))
 
+    def test_distinct_aggregates_sql(self):
+        """Test that DISTINCT keyword is properly generated in SQL for aggregates."""
+        # Test Sum with distinct
+        with self.assertNumQueries(1) as ctx:
+            Book.objects.aggregate(n=Sum('rating', distinct=True))
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertIn('SUM(DISTINCT', sql)
+
+        # Test Avg with distinct
+        with self.assertNumQueries(1) as ctx:
+            Book.objects.aggregate(n=Avg('rating', distinct=True))
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertIn('AVG(DISTINCT', sql)
+
+        # Test Min with distinct (semantically pointless but should work)
+        with self.assertNumQueries(1) as ctx:
+            Book.objects.aggregate(n=Min('rating', distinct=True))
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertIn('MIN(DISTINCT', sql)
+
+        # Test Max with distinct (semantically pointless but should work)
+        with self.assertNumQueries(1) as ctx:
+            Book.objects.aggregate(n=Max('rating', distinct=True))
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertIn('MAX(DISTINCT', sql)
+
     def test_order_of_precedence(self):
         p1 = Book.objects.filter(rating=4).aggregate(avg_price=(Avg('price') + 2) * 3)
         self.assertEqual(p1, {'avg_price': Approximate(Decimal('148.18'), places=2)})

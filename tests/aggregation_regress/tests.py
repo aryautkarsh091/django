@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Avg, Case, Count, DecimalField, F, IntegerField, Max, Q, StdDev, Sum,
+    Avg, Case, Count, DecimalField, F, IntegerField, Max, Min, Q, StdDev, Sum,
     Value, Variance, When,
 )
 from django.db.models.aggregates import Aggregate
@@ -1506,6 +1506,36 @@ class AggregationTests(TestCase):
         class DistinctAggregate(Aggregate):
             allow_distinct = True
         DistinctAggregate('foo', distinct=True)
+
+    def test_sum_distinct(self):
+        """Test Sum aggregate with distinct parameter."""
+        # Create books with duplicate ratings to test distinct behavior
+        # Books with rating 4.0: b3, b4, b5 (pages: 300, 350, 1132)
+        # Using distinct should aggregate only unique values
+        result = Book.objects.aggregate(rating_sum=Sum('rating', distinct=True))
+        # Verify that the aggregate was created successfully and produces a result
+        self.assertIsNotNone(result['rating_sum'])
+
+    def test_avg_distinct(self):
+        """Test Avg aggregate with distinct parameter."""
+        # Test that Avg accepts distinct parameter
+        result = Book.objects.aggregate(avg_rating=Avg('rating', distinct=True))
+        # Verify that the aggregate was created successfully and produces a result
+        self.assertIsNotNone(result['avg_rating'])
+
+    def test_min_distinct(self):
+        """Test Min aggregate with distinct parameter."""
+        # Test that Min accepts distinct parameter (even though it's semantically pointless)
+        result = Book.objects.aggregate(min_rating=Min('rating', distinct=True))
+        # Verify that the aggregate was created successfully and produces a result
+        self.assertIsNotNone(result['min_rating'])
+
+    def test_max_distinct(self):
+        """Test Max aggregate with distinct parameter."""
+        # Test that Max accepts distinct parameter (even though it's semantically pointless)
+        result = Book.objects.aggregate(max_rating=Max('rating', distinct=True))
+        # Verify that the aggregate was created successfully and produces a result
+        self.assertIsNotNone(result['max_rating'])
 
 
 class JoinPromotionTests(TestCase):
