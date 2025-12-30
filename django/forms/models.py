@@ -13,7 +13,8 @@ from django.forms.forms import BaseForm, DeclarativeFieldsMetaclass
 from django.forms.formsets import BaseFormSet, formset_factory
 from django.forms.utils import ErrorList
 from django.forms.widgets import (
-    HiddenInput, MultipleHiddenInput, SelectMultiple,
+    CheckboxSelectMultiple, HiddenInput, MultipleHiddenInput, RadioSelect,
+    SelectMultiple,
 )
 from django.utils.text import capfirst, get_text_list
 from django.utils.translation import gettext, gettext_lazy as _
@@ -1185,7 +1186,18 @@ class ModelChoiceField(ChoiceField):
                  required=True, widget=None, label=None, initial=None,
                  help_text='', to_field_name=None, limit_choices_to=None,
                  **kwargs):
-        if required and (initial is not None):
+        # Determine if widget uses an inherent unfilled state (radio, checkbox).
+        # For these widgets, the empty label should not be shown if the field
+        # is required, as they naturally support having no selection.
+        widget_has_inherent_empty_state = False
+        if widget is not None:
+            # Check if widget is a class or instance
+            widget_class = widget if isinstance(widget, type) else widget.__class__
+            widget_has_inherent_empty_state = issubclass(
+                widget_class, (RadioSelect, CheckboxSelectMultiple)
+            )
+
+        if required and (initial is not None or widget_has_inherent_empty_state):
             self.empty_label = None
         else:
             self.empty_label = empty_label

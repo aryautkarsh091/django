@@ -3,7 +3,7 @@ import datetime
 from django import forms
 from django.core.validators import ValidationError
 from django.forms.models import ModelChoiceIterator
-from django.forms.widgets import CheckboxSelectMultiple
+from django.forms.widgets import CheckboxSelectMultiple, RadioSelect
 from django.template import Context, Template
 from django.test import TestCase
 
@@ -353,3 +353,70 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_required_blank_false(self):
+        """
+        RadioSelect widget for a required ModelChoiceField should not show
+        a blank option, as radio buttons have an inherent unfilled state.
+        """
+        # Test with required=True (default)
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=RadioSelect,
+            required=True,
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        # Should not have an empty option
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][1], 'Entertainment')
+
+    def test_radioselect_not_required_blank_true(self):
+        """
+        RadioSelect widget for an optional ModelChoiceField should show
+        a blank option, allowing users to select "no choice".
+        """
+        # Test with required=False
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=RadioSelect,
+            required=False,
+        )
+        self.assertEqual(field.empty_label, '---------')
+        choices = list(field.choices)
+        # Should have an empty option
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
+
+    def test_radioselect_required_with_initial(self):
+        """
+        RadioSelect widget for a required ModelChoiceField with initial value
+        should not show a blank option.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=RadioSelect,
+            required=True,
+            initial=self.c1.pk,
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        # Should not have an empty option
+        self.assertEqual(len(choices), 3)
+
+    def test_checkboxselectmultiple_required(self):
+        """
+        CheckboxSelectMultiple widget for a required ModelMultipleChoiceField
+        should not show a blank option.
+        """
+        field = forms.ModelMultipleChoiceField(
+            queryset=Category.objects.all(),
+            widget=CheckboxSelectMultiple,
+            required=True,
+        )
+        # ModelMultipleChoiceField doesn't use empty_label, but we test
+        # that the widget behavior is correct
+        choices = list(field.choices)
+        # Should not have an empty option for multiple choice
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][1], 'Entertainment')
