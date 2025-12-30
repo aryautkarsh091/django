@@ -1015,6 +1015,40 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_parent_link_with_field_ordering(self):
+        """
+        Test that parent_link=True is properly detected regardless of field
+        ordering when there are multiple OneToOneFields to the parent.
+        """
+        class Document(models.Model):
+            pass
+
+        # This should work: document_ptr defined before origin
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE,
+                parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking',
+                on_delete=models.PROTECT
+            )
+
+        # This should also work: origin defined before document_ptr
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking2',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE,
+                parent_link=True, related_name='+'
+            )
+
+        # Both should be valid
+        self.assertEqual(Picking1.check(), [])
+        self.assertEqual(Picking2.check(), [])
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
