@@ -26,10 +26,14 @@ msgid "^translated/(?P<slug>[\\w-]+)/$"
 msgstr "^traduzidos/(?P<slug>[\\w-]+)/$"
 
 #: urls/default.py:17
+msgid "^with-arguments/(?P<argument>[\\w-]+)/(?:(?P<optional>[\\w-]+).html)?$"
+msgstr "^with-arguments/(?P<argument>[\\w-]+)/(?:(?P<optional>[\\w-]+).html)?$"
+
+#: urls/default.py:23
 msgid "^users/$"
 msgstr "^usuarios/$"
 
-#: urls/default.py:18 urls/wrong.py:7
+#: urls/default.py:24 urls/wrong.py:7
 msgid "^account/"
 msgstr "^conta/"
 
