@@ -228,3 +228,49 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_values_list_reusability(self):
+        """
+        Test that a union queryset with ordering can be reused after creating
+        a derived queryset with different select fields (regression test for #29181).
+        """
+        qs1 = Number.objects.filter(num__lte=1)
+        qs2 = Number.objects.filter(num__gte=8)
+        # Create a union queryset with ordering
+        qs = qs1.union(qs2).order_by('num')
+        # Verify the union queryset works
+        self.assertNumbersEqual(qs, [0, 1, 8, 9])
+        # Create a derived queryset with different select fields
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        # Evaluate the derived queryset
+        list(derived_qs)
+        # The original queryset should still be evaluable without errors
+        self.assertNumbersEqual(qs, [0, 1, 8, 9])
+
+    def test_union_with_ordering_by_different_field(self):
+        """
+        Test that union with ordering by a field other than the default pk
+        works correctly when creating derived querysets (regression test for #29181).
+        """
+        ReservedName.objects.create(name='item1', order=2)
+        ReservedName.objects.create(name='item2', order=1)
+        ReservedName.objects.create(name='item3', order=4)
+        ReservedName.objects.create(name='item4', order=3)
+
+        qs1 = ReservedName.objects.filter(order__in=[1, 2])
+        qs2 = ReservedName.objects.filter(order__in=[3, 4])
+        # Create a union queryset with ordering by 'order' field
+        qs = qs1.union(qs2).order_by('order')
+
+        # Verify the union queryset works
+        names_in_order = [obj.name for obj in qs]
+        self.assertEqual(names_in_order, ['item2', 'item1', 'item4', 'item3'])
+
+        # Create a derived queryset with different select fields and no ordering
+        derived_qs = qs.order_by().values_list('id', flat=True)
+        # Evaluate the derived queryset
+        list(derived_qs)
+
+        # The original queryset should still be evaluable without errors
+        names_in_order = [obj.name for obj in qs]
+        self.assertEqual(names_in_order, ['item2', 'item1', 'item4', 'item3'])
