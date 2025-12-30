@@ -147,3 +147,25 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+class Person(models.Model):
+    """Model for testing combined delete queries with ManyToMany self-reference."""
+    friends = models.ManyToManyField('self')
+
+
+class Article(models.Model):
+    """Model for testing combined delete queries with multiple ForeignKeys."""
+    pass
+
+
+class Author(models.Model):
+    """Separate author model to avoid interfering with existing User tests."""
+    name = models.CharField(max_length=100)
+
+
+class BlogPost(models.Model):
+    """Model with multiple ForeignKeys to the same model."""
+    article = models.ForeignKey(Article, models.CASCADE, related_name='posts')
+    created_by = models.ForeignKey(Author, models.CASCADE, related_name='created_posts')
+    updated_by = models.ForeignKey(Author, models.CASCADE, related_name='updated_posts')
