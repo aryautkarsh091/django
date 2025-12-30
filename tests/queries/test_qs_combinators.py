@@ -124,6 +124,27 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    def test_union_multiple_values_list_calls(self):
+        """
+        Test that composed queries can change the list of columns when
+        values()/values_list() is evaluated multiple times.
+        Regression test for #XXXXX.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+
+        # First call with two fields
+        result1 = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+
+        # Second call with one field - should return only 'order'
+        result2 = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+
+        # Third call with different fields - should work correctly
+        result3 = qs1.union(qs1).values_list('name').get()
+        self.assertEqual(result3, ('a',))
+
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
             count=Value(0, IntegerField()),
