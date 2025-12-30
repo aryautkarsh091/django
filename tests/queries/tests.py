@@ -23,15 +23,15 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    ReferencingModel, Related, RelatedIndividual, RelatedObject, Report,
+    ReportComment, ReservedName, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,32 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+    def test_model_with_filterable_field_name(self):
+        """
+        Regression test for #31628.
+        Queryset filtering should work when a model has a field named 'filterable'.
+        The check_filterable() method should only check the filterable attribute
+        on Expression objects, not on model instances.
+        """
+        # Create test data
+        obj = ModelWithFilterableField.objects.create(name="test", filterable=False)
+        ref = ReferencingModel.objects.create(value="value1", ref=obj)
+
+        # This should not raise NotSupportedError
+        result = ReferencingModel.objects.filter(ref=obj)
+        self.assertEqual(list(result), [ref])
+
+        # Also test with filterable=True
+        obj2 = ModelWithFilterableField.objects.create(name="test2", filterable=True)
+        ref2 = ReferencingModel.objects.create(value="value2", ref=obj2)
+        result2 = ReferencingModel.objects.filter(ref=obj2)
+        self.assertEqual(list(result2), [ref2])
+
+        # Test with Q objects
+        result3 = ReferencingModel.objects.filter(Q(ref=obj) | Q(ref=obj2))
+        self.assertEqual(set(result3), {ref, ref2})
+
+        # Test with multiple filter arguments including the model instance
+        result4 = ReferencingModel.objects.filter(value="value1", ref=obj)
+        self.assertEqual(list(result4), [ref])
