@@ -1040,6 +1040,28 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cache_after_expiry(self):
+        """
+        Regression test for #31253. _cull shouldn't crash when
+        cache_key_culling_sql returns no rows (e.g., when all entries
+        have expired and been deleted).
+        """
+        # Populate cache with expired entries
+        cull_cache = caches['cull']
+        # Set entries with very short timeout
+        for i in range(1, 35):
+            cull_cache.set('cull%d' % i, 'value', timeout=0.01)
+
+        # Wait for entries to expire
+        time.sleep(0.02)
+
+        # Now add one more entry which triggers culling
+        # This should not crash even though all entries expired
+        cull_cache.set('cull_trigger', 'value', timeout=1000)
+
+        # Verify the cache still works
+        self.assertEqual(cull_cache.get('cull_trigger'), 'value')
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
