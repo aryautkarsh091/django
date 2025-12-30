@@ -2400,3 +2400,68 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Changing a field to a foreign key should add a dependency
+        on the related model's app, especially when using UUID fields.
+        """
+        # Initial state: UUIDField
+        before = [
+            ModelState('app1', 'App1', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('text', models.CharField(max_length=100)),
+                ('another_app', models.UUIDField(null=True, blank=True)),
+            ]),
+            ModelState('app2', 'App2', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('text', models.CharField(max_length=100)),
+            ]),
+        ]
+        # Final state: ForeignKey to app2.App2
+        after = [
+            ModelState('app1', 'App1', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('text', models.CharField(max_length=100)),
+                ('another_app', models.ForeignKey('app2.App2', models.SET_NULL, null=True, blank=True)),
+            ]),
+            ModelState('app2', 'App2', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('text', models.CharField(max_length=100)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Should have AlterField operation in app1
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ['AlterField'])
+        # The migration should have a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #23938 - Changing a field to a foreign key to a model in the same app
+        should not add a dependency, as the model is already available.
+        """
+        before = [
+            ModelState('app', 'Model1', [
+                ('id', models.AutoField(primary_key=True)),
+                ('field', models.IntegerField()),
+            ]),
+            ModelState('app', 'Model2', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Model1', [
+                ('id', models.AutoField(primary_key=True)),
+                ('field', models.ForeignKey('app.Model2', models.CASCADE)),
+            ]),
+            ModelState('app', 'Model2', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['AlterField'])
+        # Should have no external dependencies since both models are in same app
+        self.assertMigrationDependencies(changes, 'app', 0, [])
