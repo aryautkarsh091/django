@@ -806,7 +806,13 @@ class Model(metaclass=ModelBase):
             # Make sure the link fields are synced between parent and self.
             if (field and getattr(self, parent._meta.pk.attname) is None and
                     getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                # Only sync the parent PK from the parent link if we're adding a new
+                # object. This allows explicit PK reset on existing objects to work.
+                if self._state.adding:
+                    setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                else:
+                    # If not adding, clear the parent link to match the reset parent PK
+                    setattr(self, field.attname, None)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
