@@ -1648,6 +1648,35 @@ class FTimeDeltaTests(TestCase):
         e0 = Experiment.objects.get(name='e0')
         self.assertEqual(e0.start, expected_start)
 
+    def test_duration_expressions(self):
+        # Test that duration-only expressions (DurationField + timedelta)
+        # work correctly on all backends, especially SQLite and MySQL.
+        # This is a regression test for the issue where duration arithmetic
+        # returned strings instead of integers on SQLite/MySQL.
+        delta = datetime.timedelta(days=1)
+        experiments = Experiment.objects.annotate(
+            duration=F('estimated_time') + delta
+        )
+        for e in experiments:
+            self.assertIsInstance(e.duration, datetime.timedelta)
+            self.assertEqual(e.duration, e.estimated_time + delta)
+
+        # Test duration subtraction
+        experiments = Experiment.objects.annotate(
+            duration=F('estimated_time') - delta
+        )
+        for e in experiments:
+            self.assertIsInstance(e.duration, datetime.timedelta)
+            self.assertEqual(e.duration, e.estimated_time - delta)
+
+        # Test adding two duration fields
+        experiments = Experiment.objects.annotate(
+            duration=F('estimated_time') + F('estimated_time')
+        )
+        for e in experiments:
+            self.assertIsInstance(e.duration, datetime.timedelta)
+            self.assertEqual(e.duration, e.estimated_time + e.estimated_time)
+
 
 class ValueTests(TestCase):
     def test_update_TimeField_using_Value(self):

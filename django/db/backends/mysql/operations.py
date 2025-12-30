@@ -288,6 +288,21 @@ class DatabaseOperations(BaseDatabaseOperations):
             return 'FLOOR(%(lhs)s / POW(2, %(rhs)s))' % {'lhs': lhs, 'rhs': rhs}
         return super().combine_expression(connector, sub_expressions)
 
+    def combine_duration_expression(self, connector, sub_expressions):
+        if connector not in ['+', '-']:
+            raise ValueError('Invalid connector for timedelta: %s.' % connector)
+        # When adding/subtracting durations with INTERVAL MICROSECOND syntax,
+        # MySQL returns a TIME value (e.g., '48:00:00' for 2 days). We need to
+        # convert this back to microseconds for consistency with DurationField storage.
+        sign = '+' if connector == '+' else '-'
+        combined = '(%s) %s (%s)' % (sub_expressions[0], sign, sub_expressions[1])
+        if self.connection.mysql_is_mariadb:
+            # MariaDB includes the microsecond component in TIME_TO_SEC as a decimal.
+            return 'CAST((TIME_TO_SEC(%s)) * 1000000 AS SIGNED)' % combined
+        # MySQL returns an integer from TIME_TO_SEC without microseconds, so we
+        # need to add MICROSECOND() separately.
+        return '(TIME_TO_SEC(%s) * 1000000 + MICROSECOND(%s))' % (combined, combined)
+
     def get_db_converters(self, expression):
         converters = super().get_db_converters(expression)
         internal_type = expression.output_field.get_internal_type()
