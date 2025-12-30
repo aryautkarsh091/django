@@ -136,6 +136,32 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle arguments that belong to mutually exclusive groups.
+    # For required mutually exclusive groups, we need to pass at least one
+    # of the group's options to parse_args; otherwise, argparse will complain
+    # that the required group is missing. We also add all passed options from
+    # the group to parse_args so that argparse can properly validate mutual
+    # exclusivity.
+    for action_group in parser._mutually_exclusive_groups:
+        group_actions = [
+            action for action in action_group._group_actions
+            if action.dest in options and action.option_strings
+        ]
+        for opt in group_actions:
+            # For actions like store_const, store_true, store_false, check if
+            # the option was actually triggered (for store_const, check if the
+            # value matches the const).
+            if opt.nargs == 0:
+                # Check if this specific option was intended to be set.
+                # For store_const, the value should match the const.
+                # For store_true/store_false, check the boolean value.
+                if hasattr(opt, 'const') and options[opt.dest] == opt.const:
+                    parse_args += [min(opt.option_strings)]
+                elif (not hasattr(opt, 'const') and
+                      options[opt.dest] not in (None, opt.default)):
+                    parse_args += [min(opt.option_strings)]
+            else:
+                parse_args += ['{}={}'.format(min(opt.option_strings), arg_options[opt.dest])]
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.

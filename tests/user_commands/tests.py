@@ -254,6 +254,36 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group(self):
+        """
+        call_command() should handle mutually exclusive groups with
+        required=True when arguments are passed as kwargs.
+        """
+        out = StringIO()
+        # Test with shop_id passed as kwarg
+        management.call_command('mutually_exclusive_required', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        # Test with shop_name passed as kwarg
+        management.call_command('mutually_exclusive_required', shop_name='test_shop', stdout=out)
+        self.assertIn('shop_name=test_shop', out.getvalue())
+
+        # Test with argument passed as command-line style (should already work)
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Error when both options are passed
+        msg = 'not allowed with argument'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive_required', shop_id=1, shop_name='test')
+
+        # Error when no options are passed
+        msg = 'one of the arguments'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive_required')
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
