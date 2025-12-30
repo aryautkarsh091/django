@@ -269,7 +269,14 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                # Use __qualname__ to properly handle nested classes, but avoid
+                # classes defined in local scopes (which have '<locals>' in the name).
+                qualname = self.value.__qualname__
+                if '<' not in qualname:
+                    return "%s.%s" % (module, qualname), {"import %s" % module}
+                else:
+                    # Fall back to __name__ for local classes
+                    return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):

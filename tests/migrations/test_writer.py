@@ -61,6 +61,19 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    """Outer class to test inner class serialization."""
+    class InnerClass:
+        """Inner class to be used as a type."""
+        pass
+
+
+class CustomFieldModel:
+    """Model with a custom field as an inner class."""
+    class CustomField(models.CharField):
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -269,6 +282,30 @@ class WriterTests(SimpleTestCase):
             [list, tuple, dict, set, frozenset],
             ("[list, tuple, dict, set, frozenset]", set())
         )
+
+    def test_serialize_nested_class(self):
+        """
+        Test that serialization of nested (inner) classes uses __qualname__.
+        """
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.OuterClass.InnerClass",
+                {'import migrations.test_writer'},
+            ),
+        )
+
+    def test_serialize_inner_field_class(self):
+        """
+        Test that serialization of model fields as inner classes uses __qualname__.
+        Regression test for issue where inner custom fields were serialized
+        as top-level classes.
+        """
+        # Test the custom field type directly
+        field = CustomFieldModel.CustomField(max_length=20)
+        serialized_string, imports = MigrationWriter.serialize(field)
+        # The field path should include the outer class
+        self.assertIn("CustomFieldModel.CustomField", serialized_string)
 
     def test_serialize_lazy_objects(self):
         pattern = re.compile(r'^foo$')
