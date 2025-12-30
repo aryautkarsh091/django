@@ -5,10 +5,10 @@ from django.db.models import Q
 from django.test import SimpleTestCase, TestCase
 
 from .models import (
-    AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
+    AllowsNullGFK, Animal, Author, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDTaggedItem, ValuableRock,
+    ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,88 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class UUIDGFKTests(TestCase):
+    """Tests for GenericForeignKey with UUID primary keys."""
+
+    def test_prefetch_related_with_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly when the related model
+        uses a UUID primary key.
+        """
+        # Create authors with UUID primary keys
+        author1 = Author.objects.create(name="Author 1")
+        author2 = Author.objects.create(name="Author 2")
+
+        # Create tags for these authors
+        tag1 = author1.tags.create(tag="tag1")
+        tag2 = author1.tags.create(tag="tag2")
+        tag3 = author2.tags.create(tag="tag3")
+
+        # Use prefetch_related to fetch content_object
+        tags = UUIDTaggedItem.objects.filter(
+            content_type=ContentType.objects.get_for_model(Author)
+        ).prefetch_related('content_object')
+
+        # Verify that content_object is properly set after prefetch
+        tags_list = list(tags)
+        self.assertEqual(len(tags_list), 3)
+
+        # Before the fix, content_object would be None because the UUID
+        # comparison failed
+        self.assertEqual(tags_list[0].content_object, author1)
+        self.assertEqual(tags_list[1].content_object, author1)
+        self.assertEqual(tags_list[2].content_object, author2)
+
+        # Verify the correct authors were fetched
+        self.assertEqual(tags_list[0].content_object.name, "Author 1")
+        self.assertEqual(tags_list[1].content_object.name, "Author 1")
+        self.assertEqual(tags_list[2].content_object.name, "Author 2")
+
+    def test_generic_foreign_key_with_uuid(self):
+        """Test that GFK works with UUID primary keys without prefetch."""
+        author = Author.objects.create(name="Test Author")
+        tag = author.tags.create(tag="test-tag")
+
+        # Reload from database
+        tag = UUIDTaggedItem.objects.get(pk=tag.pk)
+
+        # Verify content_object works without prefetch
+        self.assertEqual(tag.content_object, author)
+        self.assertEqual(tag.content_object.name, "Test Author")
+
+    def test_prefetch_related_with_mixed_pk_types(self):
+        """
+        Test that prefetch_related works with different PK types in the same
+        queryset (regular integer and UUID).
+        """
+        # Create an author with UUID PK
+        author = Author.objects.create(name="Author")
+
+        # Create an animal with regular integer PK
+        animal = Animal.objects.create(common_name="Lion", latin_name="Panthera leo")
+
+        # Create tags for both
+        author_tag = UUIDTaggedItem.objects.create(
+            content_object=author,
+            tag="author-tag"
+        )
+
+        # Use the regular TaggedItem for the animal (it uses PositiveIntegerField for object_id)
+        animal_tag = TaggedItem.objects.create(
+            content_object=animal,
+            tag="animal-tag"
+        )
+
+        # Test prefetch_related on UUID tags
+        uuid_tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+        uuid_tags_list = list(uuid_tags)
+        self.assertEqual(len(uuid_tags_list), 1)
+        self.assertEqual(uuid_tags_list[0].content_object, author)
+
+        # Test prefetch_related on regular integer tags
+        int_tags = TaggedItem.objects.filter(tag="animal-tag").prefetch_related('content_object')
+        int_tags_list = list(int_tags)
+        self.assertEqual(len(int_tags_list), 1)
+        self.assertEqual(int_tags_list[0].content_object, animal)
