@@ -223,6 +223,42 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
 
+    def test_index_sql_whitespace_formatting(self):
+        """
+        Test that CREATE INDEX SQL has proper whitespace formatting.
+        """
+        # Test descending order has space before DESC
+        index = Index(name='test_desc_whitespace', fields=['-headline'])
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have space before DESC, not "headline"DESC
+            self.assertIn('"headline" DESC', sql)
+            self.assertNotIn('"headline"DESC', sql)
+
+        # Test opclass without ordering has no trailing space
+        index = Index(
+            name='test_opclass_whitespace',
+            fields=['headline'],
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should not have trailing space after opclass
+            self.assertIn('"headline" varchar_pattern_ops)', sql)
+            self.assertNotIn('varchar_pattern_ops )', sql)
+
+        # Test opclass with descending order has proper spacing
+        index = Index(
+            name='test_opclass_desc_whitespace',
+            fields=['-headline'],
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have proper spacing: column opclass DESC
+            self.assertIn('"headline" varchar_pattern_ops DESC', sql)
+            self.assertNotIn('varchar_pattern_ops  DESC', sql)  # No double space
+
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
 class SchemaIndexesMySQLTests(TransactionTestCase):
