@@ -154,6 +154,31 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_assignment_from_integerchoices_enum(self):
+        """IntegerChoices values should be converted to int, not stored as enum."""
+        class Rank(models.IntegerChoices):
+            FIRST = 1, 'First Place'
+            SECOND = 2, 'Second Place'
+
+        # Test assignment with enum value
+        instance = self.model.objects.create(value=Rank.FIRST)
+        # After assignment, value should be int, not enum instance
+        self.assertIsInstance(instance.value, int)
+        self.assertNotIsInstance(instance.value, Rank)
+        self.assertEqual(instance.value, 1)
+
+        # Test retrieval from database
+        instance.refresh_from_db()
+        self.assertIsInstance(instance.value, int)
+        self.assertNotIsInstance(instance.value, Rank)
+        self.assertEqual(instance.value, 1)
+
+        # Test querying
+        instance2 = self.model.objects.get(value=Rank.FIRST)
+        self.assertEqual(instance, instance2)
+        self.assertIsInstance(instance2.value, int)
+        self.assertNotIsInstance(instance2.value, Rank)
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel

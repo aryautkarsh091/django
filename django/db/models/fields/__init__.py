@@ -2,6 +2,7 @@ import collections.abc
 import copy
 import datetime
 import decimal
+import enum
 import operator
 import uuid
 import warnings
@@ -1008,7 +1009,14 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Convert enum members to their values to ensure consistent type.
+        # Check for enum.Enum first, before checking for str, since
+        # TextChoices instances are both str and enum.Enum.
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
@@ -1483,6 +1491,9 @@ class DecimalField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Convert enum members to their values to ensure consistent type
+        if isinstance(value, enum.Enum):
+            value = value.value
         if isinstance(value, float):
             return self.context.create_decimal_from_float(value)
         try:
@@ -1682,6 +1693,9 @@ class FloatField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Convert enum members to their values to ensure consistent type
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return float(value)
         except (TypeError, ValueError):
@@ -1769,6 +1783,9 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Convert enum members to their values to ensure consistent type
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -2023,7 +2040,14 @@ class TextField(Field):
         return "TextField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # Convert enum members to their values to ensure consistent type.
+        # Check for enum.Enum first, before checking for str, since
+        # TextChoices instances are both str and enum.Enum.
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 

@@ -34,14 +34,26 @@ class TestCharField(TestCase):
             F = 'Festival!'
 
         p1 = Post.objects.create(title=Event.C, body=Event.F)
+        # After assignment, values should be strings, not enum instances
+        self.assertIsInstance(p1.title, str)
+        self.assertNotIsInstance(p1.title, Event)
+        self.assertIsInstance(p1.body, str)
+        self.assertNotIsInstance(p1.body, Event)
+
         p1.refresh_from_db()
         self.assertEqual(p1.title, 'Carnival!')
         self.assertEqual(p1.body, 'Festival!')
         self.assertEqual(p1.title, Event.C)
         self.assertEqual(p1.body, Event.F)
+        # Retrieved values should also be strings, not enum instances
+        self.assertIsInstance(p1.title, str)
+        self.assertNotIsInstance(p1.title, Event)
+
         p2 = Post.objects.get(title='Carnival!')
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
+        self.assertIsInstance(p2.title, str)
+        self.assertNotIsInstance(p2.title, Event)
 
 
 class ValidationTests(SimpleTestCase):
