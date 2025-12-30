@@ -626,7 +626,7 @@ def create_generic_related_manager(superclass, rel):
                 with transaction.atomic(using=db, savepoint=False):
                     for obj in objs:
                         check_and_update_obj(obj)
-                        obj.save()
+                        obj.save(using=db)
         add.alters_data = True
 
         def remove(self, *objs, bulk=True):
@@ -650,7 +650,7 @@ def create_generic_related_manager(superclass, rel):
             else:
                 with transaction.atomic(using=db, savepoint=False):
                     for obj in queryset:
-                        obj.delete()
+                        obj.delete(using=db)
         _clear.alters_data = True
 
         def set(self, objs, *, bulk=True, clear=False):

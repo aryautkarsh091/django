@@ -659,7 +659,7 @@ def create_reverse_many_to_one_manager(superclass, rel):
                 with transaction.atomic(using=db, savepoint=False):
                     for obj in objs:
                         check_and_update_obj(obj)
-                        obj.save()
+                        obj.save(using=db)
         add.alters_data = True
 
         def create(self, **kwargs):
@@ -713,7 +713,7 @@ def create_reverse_many_to_one_manager(superclass, rel):
                     with transaction.atomic(using=db, savepoint=False):
                         for obj in queryset:
                             setattr(obj, self.field.name, None)
-                            obj.save(update_fields=[self.field.name])
+                            obj.save(using=db, update_fields=[self.field.name])
             _clear.alters_data = True
 
         def set(self, objs, *, bulk=True, clear=False):
