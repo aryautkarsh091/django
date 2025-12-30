@@ -181,8 +181,64 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        formfield_for_manytomany() should respect the widget parameter
+        passed in kwargs, similar to formfield_for_foreignkey().
+        """
+        class BandAdmin(admin.ModelAdmin):
+            # Set filter_vertical to trigger the problematic code path
+            filter_vertical = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    # Try to override with CheckboxSelectMultiple
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        field = ma.formfield_for_dbfield(
+            Band._meta.get_field('members'),
+            request=None,
+        )
+        # Unwrap the RelatedFieldWidgetWrapper if needed
+        widget = field.widget
+        if isinstance(widget, admin.widgets.RelatedFieldWidgetWrapper):
+            widget = widget.widget
+        # The widget should be CheckboxSelectMultiple, not FilteredSelectMultiple
+        # Widget parameter should take precedence over filter_vertical
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_foreignkey_widget_override(self):
+        """
+        Verify formfield_for_foreignkey() respects the widget parameter.
+        This test serves as a comparison for the M2M widget override behavior.
+        """
+        class EventAdmin(admin.ModelAdmin):
+            # Set raw_id_fields to trigger the widget assignment code path
+            raw_id_fields = ['main_band']
+
+            def formfield_for_foreignkey(self, db_field, request, **kwargs):
+                if db_field.name == 'main_band':
+                    # Override with a RadioSelect widget
+                    kwargs['widget'] = widgets.AdminRadioSelect
+                return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+        ma = EventAdmin(Event, admin.site)
+        field = ma.formfield_for_dbfield(
+            Event._meta.get_field('main_band'),
+            request=None,
+        )
+        # Unwrap the RelatedFieldWidgetWrapper if needed
+        widget = field.widget
+        if isinstance(widget, admin.widgets.RelatedFieldWidgetWrapper):
+            widget = widget.widget
+        # The widget should be AdminRadioSelect, not ForeignKeyRawIdWidget
+        # Widget parameter should take precedence over raw_id_fields
+        self.assertIsInstance(widget, widgets.AdminRadioSelect)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
