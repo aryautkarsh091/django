@@ -52,3 +52,37 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class FieldDescriptor:
+    """
+    A descriptor that simulates fields like django-positions PositionField
+    which raise AttributeError when accessed on the model class instead of instance.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Simulate the behavior of PositionField - raise AttributeError when
+            # accessed on the model class (not an instance)
+            raise AttributeError('Cannot access on model class')
+        return getattr(instance, self.field.attname)
+
+    def __set__(self, instance, value):
+        setattr(instance, self.field.attname, value)
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that uses a descriptor, simulating django-positions PositionField.
+    """
+    def contribute_to_class(self, cls, name, private_only=False):
+        super().contribute_to_class(cls, name, private_only=private_only)
+        setattr(cls, self.name, FieldDescriptor(self))
+
+
+class ThingWithDescriptorField(models.Model):
+    """Model with a descriptor field to test admin.E108 validation."""
+    number = models.IntegerField(default=0)
+    order = DescriptorField()

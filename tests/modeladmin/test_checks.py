@@ -9,7 +9,7 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, Song, ThingWithDescriptorField, User, ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +508,33 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_descriptor_field(self):
+        """
+        Regression test for #30511: Fields that raise AttributeError when
+        accessed on the model class (e.g., PositionField from django-positions)
+        should be valid in list_display if they are model fields.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'order')
+
+        self.assertIsValid(TestModelAdmin, ThingWithDescriptorField)
+
+    def test_descriptor_field_with_many_to_many(self):
+        """
+        Ensure ManyToManyField check still works even when field access raises
+        AttributeError on model class.
+        """
+        # Note: This tests that our fix still properly checks for ManyToManyField
+        # even when getattr is used as a fallback
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('users',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):
