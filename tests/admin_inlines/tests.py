@@ -804,6 +804,39 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        # User with view-only permission on Books should not be able to
+        # add/change/delete auto-created many-to-many relationships
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View-only permission on Books should not allow adding/changing/deleting
+        # inlines for the auto-created intermediate model
+        self.assertNotContains(response, '<h2>Author-book relationships</h2>')
+        self.assertNotContains(response, 'Add another Author-book relationship')
+        self.assertNotContains(response, 'id="id_Author_books-TOTAL_FORMS"')
+
+    def test_inline_change_fk_view_only_perm(self):
+        # User with view-only permission on Inner2 should be able to view
+        # inlines but not modify them
+        permission = Permission.objects.get(codename='view_inner2', content_type=self.inner_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.holder_change_url)
+        # View-only permission on Inner2 should show the inline as read-only
+        self.assertContains(response, '<h2>Inner2s</h2>')
+        # Should show existing instance but not allow edits
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-TOTAL_FORMS" value="1" name="inner2_set-TOTAL_FORMS">',
+            html=True
+        )
+        # Should not allow adding new items (max-num should be 0)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-MAX_NUM_FORMS" value="0" name="inner2_set-MAX_NUM_FORMS">',
+            html=True
+        )
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
