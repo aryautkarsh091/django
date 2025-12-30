@@ -261,6 +261,46 @@ class ModelBackendTest(BaseModelBackendTest, TestCase):
         )
         self.assertEqual(authenticate(username='test', password='test'), user)
 
+    def test_authenticate_username_none_no_query(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        username is None, typically when credentials are provided for another
+        backend.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password='test'))
+
+    def test_authenticate_password_none_no_query(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when
+        password is None, typically when credentials are provided for another
+        backend.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username='test', password=None))
+
+    def test_authenticate_both_none_no_query(self):
+        """
+        ModelBackend.authenticate() shouldn't make a database query when both
+        username and password are None.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_none_credentials_no_password_hashing(self):
+        """
+        When username or password is None, ModelBackend.authenticate()
+        shouldn't run the expensive password hasher.
+        """
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username='test', password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 @override_settings(AUTH_USER_MODEL='auth_tests.ExtensionUser')
 class ExtensionUserModelBackendTest(BaseModelBackendTest, TestCase):
