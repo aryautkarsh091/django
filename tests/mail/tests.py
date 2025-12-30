@@ -15,6 +15,8 @@ from io import StringIO
 from smtplib import SMTP, SMTPAuthenticationError, SMTPException
 from ssl import SSLError
 
+from unittest import mock
+
 from django.core import mail
 from django.core.mail import (
     EmailMessage, EmailMultiAlternatives, mail_admins, mail_managers,
@@ -402,6 +404,34 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
         self.assertTrue(
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
+
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domain names in Message-ID with
+        non-unicode encoding. Domain names should be converted to punycode.
+        """
+        from django.core.mail import utils
+        # Test with Japanese characters
+        # Clear the cached DNS name to force re-evaluation
+        if hasattr(utils.DNS_NAME, '_fqdn'):
+            delattr(utils.DNS_NAME, '_fqdn')
+        with mock.patch('socket.getfqdn', return_value='漢字'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Should convert 漢字 to punycode xn--p8s937b
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test with Chinese characters
+        # Clear the cached DNS name to force re-evaluation
+        if hasattr(utils.DNS_NAME, '_fqdn'):
+            delattr(utils.DNS_NAME, '_fqdn')
+        with mock.patch('socket.getfqdn', return_value='正宗'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Should convert 正宗 to punycode xn--jbt908a
+            self.assertIn('xn--jbt908a', message['Message-ID'])
 
     def test_attachments(self):
         """Regression test for #9367"""
