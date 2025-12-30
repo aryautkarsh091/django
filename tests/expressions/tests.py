@@ -23,8 +23,8 @@ from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 from django.test.utils import Approximate, isolate_apps
 
 from .models import (
-    UUID, UUIDPK, Company, Employee, Experiment, Number, RemoteEmployee,
-    Result, SimulationRun, Time,
+    UUID, UUIDPK, Company, Employee, Experiment, ModelA, ModelB, ModelC,
+    Number, RemoteEmployee, Result, SimulationRun, Time,
 )
 
 
@@ -1793,3 +1793,58 @@ class CombinableTests(SimpleTestCase):
     def test_reversed_or(self):
         with self.assertRaisesMessage(NotImplementedError, self.bitwise_msg):
             object() | Combinable()
+
+
+class SimpleLazyObjectTests(TestCase):
+    """
+    Tests for SimpleLazyObject with nested subquery annotation.
+    Regression test for ticket #XXXXX.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth.models import User
+        cls.user = User.objects.create_user("testuser")
+
+    def test_simplelazyobject_with_nested_subquery_annotation(self):
+        """
+        Test that SimpleLazyObject works with nested subquery annotations.
+        Previously, this would raise TypeError: int() argument must be a string,
+        a bytes-like object or a number, not 'SimpleLazyObject'.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create the nested subquery as in the bug report
+        owner_user = (
+            ModelB.objects.filter(a=OuterRef("pk"))
+            .annotate(owner_user=Subquery(ModelC.objects.values("owner")))
+            .values("owner_user")
+        )
+
+        # Use SimpleLazyObject wrapping a user
+        lazy_user = SimpleLazyObject(lambda: self.user)
+
+        # This should not raise TypeError
+        qs = ModelA.objects.annotate(owner_user=Subquery(owner_user)).filter(
+            owner_user=lazy_user
+        )
+
+        # Force query execution
+        list(qs)
+
+        # Verify the lazy user was properly unwrapped in the query
+        self.assertIn(str(self.user.id), str(qs.query))
+
+    def test_simplelazyobject_with_integer_value(self):
+        """
+        Test that SimpleLazyObject wrapping an integer works correctly.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a SimpleLazyObject wrapping an integer
+        lazy_int = SimpleLazyObject(lambda: 42)
+
+        # Use it in a filter
+        qs = Employee.objects.filter(pk=lazy_int)
+
+        # This should not raise TypeError
+        list(qs)
