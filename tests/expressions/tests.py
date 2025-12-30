@@ -74,6 +74,53 @@ class BasicExpressionsTests(TestCase):
         companies = Company.objects.annotate(foo=RawSQL('%s', ['value']))
         self.assertEqual(companies.count(), 3)
 
+    def test_expression_wrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should exclude constant expressions from the GROUP BY
+        clause, similar to how Value() objects are excluded.
+        Regression test for ticket that reported: "aggregate functions are not
+        allowed in GROUP BY" when using ExpressionWrapper with a constant.
+        """
+        # This should not include the constant in GROUP BY
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # Should group by name only, not by the constant
+        self.assertEqual(result.count(), 3)
+
+        # Verify all results have expr_res=3
+        for company in result:
+            self.assertEqual(company['expr_res'], 3)
+
+        # Verify the sum values are correct
+        result_dict = {r['name']: r['sum'] for r in result}
+        self.assertEqual(result_dict['Example Inc.'], 5)
+        self.assertEqual(result_dict['Foobar Ltd.'], 4)
+        self.assertEqual(result_dict['Test GmbH'], 1)
+
+    def test_expression_wrapper_with_non_constant_in_group_by(self):
+        """
+        ExpressionWrapper should include non-constant expressions in the GROUP BY
+        clause.
+        """
+        # This should include num_employees in GROUP BY
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(F('num_employees'), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs')).order_by('expr_res')
+
+        # Should group by both name and num_employees
+        self.assertEqual(result.count(), 3)
+
+        # Verify results have correct num_employees values
+        result_list = list(result)
+        self.assertEqual(result_list[0]['expr_res'], 3)
+        self.assertEqual(result_list[0]['name'], 'Foobar Ltd.')
+        self.assertEqual(result_list[1]['expr_res'], 32)
+        self.assertEqual(result_list[1]['name'], 'Test GmbH')
+        self.assertEqual(result_list[2]['expr_res'], 2300)
+        self.assertEqual(result_list[2]['name'], 'Example Inc.')
+
     @skipUnlessDBFeature('supports_boolean_expr_in_select_clause')
     def test_filtering_on_annotate_that_uses_q(self):
         self.assertEqual(
