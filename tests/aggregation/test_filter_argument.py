@@ -87,3 +87,14 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_filter(self):
+        # Test that Count with both distinct=True and filter produces valid SQL
+        # This should generate: COUNT(DISTINCT CASE WHEN ... not COUNT(DISTINCTCASE WHEN ...
+        agg = Count('friends', filter=Q(friends__age__gte=40), distinct=True)
+        result = Author.objects.aggregate(friend_count=agg)
+        # a1 has friends: a2 (age 60) and a3 (age 100) - both >= 40
+        # a2 has friends: a1 (age 40) due to symmetric M2M - meets criteria
+        # a3 has friends: a1 (age 40) due to symmetric M2M - meets criteria
+        # Distinct friends with age >= 40 across all authors: a1, a2, a3 = 3
+        self.assertEqual(result['friend_count'], 3)
