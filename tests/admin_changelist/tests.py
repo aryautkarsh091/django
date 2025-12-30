@@ -819,6 +819,39 @@ class ChangeListTests(TestCase):
         pks = m._get_edited_object_pks(request, prefix='form')
         self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk), str(c.pk)]))
 
+    def test_get_edited_object_ids_with_regex_chars_in_prefix(self):
+        """
+        Regression test for data loss bug when using regex special characters
+        in formset prefix. The prefix should be escaped to avoid misinterpreting
+        special regex characters like '.', '+', '*', '?', '[', ']', etc.
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        superuser = self._create_superuser('superuser')
+        self.client.force_login(superuser)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+
+        # Test with a prefix containing regex special characters
+        prefix_with_regex_chars = 'form.test[0]'
+        data = {
+            'form.test[0]-TOTAL_FORMS': '2',
+            'form.test[0]-INITIAL_FORMS': '2',
+            'form.test[0]-MIN_NUM_FORMS': '0',
+            'form.test[0]-MAX_NUM_FORMS': '1000',
+            'form.test[0]-0-uuid': str(a.pk),
+            'form.test[0]-1-uuid': str(b.pk),
+            'form.test[0]-0-load': '9.0',
+            'form.test[0]-0-speed': '9.0',
+            'form.test[0]-1-load': '5.0',
+            'form.test[0]-1-speed': '5.0',
+            '_save': 'Save',
+        }
+        request = self.factory.post(changelist_url, data=data)
+        pks = m._get_edited_object_pks(request, prefix=prefix_with_regex_chars)
+        # Should correctly extract both PKs despite regex special chars in prefix
+        self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk)]))
+
     def test_get_list_editable_queryset(self):
         a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
         Swallow.objects.create(origin='Swallow B', load=2, speed=2)
