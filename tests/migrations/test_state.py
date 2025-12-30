@@ -1482,3 +1482,103 @@ class RelatedModelsTests(SimpleTestCase):
         self.assertRelated(P, [M, Q, Z])
         self.assertRelated(Q, [M, P, Z])
         self.assertRelated(Z, [M, P, Q])
+
+
+class MixedCaseAppLabelTests(SimpleTestCase):
+    """
+    Test that ForeignKey and other related fields work correctly with
+    mixed-case app labels (e.g., 'DJ_RegLogin').
+    Regression test for #31735.
+    """
+
+    def test_foreign_key_with_mixed_case_app_label(self):
+        """
+        ForeignKey references should work with mixed-case app labels.
+        """
+        new_apps = Apps()
+
+        class Category(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                app_label = 'MixedCaseApp'
+                apps = new_apps
+
+        class Article(models.Model):
+            category = models.ForeignKey(Category, models.CASCADE)
+
+            class Meta:
+                app_label = 'MixedCaseApp'
+                apps = new_apps
+
+        # Create ProjectState and ensure it renders without errors
+        project_state = ProjectState()
+        project_state.add_model(ModelState.from_model(Category))
+        project_state.add_model(ModelState.from_model(Article))
+
+        # This should not raise ValueError about app not being installed
+        rendered_apps = project_state.apps
+        self.assertEqual(len(rendered_apps.get_models()), 2)
+
+    def test_many_to_many_with_mixed_case_app_label(self):
+        """
+        ManyToManyField references should work with mixed-case app labels.
+        """
+        new_apps = Apps()
+
+        class Tag(models.Model):
+            name = models.CharField(max_length=50)
+
+            class Meta:
+                app_label = 'MixedCaseApp'
+                apps = new_apps
+
+        class Post(models.Model):
+            tags = models.ManyToManyField(Tag)
+
+            class Meta:
+                app_label = 'MixedCaseApp'
+                apps = new_apps
+
+        # Create ProjectState and ensure it renders without errors
+        project_state = ProjectState()
+        project_state.add_model(ModelState.from_model(Tag))
+        project_state.add_model(ModelState.from_model(Post))
+
+        # This should not raise ValueError about app not being installed
+        rendered_apps = project_state.apps
+        # 2 models: Tag and Post (the auto-created through table is not included
+        # in get_models() by default as it's an auto-created model)
+        app_models = [m for m in rendered_apps.get_models() if m._meta.app_label == 'MixedCaseApp']
+        self.assertEqual(len(app_models), 2)
+
+    def test_foreign_key_with_underscore_case_app_label(self):
+        """
+        Regression test for #31735.
+        ForeignKey references should work with mixed-case app labels like 'DJ_RegLogin'.
+        """
+        new_apps = Apps()
+
+        class Category(models.Model):
+            title = models.CharField(max_length=100)
+
+            class Meta:
+                app_label = 'DJ_RegLogin'
+                apps = new_apps
+
+        class Content(models.Model):
+            title = models.CharField(max_length=100)
+            category = models.ForeignKey(Category, models.CASCADE)
+
+            class Meta:
+                app_label = 'DJ_RegLogin'
+                apps = new_apps
+
+        # Create ProjectState and ensure it renders without errors
+        project_state = ProjectState()
+        project_state.add_model(ModelState.from_model(Category))
+        project_state.add_model(ModelState.from_model(Content))
+
+        # This should not raise ValueError about app 'dj_reglogin' not being installed
+        rendered_apps = project_state.apps
+        self.assertEqual(len(rendered_apps.get_models()), 2)
