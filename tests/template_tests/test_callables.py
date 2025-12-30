@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,52 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+    def test_choices_enums_in_templates(self):
+        """
+        Choices subclasses (Choices, IntegerChoices, TextChoices) should not
+        be called in templates, allowing access to their members.
+        """
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        class Gender(models.IntegerChoices):
+            MALE = 1, 'Male'
+            FEMALE = 2, 'Female'
+
+        # Test TextChoices
+        c = Context({'YearInSchool': YearInSchool, 'year': YearInSchool.FRESHMAN})
+
+        # Should be able to access enum members in templates
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Should be able to access enum member value attribute
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.value }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Should be able to access enum member label attribute
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+        # Should be able to compare enum members
+        t = self.engine.from_string('{% if year == YearInSchool.FRESHMAN %}yes{% endif %}')
+        self.assertEqual(t.render(c), 'yes')
+
+        # Test IntegerChoices
+        c = Context({'Gender': Gender, 'gender': Gender.MALE})
+
+        t = self.engine.from_string('{{ Gender.MALE }}')
+        self.assertEqual(t.render(c), '1')
+
+        t = self.engine.from_string('{{ Gender.MALE.value }}')
+        self.assertEqual(t.render(c), '1')
+
+        t = self.engine.from_string('{{ Gender.MALE.label }}')
+        self.assertEqual(t.render(c), 'Male')
+
+        t = self.engine.from_string('{% if gender == Gender.MALE %}yes{% endif %}')
+        self.assertEqual(t.render(c), 'yes')
