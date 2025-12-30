@@ -1253,3 +1253,74 @@ class ListFiltersTests(TestCase):
         changelist = modeladmin.get_changelist_instance(request)
         changelist.get_results(request)
         self.assertEqual(changelist.full_result_count, 4)
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_model_meta(self):
+        """
+        RelatedFieldListFilter ordering falls back to Model._meta.ordering
+        when no ModelAdmin is registered.
+        """
+        class BookAdminNoEmployeeAdmin(ModelAdmin):
+            list_filter = ('employee',)
+
+        modeladmin = BookAdminNoEmployeeAdmin(Book, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Employee model has Meta.ordering = ['name']
+        # So Jack Red should come before John Blue
+        expected = [(self.jack.pk, 'Jack Red'), (self.john.pk, 'John Blue')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_model_meta(self):
+        """
+        RelatedOnlyFieldListFilter ordering falls back to Model._meta.ordering
+        when no ModelAdmin is registered.
+        """
+        # Set employees for books to test RelatedOnlyFieldListFilter
+        self.djangonaut_book.employee = self.john
+        self.djangonaut_book.save()
+        self.bio_book.employee = self.jack
+        self.bio_book.save()
+
+        class BookAdminRelatedOnlyNoEmployeeAdmin(ModelAdmin):
+            list_filter = (('employee', RelatedOnlyFieldListFilter),)
+
+        modeladmin = BookAdminRelatedOnlyNoEmployeeAdmin(Book, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Employee model has Meta.ordering = ['name']
+        # So Jack Red should come before John Blue
+        expected = [(self.jack.pk, 'Jack Red'), (self.john.pk, 'John Blue')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_with_admin(self):
+        """
+        RelatedOnlyFieldListFilter ordering respects ModelAdmin.ordering.
+        """
+        # Set employees for books to test RelatedOnlyFieldListFilter
+        self.djangonaut_book.employee = self.john
+        self.djangonaut_book.save()
+        self.bio_book.employee = self.jack
+        self.bio_book.save()
+
+        class EmployeeAdminWithOrdering(ModelAdmin):
+            ordering = ('-name',)
+
+        class BookAdminRelatedOnlyWithEmployeeAdmin(ModelAdmin):
+            list_filter = (('employee', RelatedOnlyFieldListFilter),)
+
+        site.register(Employee, EmployeeAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(Employee))
+        modeladmin = BookAdminRelatedOnlyWithEmployeeAdmin(Book, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # EmployeeAdmin has ordering = ('-name',)
+        # So John Blue should come before Jack Red
+        expected = [(self.john.pk, 'John Blue'), (self.jack.pk, 'Jack Red')]
+        self.assertEqual(filterspec.lookup_choices, expected)
