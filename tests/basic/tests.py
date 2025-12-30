@@ -139,6 +139,31 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk(self):
+        # Test for issue where explicit pk value should trigger UPDATE attempt
+        # even when pk field has a default.
+        obj1 = PrimaryKeyWithDefault.objects.create(name='original')
+        # Create a new instance with explicit pk value
+        obj2 = PrimaryKeyWithDefault(uuid=obj1.uuid, name='updated')
+        # This should perform an UPDATE, not an INSERT
+        obj2.save()
+        # Verify the update worked
+        obj1.refresh_from_db()
+        self.assertEqual(obj1.name, 'updated')
+
+    def test_save_primary_with_default_multiple_saves(self):
+        # Test saving an instance with pk default multiple times.
+        obj = PrimaryKeyWithDefault(name='test')
+        obj.save()
+        pk = obj.uuid
+        # Second save should update, not insert
+        obj.name = 'updated'
+        obj.save()
+        self.assertEqual(obj.uuid, pk)
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        obj.refresh_from_db()
+        self.assertEqual(obj.name, 'updated')
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
