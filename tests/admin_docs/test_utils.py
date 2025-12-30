@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst, replace_named_groups,
+    replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,75 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+
+    def test_named_group_with_trailing_characters(self):
+        """Named groups are replaced when followed by other characters."""
+        pattern = r'^(?P<a>\w+)/b/(?P<c>\w+)$'
+        expected = r'^<a>/b/<c>$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_named_group_at_end_of_pattern(self):
+        """Named groups at the end of a pattern are correctly replaced."""
+        pattern = r'test/(?P<id>\w+)'
+        expected = r'test/<id>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_multiple_named_groups_with_trailing(self):
+        """Multiple named groups including a trailing one are all replaced."""
+        pattern = r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)'
+        expected = r'entries/<pk>/relationships/<related_field>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_named_group_with_trailing_slash(self):
+        """Named groups followed by a trailing slash are correctly replaced."""
+        pattern = r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)/'
+        expected = r'entries/<pk>/relationships/<related_field>/'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_nested_named_group_at_end(self):
+        """Named groups with nested parentheses at the end are correctly replaced."""
+        pattern = r'test/(?P<id>(x|y)\w+)'
+        expected = r'test/<id>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_nested_named_group_with_trailing_characters(self):
+        """Named groups with nested parentheses followed by characters are correctly replaced."""
+        pattern = r'^(?P<a>(x|y))/b$'
+        expected = r'^<a>/b$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+
+class ReplaceUnnamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    """
+
+    def test_unnamed_group_with_trailing_characters(self):
+        """Unnamed groups are replaced when followed by other characters."""
+        pattern = r'^<a>/b/(\w+)$'
+        expected = r'^<a>/b/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_unnamed_group_at_end_of_pattern(self):
+        """Unnamed groups at the end of a pattern are correctly replaced."""
+        pattern = r'test/(\w+)'
+        expected = r'test/<var>'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_nested_unnamed_group_with_trailing_characters(self):
+        """Nested unnamed groups followed by characters are correctly replaced."""
+        pattern = r'^<a>/b/((x|y)\w+)$'
+        expected = r'^<a>/b/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_nested_unnamed_group_at_end(self):
+        """Nested unnamed groups at the end of a pattern are correctly replaced."""
+        pattern = r'test/((x|y)\w+)'
+        expected = r'test/<var>'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
