@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OrderedByFArticle, Reference,
+    RelatedModelToSelfRef, SelfRefModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,73 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_attname(self):
+        """
+        Ordering by a self-referencing foreign key's attribute name (_id)
+        should not trigger the default ordering of the related model.
+        Regression test for issue where ordering by "record__root_id" would
+        incorrectly join the related table and apply its default ordering.
+        """
+        # Create some SelfRefModel instances
+        root1 = SelfRefModel.objects.create(id=10, oneval=1)
+        root2 = SelfRefModel.objects.create(id=20, oneval=1)
+        child1 = SelfRefModel.objects.create(id=30, root=root1, oneval=1)
+        child2 = SelfRefModel.objects.create(id=40, root=root2, oneval=1)
+
+        # Create RelatedModelToSelfRef instances
+        rel1 = RelatedModelToSelfRef.objects.create(record=child1, twoval=100)
+        rel2 = RelatedModelToSelfRef.objects.create(record=child2, twoval=200)
+
+        # Test ordering by record__root_id (the _id field)
+        qs = RelatedModelToSelfRef.objects.filter(record__oneval__in=[1])
+        qs = qs.order_by("record__root_id")
+
+        # Check that the query uses the correct ordering
+        sql = str(qs.query)
+
+        # The query should:
+        # 1. Order by ASC (not DESC from SelfRefModel's default ordering)
+        # 2. Not join the root table unnecessarily (should order by record.root_id directly)
+        self.assertIn('ASC', sql)
+        self.assertNotIn('DESC', sql)
+
+        # Verify the results are in ascending order by root_id
+        result = list(qs)
+        self.assertEqual(result, [rel1, rel2])
+
+        # Test with descending order
+        qs_desc = RelatedModelToSelfRef.objects.filter(record__oneval__in=[1])
+        qs_desc = qs_desc.order_by("-record__root_id")
+
+        sql_desc = str(qs_desc.query)
+        self.assertIn('DESC', sql_desc)
+        self.assertNotIn('ASC', sql_desc)
+
+        result_desc = list(qs_desc)
+        self.assertEqual(result_desc, [rel2, rel1])
+
+        # Test that ordering by record__root doesn't have the same issue
+        # (it should use the default ordering of the related model)
+        qs_root = RelatedModelToSelfRef.objects.filter(record__oneval__in=[1])
+        qs_root = qs_root.order_by("record__root")
+        sql_root = str(qs_root.query)
+        # When ordering by the relation itself (not _id), the related model's
+        # default ordering should apply, so we expect DESC
+        self.assertIn('DESC', sql_root)
+
+        # Test ordering by record__root__id (explicit traversal)
+        # This should give correct results (ASC) without unnecessary join
+        qs_root_id = RelatedModelToSelfRef.objects.filter(record__oneval__in=[1])
+        qs_root_id = qs_root_id.order_by("record__root__id")
+        sql_root_id = str(qs_root_id.query)
+        self.assertIn('ASC', sql_root_id)
+        # Should order by the root_id column directly without unnecessary join
+        result_root_id = list(qs_root_id)
+        self.assertEqual(result_root_id, [rel1, rel2])
+
+        # Verify that the query doesn't have unnecessary joins
+        # Count the number of joins - should be 1 (record), not 2 (record + root)
+        self.assertEqual(sql.upper().count('INNER JOIN'), 1)
+        # Should not have LEFT OUTER JOIN for the root table
+        self.assertEqual(sql.upper().count('LEFT OUTER JOIN'), 0)

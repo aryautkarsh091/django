@@ -59,3 +59,20 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class SelfRefModel(models.Model):
+    """Model with self-referencing foreign key for testing ordering."""
+    class Meta:
+        ordering = ("-id",)
+
+    id = models.BigAutoField(primary_key=True)
+    root = models.ForeignKey("SelfRefModel", on_delete=models.CASCADE, null=True)
+    oneval = models.BigIntegerField(null=True)
+
+
+class RelatedModelToSelfRef(models.Model):
+    """Model related to SelfRefModel for testing ordering."""
+    id = models.BigAutoField(primary_key=True)
+    record = models.ForeignKey(SelfRefModel, on_delete=models.CASCADE)
+    twoval = models.BigIntegerField(null=True)
