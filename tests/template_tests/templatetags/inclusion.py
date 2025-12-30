@@ -233,6 +233,18 @@ def inclusion_tag_without_context_parameter(arg):
 inclusion_tag_without_context_parameter.anything = "Expected inclusion_tag_without_context_parameter __dict__"
 
 
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_default(*, greeting='hello'):
+    """Test tag for keyword-only argument with default value"""
+    return {"result": f'{greeting} world'}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_no_default(*, greeting):
+    """Test tag for keyword-only argument without default"""
+    return {"result": f'{greeting} world'}
+
+
 @register.inclusion_tag('inclusion_extends1.html')
 def inclusion_extends1():
     return {}
