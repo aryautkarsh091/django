@@ -3,7 +3,7 @@ from django.db import IntegrityError, connection, models
 from django.db.models.constraints import BaseConstraint
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
-from .models import Product
+from .models import ChildModel, Product
 
 
 def get_constraints(table):
@@ -78,6 +78,46 @@ class CheckConstraintTests(TestCase):
         constraints = get_constraints(Product._meta.db_table)
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
+
+    def test_check_constraint_with_or_operator(self):
+        """
+        CheckConstraint with OR operator should generate SQL without
+        table-qualified column names to avoid "malformed database schema"
+        errors during migrations on SQLite and Oracle.
+        """
+        from django.db import connection as test_connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        constraint = ChildModel._meta.constraints[0]
+        # Create a mock schema editor without entering context manager
+        # to avoid foreign key constraint issues on SQLite
+        schema_editor = test_connection.schema_editor(collect_sql=True)
+        schema_editor.connection = test_connection
+
+        check_sql = constraint._get_check_sql(ChildModel, schema_editor)
+        # The generated SQL should not contain table-qualified column names
+        # like "table_name"."column_name"
+        self.assertNotIn(ChildModel._meta.db_table, check_sql)
+        # On SQLite, check that we don't have quoted table names in the constraint
+        if test_connection.vendor == 'sqlite':
+            self.assertNotIn('"%s".' % ChildModel._meta.db_table, check_sql)
+            # Ensure all column references are unqualified
+            # The constraint should have column names without table prefix
+            self.assertIn('"age"', check_sql)
+            self.assertIn('"is_parent"', check_sql)
+
+    @skipUnlessDBFeature('supports_table_check_constraints')
+    def test_database_constraint_with_or_operator(self):
+        """
+        CheckConstraint with OR operator should work correctly in the database.
+        """
+        # Valid: is_parent=True and age >= 18
+        ChildModel.objects.create(age=25, is_parent=True)
+        # Valid: is_parent=False (any age)
+        ChildModel.objects.create(age=10, is_parent=False)
+        # Invalid: is_parent=True but age < 18
+        with self.assertRaises(IntegrityError):
+            ChildModel.objects.create(age=15, is_parent=True)
 
 
 class UniqueConstraintTests(TestCase):

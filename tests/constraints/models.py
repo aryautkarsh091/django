@@ -20,3 +20,16 @@ class Product(models.Model):
                 condition=models.Q(color__isnull=True),
             ),
         ]
+
+
+class ChildModel(models.Model):
+    age = models.IntegerField()
+    is_parent = models.BooleanField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                check=models.Q(is_parent=True, age__gte=18) | models.Q(is_parent=False),
+                name='parent_age_gte_18',
+            ),
+        ]
