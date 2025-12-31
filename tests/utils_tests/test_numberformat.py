@@ -111,3 +111,28 @@ class TestNumberFormat(SimpleTestCase):
 
         price = EuroDecimal('1.23')
         self.assertEqual(nformat(price, ','), '€ 1,23')
+
+    def test_small_decimal_with_decimal_pos(self):
+        """
+        Test that extremely small decimals with single significant digit
+        return '0.00...' instead of exponential notation when decimal_pos
+        is specified.
+        """
+        # Single significant digit - should return 0.00...
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=3), '0.000')
+        self.assertEqual(nformat(Decimal('5e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('9e-999'), '.', decimal_pos=5), '0.00000')
+
+        # Negative numbers
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('-5e-201'), '.', decimal_pos=3), '-0.000')
+
+        # Different separators
+        self.assertEqual(nformat(Decimal('1e-200'), ',', decimal_pos=2), '0,00')
+        self.assertEqual(nformat(Decimal('-1e-200'), ',', decimal_pos=3), '-0,000')
+
+        # decimal_pos=0
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=0), '-0')

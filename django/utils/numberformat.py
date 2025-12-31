@@ -29,8 +29,21 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
     if isinstance(number, Decimal):
         # Format values with more than 200 digits (an arbitrary cutoff) using
         # scientific notation to avoid high memory usage in {:f}'.format().
-        _, digits, exponent = number.as_tuple()
+        sign_indicator, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
+            # When decimal_pos is specified and the number is extremely small
+            # with only one significant digit (which would round to zero),
+            # return 0.000...0 instead of exponential notation.
+            if decimal_pos is not None and exponent < 0 and len(digits) == 1:
+                # For single-digit mantissa, check if it rounds to zero
+                # The number is mantissa * 10^exponent, e.g., 1 * 10^-200
+                # With decimal_pos, we can represent down to 10^(-decimal_pos)
+                if abs(exponent) > decimal_pos:
+                    # Number is too small to represent, return zero with sign
+                    sign = '-' if sign_indicator else ''
+                    int_part = '0'
+                    dec_part = decimal_sep + ('0' * decimal_pos) if decimal_pos else ''
+                    return sign + int_part + dec_part
             number = '{:e}'.format(number)
             coefficient, exponent = number.split('e')
             # Format the coefficient.
