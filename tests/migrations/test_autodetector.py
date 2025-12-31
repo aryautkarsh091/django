@@ -456,6 +456,14 @@ class AutodetectorTests(TestCase):
         "unique_together": {("parent", "knight")},
         "indexes": [models.Index(fields=["parent", "knight"], name='rabbit_circular_fk_index')],
     })
+    author_with_uuid_field = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("book_id", models.UUIDField(null=True, blank=True)),
+    ])
+    author_with_book_fk = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+    ])
 
     def repr_changes(self, changes, include_dependencies=False):
         output = ""
@@ -820,6 +828,22 @@ class AutodetectorTests(TestCase):
         self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
+
+    def test_alter_field_to_fk_dependency(self):
+        """
+        #24537 - Tests that altering a field to a FK adds a dependency on
+        the target model.
+        """
+        changes = self.get_changes(
+            [self.author_with_uuid_field, self.book],
+            [self.author_with_book_fk, self.book]
+        )
+        # Right number/type of migrations for testapp
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id", preserve_default=True)
+        # The AlterField operation in testapp should have a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
 
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
