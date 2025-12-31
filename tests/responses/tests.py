@@ -154,3 +154,18 @@ class HttpResponseTests(SimpleTestCase):
         cache.set('my-response-key', response)
         response = cache.get('my-response-key')
         self.assertEqual(response.content, b'0123456789')
+
+    def test_memoryview_content(self):
+        """HttpResponse should handle memoryview objects correctly."""
+        # Test with memoryview
+        response = HttpResponse(memoryview(b"My Content"))
+        self.assertEqual(response.content, b'My Content')
+
+        # Test with memoryview from bytearray
+        response = HttpResponse(memoryview(bytearray(b"Bytearray Content")))
+        self.assertEqual(response.content, b'Bytearray Content')
+
+        # Test that memoryview doesn't get converted to string representation
+        response = HttpResponse(memoryview(b"Test"))
+        self.assertNotIn(b'<memory at', response.content)
+        self.assertEqual(response.content, b'Test')
