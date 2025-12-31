@@ -21,6 +21,50 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Test that Engine.render_to_string() honors the autoescape attribute.
+        """
+        engine_autoescape_off = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        # With autoescape=False, HTML should not be escaped
+        self.assertEqual(
+            engine_autoescape_off.render_to_string('test_context.html', {'obj': '<b>test</b>'}),
+            'obj:<b>test</b>\n',
+        )
+        # Default engine has autoescape=True, so HTML should be escaped
+        self.assertEqual(
+            self.engine.render_to_string('test_context.html', {'obj': '<b>test</b>'}),
+            'obj:&lt;b&gt;test&lt;/b&gt;\n',
+        )
+
+    def test_autoescape_off_select_template(self):
+        """
+        Test that Engine.render_to_string() honors autoescape when selecting
+        from a list of templates.
+        """
+        engine_autoescape_off = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        # With autoescape=False and a list of templates, HTML should not be escaped
+        self.assertEqual(
+            engine_autoescape_off.render_to_string(
+                ['nonexistent.html', 'test_context.html'],
+                {'obj': '<b>test</b>'}
+            ),
+            'obj:<b>test</b>\n',
+        )
+
+    def test_autoescape_with_context_object(self):
+        """
+        Test backward compatibility: When a Context object is passed,
+        its autoescape setting should be preserved.
+        """
+        engine_autoescape_off = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        # Context with autoescape=True should override engine's autoescape=False
+        context = Context({'obj': '<b>test</b>'}, autoescape=True)
+        self.assertEqual(
+            engine_autoescape_off.render_to_string('test_context.html', context),
+            'obj:&lt;b&gt;test&lt;/b&gt;\n',
+        )
+
 
 class GetDefaultTests(SimpleTestCase):
 
