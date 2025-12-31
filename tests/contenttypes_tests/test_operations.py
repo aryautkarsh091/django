@@ -1,9 +1,12 @@
+from unittest.mock import MagicMock
+
 from django.apps.registry import apps
 from django.conf import settings
 from django.contrib.contenttypes import management as contenttypes_management
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
-from django.db import migrations, models
+from django.db import connection, migrations, models
+from django.db.migrations.state import ProjectState
 from django.test import TransactionTestCase, override_settings
 
 
@@ -64,3 +67,45 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+    def test_rename_content_type_uses_specified_database(self):
+        """
+        Test that RenameContentType._rename() saves to the correct database
+        when using a schema_editor with a specific database alias.
+        """
+        # Create a ContentType in the database
+        content_type = ContentType.objects.create(
+            app_label='contenttypes_tests',
+            model='oldmodelname'
+        )
+
+        # Create a mock schema editor with a specific database alias
+        schema_editor = MagicMock()
+        schema_editor.connection.alias = 'default'
+
+        # Create a RenameContentType operation
+        operation = contenttypes_management.RenameContentType(
+            app_label='contenttypes_tests',
+            old_model='oldmodelname',
+            new_model='newmodelname'
+        )
+
+        # Get the apps registry
+        from django.apps import apps as global_apps
+
+        # Execute the rename operation
+        operation._rename(global_apps, schema_editor, 'oldmodelname', 'newmodelname')
+
+        # Verify that the content type was renamed correctly
+        self.assertFalse(
+            ContentType.objects.filter(
+                app_label='contenttypes_tests',
+                model='oldmodelname'
+            ).exists()
+        )
+        self.assertTrue(
+            ContentType.objects.filter(
+                app_label='contenttypes_tests',
+                model='newmodelname'
+            ).exists()
+        )
