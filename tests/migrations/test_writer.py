@@ -61,6 +61,19 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    class InnerClass:
+        pass
+
+    class InnerClassField(models.CharField):
+        pass
+
+
+class DeconstructibleInstances:
+    def deconstruct(self):
+        return ('migrations.test_writer.DeconstructibleInstances', [], {})
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -726,10 +739,6 @@ class WriterTests(SimpleTestCase):
         # Yes, it doesn't make sense to use a class as a default for a
         # CharField. It does make sense for custom fields though, for example
         # an enumfield that takes the enum class as an argument.
-        class DeconstructibleInstances:
-            def deconstruct(self):
-                return ('DeconstructibleInstances', [], {})
-
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
         self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
 
@@ -747,3 +756,23 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested/inner classes.
+        """
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        self.assertEqual(string, 'migrations.test_writer.OuterClass.InnerClass')
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+    def test_serialize_inner_class_field(self):
+        """
+        Test serialization of fields that are inner classes.
+        """
+        field = OuterClass.InnerClassField(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        self.assertEqual(
+            string,
+            "migrations.test_writer.OuterClass.InnerClassField(max_length=20)"
+        )
+        self.assertEqual(imports, {'import migrations.test_writer'})
