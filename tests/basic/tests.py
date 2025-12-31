@@ -139,6 +139,73 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_when_pk_has_default(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        performs an UPDATE when the object already exists, even if
+        the pk field has a default value.
+
+        This is a regression test for the issue where Django 3.0+
+        incorrectly tries to INSERT instead of UPDATE when:
+        1. A model has a pk field with a default value
+        2. An instance is created with an explicit pk value that exists in DB
+        3. save() is called on that instance
+        """
+        # Create an object
+        s0 = PrimaryKeyWithDefault.objects.create()
+
+        # Create a new instance with the same pk
+        s1 = PrimaryKeyWithDefault(uuid=s0.uuid)
+
+        # This should perform an UPDATE, not an INSERT
+        # The _state.adding flag is True because the object was not loaded from DB,
+        # but since we've explicitly set a pk value, Django should check
+        # if the object exists before deciding INSERT vs UPDATE
+        s1.save()
+
+        # Should still only have one object in the database
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+    def test_save_with_explicit_pk_when_pk_has_default_does_insert_for_new(self):
+        """
+        Test that when saving a model instance with an explicit pk value
+        that doesn't exist in the database yet, it performs an INSERT.
+
+        This ensures the fix doesn't break the normal case of creating
+        a new object with an explicit pk value.
+        """
+        import uuid
+        # Create a new UUID that doesn't exist in DB
+        new_uuid = uuid.uuid4()
+
+        # Create instance with explicit pk that doesn't exist
+        s1 = PrimaryKeyWithDefault(uuid=new_uuid)
+        s1.save()
+
+        # Should have created the object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, new_uuid)
+
+    def test_loaded_object_save_behavior(self):
+        """
+        Objects loaded from the database should save correctly (UPDATE).
+        Even though pk_set_explicitly may be True for loaded objects,
+        the _state.adding flag is False which ensures correct UPDATE behavior.
+        """
+        # Create and save an object
+        s0 = PrimaryKeyWithDefault.objects.create()
+
+        # Load it from the database
+        s1 = PrimaryKeyWithDefault.objects.get(pk=s0.pk)
+
+        # _state.adding should be False for objects loaded from DB
+        # This is the key flag that determines INSERT vs UPDATE
+        self.assertFalse(s1._state.adding)
+
+        # Saving should work normally (UPDATE, not INSERT)
+        s1.save()
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

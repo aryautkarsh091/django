@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Track if the primary key was explicitly set during initialization.
+    # This is used to determine whether to skip UPDATE when pk has a default.
+    pk_set_explicitly = False
 
 
 class Model(metaclass=ModelBase):
@@ -433,6 +436,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key:
+                    self._state.pk_set_explicitly = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -440,6 +445,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key:
+                    self._state.pk_set_explicitly = True
                 kwargs.pop(field.name, None)
 
         # Now we're left with the unprocessed fields that *must* come from
@@ -460,11 +467,15 @@ class Model(metaclass=ModelBase):
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            if field.primary_key:
+                                self._state.pk_set_explicitly = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        if field.primary_key:
+                            self._state.pk_set_explicitly = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -494,6 +505,9 @@ class Model(metaclass=ModelBase):
                     if prop in property_names or opts.get_field(prop):
                         if kwargs[prop] is not _DEFERRED:
                             _setattr(self, prop, kwargs[prop])
+                            # Track if pk was set via the 'pk' property
+                            if prop == 'pk':
+                                self._state.pk_set_explicitly = True
                         del kwargs[prop]
                 except (AttributeError, FieldDoesNotExist):
                     pass
@@ -848,9 +862,12 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, if a primary key value was explicitly set, attempt an UPDATE
+        # first to check if the object exists.
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_set_explicitly and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
