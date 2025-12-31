@@ -1702,7 +1702,14 @@ class Query(BaseExpression):
         handle.
         """
         filter_lhs, filter_rhs = filter_expr
-        if isinstance(filter_rhs, F):
+        # If filter_rhs is an F expression, we need to convert it to an OuterRef
+        # so that it references the outer query from the subquery context.
+        # If it's a ResolvedOuterRef (meaning it was already an OuterRef from the user),
+        # we convert it back to OuterRef so it can be resolved again in the new subquery context.
+        from django.db.models.expressions import ResolvedOuterRef
+        if isinstance(filter_rhs, ResolvedOuterRef):
+            filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
+        elif isinstance(filter_rhs, F):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
@@ -1736,6 +1743,10 @@ class Query(BaseExpression):
                                   pk.get_col(alias))
             query.where.add(lookup, AND)
             query.external_aliases.add(alias)
+            # If the current query has external aliases (i.e., it's itself a subquery),
+            # propagate them to the nested subquery so that OuterRef in the nested
+            # subquery can reference the outermost query.
+            query.external_aliases.update(self.external_aliases)
 
         condition, needed_inner = self.build_filter(
             ('%s__in' % trimmed_prefix, query),

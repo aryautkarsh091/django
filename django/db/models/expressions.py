@@ -558,6 +558,26 @@ class ResolvedOuterRef(F):
             'only be used in a subquery.'
         )
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # ResolvedOuterRef should only be resolved when the query containing it
+        # is used as a subquery in an outer query. At that point, the subquery's
+        # where clause is resolved with the outer query as the context, and
+        # ResolvedOuterRef should resolve the field reference in that outer query.
+        # However, if resolve_expression is called in an intermediate context
+        # (e.g., when split_exclude creates a nested subquery), we should not
+        # resolve yet - we should return self to maintain the outer reference.
+        # The way to detect if we're in the right context is to check if the
+        # outer query (query parameter) is itself a subquery. If it is, then we're
+        # in an intermediate context and should not resolve yet.
+        is_subquery = getattr(query, 'subquery', False) if query else True
+        if query is None or is_subquery:
+            # We're being resolved in a subquery context, not the final outer query.
+            # Keep self as-is so it can be resolved later in the actual outer query.
+            return self
+        # Resolve in the outer query context
+        return super().resolve_expression(query, allow_joins, reuse, summarize, for_save, simple_col)
+
     def relabeled_clone(self, relabels):
         return self
 
