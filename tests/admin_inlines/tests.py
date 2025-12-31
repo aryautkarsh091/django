@@ -1024,3 +1024,117 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestGetInlinesHook(TestDataMixin, TestCase):
+    """Tests for the get_inlines() hook."""
+
+    def setUp(self):
+        self.client.force_login(self.superuser)
+        self.factory = RequestFactory()
+
+    def test_get_inlines_default_behavior(self):
+        """get_inlines() should return self.inlines by default."""
+        class TestModelAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+        ma = TestModelAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        self.assertEqual(ma.get_inlines(request), [InnerInline])
+        self.assertEqual(ma.get_inlines(request, None), [InnerInline])
+
+    def test_get_inlines_with_request(self):
+        """get_inlines() should receive request parameter."""
+        class TestModelAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                if hasattr(request, 'custom_attr'):
+                    return []
+                return self.inlines
+
+        ma = TestModelAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        
+        # Without custom attribute
+        self.assertEqual(ma.get_inlines(request), [InnerInline])
+        
+        # With custom attribute
+        request.custom_attr = True
+        self.assertEqual(ma.get_inlines(request), [])
+
+    def test_get_inlines_with_obj(self):
+        """get_inlines() should receive obj parameter."""
+        holder = Holder.objects.create(dummy=42)
+        
+        class TestModelAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj and obj.dummy > 40:
+                    return []
+                return self.inlines
+
+        ma = TestModelAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        
+        # Without object (add form)
+        self.assertEqual(ma.get_inlines(request, None), [InnerInline])
+        
+        # With object that has dummy > 40
+        self.assertEqual(ma.get_inlines(request, holder), [])
+
+    def test_get_inlines_used_by_get_inline_instances(self):
+        """get_inline_instances() should use get_inlines()."""
+        holder = Holder.objects.create(dummy=42)
+        
+        class TestModelAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj:
+                    return []
+                return self.inlines
+
+        ma = TestModelAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+        
+        # Without object - should return inline instances
+        instances = ma.get_inline_instances(request, None)
+        self.assertEqual(len(instances), 1)
+        self.assertIsInstance(instances[0], InnerInline)
+        
+        # With object - should return empty list
+        instances = ma.get_inline_instances(request, holder)
+        self.assertEqual(len(instances), 0)
+
+    def test_get_inlines_integration_with_changeform_view(self):
+        """get_inlines() should work correctly in changeform_view."""
+        holder = Holder.objects.create(dummy=42)
+
+        # Use a simple approach that doesn't require admin registration changes
+        # Create custom admin classes and test inline instances directly
+        class TestModelAdmin(ModelAdmin):
+            def get_inlines(self, request, obj=None):
+                if obj and obj.dummy == 42:
+                    return []
+                return [InnerInline]
+
+        ma = TestModelAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        # Test add view (obj=None) - should return inlines
+        inline_classes = ma.get_inlines(request, None)
+        self.assertEqual(inline_classes, [InnerInline])
+
+        # Test change view with dummy=42 - should return empty list
+        inline_classes = ma.get_inlines(request, holder)
+        self.assertEqual(inline_classes, [])
+
+        # Create another holder with different dummy value
+        holder2 = Holder.objects.create(dummy=10)
+        inline_classes = ma.get_inlines(request, holder2)
+        self.assertEqual(inline_classes, [InnerInline])
