@@ -59,3 +59,18 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class SelfRefModel(models.Model):
+    """Model with self-referencing foreign key for testing ordering."""
+    parent = models.ForeignKey('self', models.CASCADE, null=True, blank=True)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('-pk',)
+
+
+class RelatedToSelfRefModel(models.Model):
+    """Model related to SelfRefModel for testing ordering by _id field."""
+    self_ref = models.ForeignKey(SelfRefModel, models.CASCADE)
+    value = models.IntegerField()
