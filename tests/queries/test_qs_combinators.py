@@ -228,3 +228,75 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        # Regression test for bug where union queryset with ordering
+        # breaks when a derived queryset changes the select list.
+        # The issue was that ORDER BY expressions were being mutated in place,
+        # causing incorrect column position references on re-evaluation.
+        ReservedName.objects.create(name='a', order=1)
+        ReservedName.objects.create(name='b', order=2)
+        ReservedName.objects.create(name='c', order=3)
+        ReservedName.objects.create(name='d', order=4)
+
+        # Create a union queryset with ordering
+        qs = (
+            ReservedName.objects.filter(pk__in=[1, 2])
+            .union(ReservedName.objects.filter(pk__in=[3, 4]))
+            .order_by('order')
+        )
+
+        # First evaluation should work
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
+
+        # Create a derived queryset that changes the select list
+        # This used to cause the original queryset's ORDER BY expressions
+        # to reference incorrect column positions
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        derived_result = list(derived_qs)
+        self.assertEqual(len(derived_result), 4)
+
+        # Re-evaluating the original queryset should still work
+        # Previously this would raise:
+        # ProgrammingError: ORDER BY position X is not in select list
+        result2 = list(qs)
+        self.assertEqual(len(result2), 4)
+        # Results should be the same as the first evaluation
+        self.assertEqual(result1, result2)
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_ordering_and_derived_queryset(self):
+        # Ensure the fix for union also works for intersection
+        ReservedName.objects.create(name='a', order=1)
+        ReservedName.objects.create(name='b', order=2)
+        ReservedName.objects.create(name='c', order=3)
+
+        qs = (
+            ReservedName.objects.all()
+            .intersection(ReservedName.objects.filter(order__lte=2))
+            .order_by('order')
+        )
+        result1 = list(qs)
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        list(derived_qs)
+        result2 = list(qs)
+        self.assertEqual(result1, result2)
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_ordering_and_derived_queryset(self):
+        # Ensure the fix for union also works for difference
+        ReservedName.objects.create(name='a', order=1)
+        ReservedName.objects.create(name='b', order=2)
+        ReservedName.objects.create(name='c', order=3)
+
+        qs = (
+            ReservedName.objects.all()
+            .difference(ReservedName.objects.filter(order=2))
+            .order_by('order')
+        )
+        result1 = list(qs)
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        list(derived_qs)
+        result2 = list(qs)
+        self.assertEqual(result1, result2)
