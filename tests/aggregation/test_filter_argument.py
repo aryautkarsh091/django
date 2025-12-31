@@ -87,3 +87,26 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_filtered_distinct_count(self):
+        # Test Count with both distinct=True and filter parameter
+        agg = Count('book__authors', distinct=True, filter=Q(book__rating__gt=3))
+        result = Author.objects.aggregate(count=agg)
+        # The SQL should be: COUNT(DISTINCT CASE WHEN ... THEN ... END)
+        # not: COUNT(DISTINCTCASE WHEN ... THEN ... END)
+        self.assertIsInstance(result['count'], int)
+
+    def test_distinct_case_sql_generation(self):
+        # Verify that SQL is correctly generated with space between DISTINCT and CASE
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        agg = Count('book__authors', distinct=True, filter=Q(book__rating__gt=3))
+        with CaptureQueriesContext(connection) as ctx:
+            Author.objects.aggregate(count=agg)
+
+        # Check that the SQL contains 'DISTINCT CASE' with proper spacing
+        sql = ctx.captured_queries[0]['sql']
+        # The SQL should have proper spacing: "COUNT(DISTINCT CASE"
+        # and not malformed: "COUNT(DISTINCTCASE"
+        self.assertIn('DISTINCT CASE', sql.upper())
