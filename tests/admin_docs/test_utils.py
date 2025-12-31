@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst, replace_named_groups,
+    trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,70 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for the replace_named_groups function.
+    """
+
+    def test_basic_replacement(self):
+        """Test basic named group replacement."""
+        tests = [
+            (r'^(?P<a>\w+)/b', r'^<a>/b'),
+            (r'a/(?P<b>\w+)/c', r'a/<b>/c'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_trailing_named_group(self):
+        """
+        Test that named groups at the end of a pattern (without trailing
+        characters) are replaced correctly. Regression test for issue where
+        trailing groups were not being replaced.
+        """
+        tests = [
+            (r'a/b/(?P<c>\w+)', r'a/b/<c>'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)', r'^<a>/b/<c>'),
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)',
+             r'entries/<pk>/relationships/<related_field>'),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_complex_patterns(self):
+        """Test named groups with complex regex patterns."""
+        tests = [
+            (r'(?P<pk>[^/.]+)', r'<pk>'),
+            (r'^(?P<a>(x|y))/b', r'^<a>/b'),
+            (r'(?P<year>[0-9]{4})', r'<year>'),
+            (r'(?P<slug>[^/]+)', r'<slug>'),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_multiple_trailing_groups(self):
+        """Test multiple consecutive named groups at the end."""
+        pattern = r'^a/(?P<b>\w+)/(?P<c>\w+)'
+        expected = r'^a/<b>/<c>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_named_group_at_end_with_anchor(self):
+        """Test named group at end with a dollar sign anchor."""
+        pattern = r'^(?P<a>\w+)$'
+        expected = r'^<a>$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_no_named_groups(self):
+        """Test that patterns without named groups are unchanged."""
+        pattern = r'^a/b/c/$'
+        self.assertEqual(replace_named_groups(pattern), pattern)
+
+    def test_empty_pattern(self):
+        """Test that empty patterns are handled correctly."""
+        pattern = r''
+        self.assertEqual(replace_named_groups(pattern), pattern)
