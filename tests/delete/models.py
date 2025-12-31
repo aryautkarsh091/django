@@ -147,3 +147,17 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+# Models for testing fast delete query combination
+class Person(models.Model):
+    friends = models.ManyToManyField('self')
+
+
+class Author(models.Model):
+    pass
+
+
+class Article(models.Model):
+    created_by = models.ForeignKey(Author, models.CASCADE, related_name='created_articles')
+    updated_by = models.ForeignKey(Author, models.CASCADE, related_name='updated_articles')

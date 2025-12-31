@@ -1,9 +1,10 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
 from django.db import IntegrityError, connections, transaction
 from django.db.models import signals, sql
+from django.db.models.query_utils import Q
 
 
 class ProtectedError(IntegrityError):
@@ -280,6 +281,27 @@ class Collector:
                 return
         self.data = {model: self.data[model] for model in sorted_models}
 
+    def _combine_fast_deletes(self):
+        """
+        Combine multiple fast delete queries targeting the same table into
+        a single query with OR conditions to reduce database roundtrips.
+
+        Returns a list of (model, combined_qs_list) tuples where each
+        combined_qs_list contains querysets that should be deleted together.
+        """
+        # Group fast deletes by model and table
+        deletes_by_table = defaultdict(list)
+        for qs in self.fast_deletes:
+            model = qs.model
+            table = model._meta.db_table
+            deletes_by_table[(model, table)].append(qs)
+
+        # Return list of (model, querysets) for each unique table
+        result = []
+        for (model, table), qs_list in deletes_by_table.items():
+            result.append((model, qs_list))
+        return result
+
     def delete(self):
         # sort instance collections
         for model, instances in self.data.items():
@@ -309,10 +331,20 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+            # fast deletes - combine queries targeting the same table
+            for model, qs_list in self._combine_fast_deletes():
+                if len(qs_list) == 1:
+                    # Single query, no need to combine
+                    count = qs_list[0]._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple queries to the same table - combine with OR
+                    # Build a combined WHERE clause by ORing the individual clauses
+                    combined_qs = model._base_manager.using(self.using).none()
+                    for qs in qs_list:
+                        combined_qs = combined_qs | qs
+                    count = combined_qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
