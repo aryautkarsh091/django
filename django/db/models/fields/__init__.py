@@ -763,8 +763,11 @@ class Field(RegisterLookupMixin):
             if not getattr(cls, self.attname, None):
                 setattr(cls, self.attname, self.descriptor_class(self))
         if self.choices is not None:
-            setattr(cls, 'get_%s_display' % self.name,
-                    partialmethod(cls._get_FIELD_display, field=self))
+            # Don't override a get_FOO_display() method defined explicitly on
+            # this class.
+            if not hasattr(cls, 'get_%s_display' % self.name):
+                setattr(cls, 'get_%s_display' % self.name,
+                        partialmethod(cls._get_FIELD_display, field=self))
 
     def get_filter_kwargs_for_object(self, obj):
         """
@@ -1189,14 +1192,18 @@ class DateField(DateTimeCheckMixin, Field):
     def contribute_to_class(self, cls, name, **kwargs):
         super().contribute_to_class(cls, name, **kwargs)
         if not self.null:
-            setattr(
-                cls, 'get_next_by_%s' % self.name,
-                partialmethod(cls._get_next_or_previous_by_FIELD, field=self, is_next=True)
-            )
-            setattr(
-                cls, 'get_previous_by_%s' % self.name,
-                partialmethod(cls._get_next_or_previous_by_FIELD, field=self, is_next=False)
-            )
+            # Don't override get_next_by_FOO() and get_previous_by_FOO() methods
+            # defined explicitly on this class.
+            if not hasattr(cls, 'get_next_by_%s' % self.name):
+                setattr(
+                    cls, 'get_next_by_%s' % self.name,
+                    partialmethod(cls._get_next_or_previous_by_FIELD, field=self, is_next=True)
+                )
+            if not hasattr(cls, 'get_previous_by_%s' % self.name):
+                setattr(
+                    cls, 'get_previous_by_%s' % self.name,
+                    partialmethod(cls._get_next_or_previous_by_FIELD, field=self, is_next=False)
+                )
 
     def get_prep_value(self, value):
         value = super().get_prep_value(value)

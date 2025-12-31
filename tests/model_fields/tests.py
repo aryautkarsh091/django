@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, Foo, GetFieldDisplayOverrideModel, RenamedField,
+    VerboseNameField, Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -185,6 +185,18 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_FIELD_display(self):
+        """
+        get_FIELD_display() can be overridden.
+        """
+        instance = GetFieldDisplayOverrideModel(foo_bar='1')
+        # Without override, this would return 'foo'
+        # With override, it should return 'overridden'
+        self.assertEqual(instance.get_foo_bar_display(), 'overridden')
+        instance.foo_bar = '2'
+        # Should still return the overridden value
+        self.assertEqual(instance.get_foo_bar_display(), 'overridden')
 
 
 class GetChoicesTests(SimpleTestCase):
