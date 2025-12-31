@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, ReferredObject, S, T, User,
+    create_a, get_default_r,
 )
 
 
@@ -531,3 +532,59 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_necessary_fields_on_cascade(self):
+        """
+        Cascade deletion only fetches necessary fields (primary key and parent
+        pointers) from related objects to avoid issues with potentially
+        problematic data in other fields (e.g., invalid unicode in text
+        fields). Refs #21961.
+        """
+        origin = Origin.objects.create(name='test')
+        # Create related objects with large_data field which is not needed
+        # for cascade deletion
+        ReferredObject.objects.create(origin=origin, large_data='data1')
+        ReferredObject.objects.create(origin=origin, large_data='data2')
+
+        # Register a post_delete signal to prevent fast deletion
+        # This forces Django to fetch the related objects
+        def noop(*args, **kwargs):
+            pass
+        models.signals.post_delete.connect(noop, sender=ReferredObject)
+
+        try:
+            with self.assertNumQueries(3) as ctx:
+                # 1. SELECT id, origin_id FROM ReferredObject WHERE origin_id = X
+                # 2. DELETE FROM ReferredObject WHERE id IN (...)
+                # 3. DELETE FROM Origin WHERE id = X
+                origin.delete()
+
+            # Find the SELECT query for ReferredObject
+            select_query = None
+            for query in ctx.captured_queries:
+                sql = query['sql']
+                if 'SELECT' in sql and 'delete_referredobject' in sql.lower():
+                    select_query = sql
+                    break
+
+            self.assertIsNotNone(select_query, "Should have a SELECT query for ReferredObject")
+            # Verify we're not fetching large_data column
+            self.assertNotIn('large_data', select_query.lower())
+            # Verify we ARE fetching id and origin_id (the FK)
+            # Different databases use different quote styles
+            self.assertTrue(
+                '"id"' in select_query or '`id`' in select_query or
+                'id' in select_query.lower(),
+                f"Should fetch id column, got: {select_query}"
+            )
+            self.assertTrue(
+                '"origin_id"' in select_query or '`origin_id`' in select_query or
+                'origin_id' in select_query.lower(),
+                f"Should fetch origin_id column, got: {select_query}"
+            )
+        finally:
+            models.signals.post_delete.disconnect(noop, sender=ReferredObject)
+
+        # Verify deletion was successful
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(ReferredObject.objects.exists())

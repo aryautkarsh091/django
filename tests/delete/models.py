@@ -126,3 +126,14 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    name = models.CharField(max_length=100)
+
+
+class ReferredObject(models.Model):
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    # This text field is intentionally not needed for deletion,
+    # but would be fetched in the old implementation
+    large_data = models.TextField()
