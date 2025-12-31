@@ -138,6 +138,22 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value, converting enum members to their values.
+        """
+        import enum
+        # Convert enum members to their values for consistency
+        if isinstance(value, enum.Enum):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
+    def __delete__(self, instance):
+        """
+        Delete the field value from the instance.
+        """
+        del instance.__dict__[self.field.attname]
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

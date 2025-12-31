@@ -4,9 +4,11 @@ import ipaddress
 import uuid
 
 from django.db import models
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
+
+from .models import IntegerChoiceModel, TextChoiceModel
 
 
 class Suit(models.IntegerChoices):
@@ -251,3 +253,93 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoiceFieldTests(TestCase):
+    """
+    Tests for TextChoices and IntegerChoices used with model fields.
+    Verifies that field values have consistent types whether created
+    in Python or retrieved from the database.
+    """
+
+    def test_textchoices_field_created_value_is_str(self):
+        """
+        When creating an instance with a TextChoices enum member,
+        the field value should be a str, not the enum member.
+        """
+        obj = TextChoiceModel.objects.create(text_field=TextChoiceModel.TextEnum.FIRST)
+        # The value should be a plain str
+        self.assertIsInstance(obj.text_field, str)
+        self.assertEqual(obj.text_field, "first")
+        # str() should return the value, not the enum representation
+        self.assertEqual(str(obj.text_field), "first")
+
+    def test_textchoices_field_retrieved_value_is_str(self):
+        """
+        When retrieving an instance from the database,
+        the field value should be a str.
+        """
+        TextChoiceModel.objects.create(text_field=TextChoiceModel.TextEnum.FIRST)
+        obj = TextChoiceModel.objects.last()
+        # The value should be a plain str
+        self.assertIsInstance(obj.text_field, str)
+        self.assertEqual(obj.text_field, "first")
+        # str() should return the value
+        self.assertEqual(str(obj.text_field), "first")
+
+    def test_textchoices_field_consistency(self):
+        """
+        Field values should be consistent whether created or retrieved.
+        """
+        created_obj = TextChoiceModel.objects.create(text_field=TextChoiceModel.TextEnum.SECOND)
+        retrieved_obj = TextChoiceModel.objects.last()
+
+        # Both should have the same type
+        self.assertEqual(type(created_obj.text_field), type(retrieved_obj.text_field))
+        # Both should be str
+        self.assertIsInstance(created_obj.text_field, str)
+        self.assertIsInstance(retrieved_obj.text_field, str)
+        # Both should have the same value
+        self.assertEqual(created_obj.text_field, retrieved_obj.text_field)
+        self.assertEqual(str(created_obj.text_field), str(retrieved_obj.text_field))
+
+    def test_integerchoices_field_created_value_is_int(self):
+        """
+        When creating an instance with an IntegerChoices enum member,
+        the field value should be an int, not the enum member.
+        """
+        obj = IntegerChoiceModel.objects.create(int_field=IntegerChoiceModel.IntEnum.ONE)
+        # The value should be a plain int
+        self.assertIsInstance(obj.int_field, int)
+        self.assertEqual(obj.int_field, 1)
+        # str() should return the string representation of the int value
+        self.assertEqual(str(obj.int_field), "1")
+
+    def test_integerchoices_field_retrieved_value_is_int(self):
+        """
+        When retrieving an instance from the database,
+        the field value should be an int.
+        """
+        IntegerChoiceModel.objects.create(int_field=IntegerChoiceModel.IntEnum.ONE)
+        obj = IntegerChoiceModel.objects.last()
+        # The value should be a plain int
+        self.assertIsInstance(obj.int_field, int)
+        self.assertEqual(obj.int_field, 1)
+        # str() should return the string representation of the int value
+        self.assertEqual(str(obj.int_field), "1")
+
+    def test_integerchoices_field_consistency(self):
+        """
+        Field values should be consistent whether created or retrieved.
+        """
+        created_obj = IntegerChoiceModel.objects.create(int_field=IntegerChoiceModel.IntEnum.TWO)
+        retrieved_obj = IntegerChoiceModel.objects.last()
+
+        # Both should have the same type
+        self.assertEqual(type(created_obj.int_field), type(retrieved_obj.int_field))
+        # Both should be int
+        self.assertIsInstance(created_obj.int_field, int)
+        self.assertIsInstance(retrieved_obj.int_field, int)
+        # Both should have the same value
+        self.assertEqual(created_obj.int_field, retrieved_obj.int_field)
+        self.assertEqual(str(created_obj.int_field), str(retrieved_obj.int_field))
