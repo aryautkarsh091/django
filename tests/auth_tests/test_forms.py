@@ -276,6 +276,15 @@ class UserCreationFormTest(TestDataMixin, TestCase):
             with self.subTest(field_name=field_name, autocomplete=autocomplete):
                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
 
+    def test_username_field_maxlength_attribute(self):
+        """Test that the username field in ModelForms renders with maxlength."""
+        form = UserCreationForm()
+        # The default User model has a max_length of 150 for username
+        self.assertEqual(form.fields['username'].max_length, 150)
+        # Check that the maxlength attribute is present in the widget's HTML output
+        html = form['username'].as_widget()
+        self.assertIn('maxlength="150"', html)
+
 
 # To verify that the login form rejects inactive users, use an authentication
 # backend that allows them.
@@ -512,6 +521,23 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         for field_name, autocomplete in tests:
             with self.subTest(field_name=field_name, autocomplete=autocomplete):
                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
+
+    def test_username_field_maxlength_attribute(self):
+        """Test that the username field renders with a maxlength HTML attribute."""
+        form = AuthenticationForm()
+        # The default User model has a max_length of 150 for username
+        self.assertEqual(form.fields['username'].max_length, 150)
+        # Check that the maxlength attribute is present in the widget's HTML output
+        html = form['username'].as_widget()
+        self.assertIn('maxlength="150"', html)
+
+    @override_settings(AUTH_USER_MODEL='auth_tests.CustomEmailField')
+    def test_username_field_maxlength_attribute_custom_user(self):
+        """Test that the username field maxlength attribute respects the custom user model."""
+        form = AuthenticationForm()
+        self.assertEqual(form.fields['username'].max_length, 255)
+        html = form['username'].as_widget()
+        self.assertIn('maxlength="255"', html)
 
 
 class SetPasswordFormTest(TestDataMixin, TestCase):
