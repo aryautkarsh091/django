@@ -113,3 +113,54 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_input_type(self):
+        """
+        Query.resolve_lookup_value() should preserve the input iterable type
+        (list or tuple) instead of always coercing to tuple.
+        Regression test for issue where list values were converted to tuples,
+        breaking field types that depend on exact type matching (e.g., PickledField).
+        """
+        query = Query(Author)
+
+        # Test with list - should preserve list type
+        input_list = ['a', 'b', 'c']
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, ['a', 'b', 'c'])
+
+        # Test with tuple - should preserve tuple type
+        input_tuple = ('x', 'y', 'z')
+        result = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, ('x', 'y', 'z'))
+
+        # Test with list containing F() expressions
+        input_list_with_f = [F('num'), 'value', F('id')]
+        result = query.resolve_lookup_value(
+            input_list_with_f, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+
+        # Test with tuple containing F() expressions
+        input_tuple_with_f = (F('num'), 'value', F('id'))
+        result = query.resolve_lookup_value(
+            input_tuple_with_f, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
+
+        # Test with empty list and tuple
+        self.assertIsInstance(
+            query.resolve_lookup_value([], None, True, False),
+            list
+        )
+        self.assertIsInstance(
+            query.resolve_lookup_value((), None, True, False),
+            tuple
+        )
