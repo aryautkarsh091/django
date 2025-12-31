@@ -2245,6 +2245,51 @@ class SchemaTests(TransactionTestCase):
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
 
+    def test_remove_index_together_when_unique_together_exists(self):
+        """
+        Removing an index_together shouldn't affect a unique_together on the
+        same fields. Regression test for #29092.
+        """
+        # Create the model with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(Tag)
+        # Add both unique_together and index_together on the same fields
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [], [('slug', 'title')])
+            editor.alter_index_together(Tag, [], [('slug', 'title')])
+        # Ensure both constraints exist
+        constraints = self.get_constraints('schema_tag')
+        # Find the unique constraint
+        unique_constraint = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraint), 1)
+        # Find non-unique indexes
+        non_unique_indexes = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(non_unique_indexes), 1)
+        # Remove the index_together, leaving unique_together intact
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Tag, [('slug', 'title')], [])
+        # Ensure the unique constraint still exists but the non-unique index is gone
+        constraints = self.get_constraints('schema_tag')
+        unique_constraint = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraint), 1)
+        non_unique_indexes = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'title'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(non_unique_indexes), 0)
+        # Clean up
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Tag, [('slug', 'title')], [])
+
     @isolate_apps('schema')
     def test_db_table(self):
         """
