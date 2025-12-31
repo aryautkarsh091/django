@@ -893,6 +893,45 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_allows_builtin_lookups(self):
+        """Test that ordering can use built-in lookups like isnull."""
+        class Model(models.Model):
+            test = models.CharField(max_length=100, null=True)
+
+            class Meta:
+                ordering = ('test__isnull',)
+
+        self.assertEqual(Model.check(), [])
+
+    def test_ordering_allows_related_field_builtin_lookups(self):
+        """Test that ordering can use built-in lookups on related fields."""
+        class Parent(models.Model):
+            name = models.CharField(max_length=100, null=True)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
+
+            class Meta:
+                ordering = ('parent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_allows_nested_related_field_builtin_lookups(self):
+        """Test that ordering can use built-in lookups on nested related fields."""
+        class GrandParent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grandparent = models.ForeignKey(GrandParent, models.CASCADE, null=True)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grandparent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
