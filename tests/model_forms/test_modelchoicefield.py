@@ -353,3 +353,44 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_no_empty_label_when_required(self):
+        """
+        RadioSelect widget for required ModelChoiceField should not include
+        an empty label because radio buttons have an inherent unfilled state.
+        """
+        # Test with widget as an instance
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=True,
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.widget.choices)
+        # Should not have empty option
+        self.assertEqual(len(choices), 3)
+        self.assertNotIn(('', '---------'), choices)
+
+        # Test with widget as a class
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True,
+        )
+        self.assertIsNone(field.empty_label)
+
+    def test_radioselect_empty_label_when_not_required(self):
+        """
+        RadioSelect widget for optional ModelChoiceField should include
+        an empty label for consistency with other widgets.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect(),
+            required=False,
+        )
+        self.assertEqual(field.empty_label, '---------')
+        choices = list(field.widget.choices)
+        # Should have empty option
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
