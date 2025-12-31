@@ -23,15 +23,15 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ModelB, ModelC, ModelD, ModelWithFilterableAttribute, MyObject,
+    NamedCategory, Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    ReferencingModel, Related, RelatedIndividual, RelatedObject, Report,
+    ReportComment, ReservedName, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,71 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ModelWithFilterableAttributeTests(TestCase):
+    """Test that models with 'filterable' attribute can be used in filters."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.obj1 = ModelWithFilterableAttribute.objects.create(
+            name="obj1", filterable=False
+        )
+        cls.obj2 = ModelWithFilterableAttribute.objects.create(
+            name="obj2", filterable=True
+        )
+        cls.ref1 = ReferencingModel.objects.create(reference=cls.obj1)
+        cls.ref2 = ReferencingModel.objects.create(reference=cls.obj2)
+
+    def test_filter_with_filterable_false_instance(self):
+        """Filtering with a model instance that has filterable=False should work."""
+        # This should not raise NotSupportedError
+        refs = ReferencingModel.objects.filter(reference=self.obj1)
+        self.assertEqual(refs.count(), 1)
+        self.assertEqual(refs.first().reference, self.obj1)
+
+    def test_filter_with_filterable_true_instance(self):
+        """Filtering with a model instance that has filterable=True should work."""
+        refs = ReferencingModel.objects.filter(reference=self.obj2)
+        self.assertEqual(refs.count(), 1)
+        self.assertEqual(refs.first().reference, self.obj2)
+
+    def test_filter_by_filterable_field_value(self):
+        """Filtering by the filterable field value should work."""
+        objs = ModelWithFilterableAttribute.objects.filter(filterable=False)
+        self.assertEqual(objs.count(), 1)
+        self.assertEqual(objs.first(), self.obj1)
+
+        objs = ModelWithFilterableAttribute.objects.filter(filterable=True)
+        self.assertEqual(objs.count(), 1)
+        self.assertEqual(objs.first(), self.obj2)
+
+    def test_filter_with_multiple_conditions(self):
+        """Test filtering with multiple conditions including filterable attribute."""
+        refs = ReferencingModel.objects.filter(
+            reference=self.obj1,
+            reference__filterable=False
+        )
+        self.assertEqual(refs.count(), 1)
+        self.assertEqual(refs.first().reference, self.obj1)
+
+    def test_exclude_with_filterable_attribute(self):
+        """Test exclude() with model instance having filterable attribute."""
+        refs = ReferencingModel.objects.exclude(reference=self.obj1)
+        self.assertEqual(refs.count(), 1)
+        self.assertEqual(refs.first().reference, self.obj2)
+
+    def test_filter_with_q_objects(self):
+        """Test filtering with Q objects and model instances with filterable attribute."""
+        from django.db.models import Q
+        refs = ReferencingModel.objects.filter(
+            Q(reference=self.obj1) | Q(reference=self.obj2)
+        )
+        self.assertEqual(refs.count(), 2)
+
+        # Filter with Q and check specific value
+        refs = ReferencingModel.objects.filter(
+            Q(reference=self.obj1) & Q(reference__filterable=False)
+        )
+        self.assertEqual(refs.count(), 1)
+        self.assertEqual(refs.first().reference, self.obj1)
