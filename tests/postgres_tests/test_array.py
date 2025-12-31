@@ -1130,3 +1130,22 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_list_with_initial_data(self):
+        """
+        Test that SplitArrayWidget with CheckboxInput correctly handles
+        initial data with mixed True/False values. This tests the fix for
+        the bug where CheckboxInput.get_context() modifies the attrs dict,
+        causing all subsequent checkboxes to be checked after the first True.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Test with alternating True/False values
+        context = widget.get_context('field', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertEqual(subwidgets[2]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
