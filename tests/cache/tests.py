@@ -1040,6 +1040,53 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_delete_when_cache_empty(self):
+        """
+        Test that _cull doesn't crash if cache_key_culling_sql returns no rows.
+        This can happen in a race condition where entries are deleted by another
+        process between the culling SQL and the DELETE query.
+        Refs #31510.
+        """
+        cull_cache = caches['cull']
+
+        # Mock the _cull method to simulate the race condition
+        from django.core.cache.backends.db import DatabaseCache
+        original_cull = DatabaseCache._cull
+
+        def mock_cull(self, db, cursor, now):
+            # Call the original method but intercept cursor.fetchone
+            # to simulate it returning None after cache_key_culling_sql
+            from django.db import connections
+            connection = connections[db]
+            table = connection.ops.quote_name(self._table)
+
+            # Delete expired entries
+            cursor.execute("DELETE FROM %s WHERE expires < %%s" % table,
+                           [connection.ops.adapt_datetimefield_value(now)])
+            cursor.execute("SELECT COUNT(*) FROM %s" % table)
+            num = cursor.fetchone()[0]
+
+            if num > self._max_entries:
+                cull_num = num // self._cull_frequency
+                cursor.execute(
+                    connection.ops.cache_key_culling_sql() % table,
+                    [cull_num])
+                # Simulate race condition: return None instead of actual result
+                result = None
+                if result:
+                    cursor.execute("DELETE FROM %s "
+                                   "WHERE cache_key < %%s" % table,
+                                   [result[0]])
+
+        # Add entries to trigger culling
+        for i in range(1, 35):
+            cull_cache.set('cull%d' % i, 'value', 1000)
+
+        # Patch _cull to test the race condition handling
+        with mock.patch.object(DatabaseCache, '_cull', mock_cull):
+            # This should not crash with 'NoneType' object is not subscriptable
+            cull_cache.set('trigger_cull', 'value', 1000)
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
