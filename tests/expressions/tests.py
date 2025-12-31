@@ -61,6 +61,36 @@ class BasicExpressionsTests(TestCase):
         )
         self.assertEqual(companies['result'], 2395)
 
+    def test_expression_wrapper_with_value_in_group_by(self):
+        """
+        Test that ExpressionWrapper wrapping a Value (constant) is not
+        incorrectly included in the GROUP BY clause.
+        Regression test for ticket #XXXXX.
+        """
+        # Direct Value should not be in GROUP BY
+        qs1 = Company.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # ExpressionWrapper wrapping Value should also not be in GROUP BY
+        expr = Value(3, output_field=IntegerField())
+        wrapped_expr = ExpressionWrapper(expr, output_field=IntegerField())
+        qs2 = Company.objects.annotate(
+            expr_res=wrapped_expr
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # Both queries should execute successfully and return the same results
+        result1 = list(qs1.order_by('name'))
+        result2 = list(qs2.order_by('name'))
+
+        self.assertEqual(len(result1), 3)
+        self.assertEqual(len(result2), 3)
+        self.assertEqual(result1, result2)
+
+        # Check that the constant value is in all results
+        for result in result2:
+            self.assertEqual(result['expr_res'], 3)
+
     def test_annotate_values_filter(self):
         companies = Company.objects.annotate(
             foo=RawSQL('%s', ['value']),
