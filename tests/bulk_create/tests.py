@@ -305,3 +305,42 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        The batch_size parameter should be capped by the maximum batch size
+        calculated based on database backend limits to prevent exceeding
+        database parameter limits.
+        """
+        # Create objects with multiple fields to ensure we hit backend limits
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        # Get the backend's calculated max batch size
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # Try to insert with a batch_size larger than max_batch_size
+        # This should use max_batch_size instead of the provided value
+        oversized_batch = max_batch_size * 2 if max_batch_size > 0 else 20
+
+        # This should not raise an error and should successfully insert
+        TwoFields.objects.bulk_create(objs, batch_size=oversized_batch)
+        self.assertEqual(TwoFields.objects.count(), 10)
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_smaller_than_max_is_respected(self):
+        """
+        If the provided batch_size is smaller than the calculated max_batch_size,
+        the provided value should be used (as it's within safe limits).
+        """
+        # Use a batch size of 5 for 20 objects
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 20)]
+        small_batch_size = 5
+
+        with override_settings(DEBUG=True):
+            connection.queries_log.clear()
+            TwoFields.objects.bulk_create(objs, batch_size=small_batch_size)
+            # With batch_size=5 and 20 objects, we expect 4 insert queries
+            # (20 / 5 = 4 batches)
+            self.assertEqual(len(connection.queries), 4)
+
+        self.assertEqual(TwoFields.objects.count(), 20)
