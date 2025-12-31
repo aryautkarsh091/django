@@ -79,6 +79,50 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_and_generates_simple_col(self):
+        """
+        Test that CheckConstraint with OR and AND clauses generates SQL
+        without fully qualified table names (which break on SQLite/Oracle).
+
+        When a CheckConstraint contains nested Q objects with OR and AND
+        operators, the SQL should use simple column names (e.g. "price")
+        not fully qualified names (e.g. "table"."price").
+
+        On SQLite and Oracle, table alterations that use fully qualified
+        names in CHECK constraints will fail because the constraint is
+        evaluated after table renaming, causing "no such column" errors.
+
+        Regression test for #30408.
+        """
+        # Create a constraint with OR and AND clauses
+        # This mimics: Q(flag=True, field__isnull=False) | Q(flag=False)
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=10, discounted_price__isnull=False) | models.Q(price__lte=10),
+            name='test_or_and_constraint'
+        )
+
+        # Get the constraint SQL using a separate connection to avoid transaction issues
+        from django.db import connections
+        test_connection = connections[connection.alias]
+
+        # Create a schema editor for SQL generation
+        schema_editor = test_connection.schema_editor(collect_sql=True)
+        schema_editor.connection = test_connection
+
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+
+        # The SQL should NOT contain table name prefixes
+        table_name = Product._meta.db_table
+        # The bug would produce SQL like:
+        #   (("constraints_product"."discounted_price" IS NOT NULL AND
+        #     "constraints_product"."price" > 10) OR "price" <= 10)
+        # The correct SQL should be:
+        #   (("discounted_price" IS NOT NULL AND "price" > 10) OR "price" <= 10)
+        self.assertNotIn(f'"{table_name}".', check_sql,
+                        f"Constraint SQL should not contain table name prefix: {check_sql}")
+        self.assertNotIn(f'{table_name}.', check_sql,
+                        f"Constraint SQL should not contain unquoted table name prefix: {check_sql}")
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
