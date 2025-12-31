@@ -61,6 +61,23 @@ class DecimalFieldTest(FormFieldAssertionsMixin, SimpleTestCase):
             with self.subTest(value=value), self.assertRaisesMessage(ValidationError, "'Enter a number.'"):
                 f.clean(value)
 
+    def test_decimalfield_invalid_types(self):
+        """
+        DecimalField should raise ValidationError for invalid types like dict
+        and list.
+        """
+        f = DecimalField(max_digits=4, decimal_places=2)
+        msg = "'Enter a number.'"
+        # Test with dict
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.clean({'key': 'value'})
+        # Test with list
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.clean([1, 2, 3])
+        # Test with set
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.clean({1, 2, 3})
+
     def test_decimalfield_2(self):
         f = DecimalField(max_digits=4, decimal_places=2, required=False)
         self.assertIsNone(f.clean(''))
