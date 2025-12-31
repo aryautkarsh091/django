@@ -391,6 +391,43 @@ class AggregateTestCase(TestCase):
         vals = Book.objects.aggregate(Count("rating", distinct=True))
         self.assertEqual(vals, {"rating__count": 4})
 
+    def test_distinct_aggregates(self):
+        # Test Avg with distinct
+        # Without distinct, duplicates are included
+        vals = Book.objects.aggregate(Avg("rating"))
+        self.assertEqual(vals, {"rating__avg": Approximate(4.08, places=2)})
+
+        # With distinct, only unique values are averaged
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        # Distinct ratings are: 3.0, 4.0, 4.5, 5.0
+        # Average = (3.0 + 4.0 + 4.5 + 5.0) / 4 = 4.125
+        self.assertEqual(vals, {"rating__avg": 4.125})
+
+        # Test Sum with distinct
+        # Create books with duplicate prices to test distinct
+        vals = Book.objects.aggregate(Sum("price"))
+        self.assertEqual(vals, {"price__sum": Decimal("270.27")})
+
+        # With distinct - only unique prices are summed
+        vals = Book.objects.aggregate(Sum("price", distinct=True))
+        # Distinct prices: 23.09, 29.69, 30.00, 75.00, 82.80
+        # Sum = 240.58
+        self.assertEqual(vals, {"price__sum": Decimal("240.58")})
+
+        # Test Max with distinct (should produce same result with or without distinct)
+        vals = Book.objects.aggregate(Max("rating"))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+        # Test Min with distinct (should produce same result with or without distinct)
+        vals = Book.objects.aggregate(Min("rating"))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
     def test_count_star(self):
         with self.assertNumQueries(1) as ctx:
             Book.objects.aggregate(n=Count("*"))
