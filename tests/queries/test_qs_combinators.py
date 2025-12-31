@@ -124,6 +124,63 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    def test_union_multiple_values_list(self):
+        # Test that calling values_list() multiple times with different fields
+        # returns the correct columns each time.
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two fields
+        result = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with one field - should return only that field
+        result = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
+        # Third call with different fields
+        result = qs1.union(qs1).values_list('name').get()
+        self.assertEqual(result, ('a',))
+
+    def test_union_multiple_values(self):
+        # Test that calling values() multiple times with different fields
+        # returns the correct columns each time.
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two fields
+        result = qs1.union(qs1).values('name', 'order').get()
+        self.assertEqual(result, {'name': 'a', 'order': 2})
+        # Second call with one field - should return only that field
+        result = qs1.union(qs1).values('order').get()
+        self.assertEqual(result, {'order': 2})
+        # Third call with different fields
+        result = qs1.union(qs1).values('name').get()
+        self.assertEqual(result, {'name': 'a'})
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_values_list(self):
+        # Test that calling values_list() multiple times with different fields
+        # returns the correct columns each time.
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two fields
+        result = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with one field - should return only that field
+        result = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_values_list(self):
+        # Test that calling values_list() multiple times with different fields
+        # returns the correct columns each time.
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        # First call with two fields
+        result = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with one field - should return only that field
+        result = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result, (2,))
+
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
             count=Value(0, IntegerField()),
