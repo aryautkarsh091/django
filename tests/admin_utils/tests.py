@@ -204,6 +204,35 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_value([1, 2, 'buckle', 'my', 'shoe'], self.empty_value)
         self.assertEqual(display_value, '1, 2, buckle, my, shoe')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        from django.forms.fields import InvalidJSONInput
+
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test string', '"test string"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+        ]
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected)
+
+        # None should return the empty value display
+        display_value = display_for_field(None, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # InvalidJSONInput should be returned as-is
+        invalid_input = InvalidJSONInput('invalid json')
+        display_value = display_for_field(invalid_input, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, invalid_input)
+
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_list_display_for_value_boolean(self):
         self.assertEqual(
