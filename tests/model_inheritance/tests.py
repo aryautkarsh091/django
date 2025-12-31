@@ -522,3 +522,50 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+@isolate_apps('model_inheritance')
+class MultipleOneToOneFieldTests(SimpleTestCase):
+    def test_multiple_o2o_with_explicit_parent_link_first(self):
+        """
+        When a model has multiple OneToOneFields to the same parent model,
+        the field with parent_link=True should be used as the parent link
+        regardless of field definition order (parent_link field first).
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT
+            )
+
+        # Should not raise ImproperlyConfigured
+        # The document_ptr field should be the parent link
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+
+    def test_multiple_o2o_with_explicit_parent_link_last(self):
+        """
+        When a model has multiple OneToOneFields to the same parent model,
+        the field with parent_link=True should be used as the parent link
+        regardless of field definition order (parent_link field last).
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # Should not raise ImproperlyConfigured
+        # The document_ptr field should be the parent link
+        self.assertTrue(Picking._meta.parents[Document].remote_field.parent_link)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
