@@ -209,6 +209,55 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_required_mutually_exclusive_group(self):
+        """
+        When passing options from a required mutually exclusive group to
+        call_command(), the command should execute without errors.
+        """
+        out = StringIO()
+        # Test with shop_id
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='test_shop', stdout=out)
+        self.assertIn('shop_name=test_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_as_string_args(self):
+        """
+        Calling call_command with string arguments (like '--shop-id=1')
+        should work for mutually exclusive groups.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_missing(self):
+        """
+        Calling call_command without providing any argument from a required
+        mutually exclusive group should raise CommandError.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', stdout=StringIO())
+
+    def test_call_command_with_multiple_mutually_exclusive_groups(self):
+        """
+        When a command has multiple mutually exclusive groups (one required,
+        one optional), call_command should work correctly with kwargs.
+        """
+        out = StringIO()
+        # Test with required group argument only
+        management.call_command('mutually_exclusive_multiple', foo='value1', stdout=out)
+        self.assertIn('foo=value1', out.getvalue())
+
+        # Test with required group and optional group
+        out = StringIO()
+        management.call_command('mutually_exclusive_multiple', bar='value2', baz='value3', stdout=out)
+        self.assertIn('bar=value2', out.getvalue())
+        self.assertIn('baz=value3', out.getvalue())
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)
