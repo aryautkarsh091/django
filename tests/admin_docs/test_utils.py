@@ -44,6 +44,30 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_first_line_not_empty(self):
+        """Test docstrings with text on the first line."""
+        # Test case from the bug report
+        docstring = """test tests something.
+        """
+        expected = "test tests something."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_first_line_with_content(self):
+        """Test docstrings with text on first line and additional content."""
+        docstring = """Summary line.
+
+        Detailed description here.
+        More details.
+        """
+        expected = "Summary line.\n\nDetailed description here.\nMore details."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test single-line docstrings."""
+        docstring = """Single line docstring."""
+        expected = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring), expected)
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
