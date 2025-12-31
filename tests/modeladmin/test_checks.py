@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, NoneDescriptorTestModel, PositionLikeTestModel, Song, User,
+    ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +509,27 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_field_accessible_only_via_instance(self):
+        """
+        Regression test for #30511 -- Fields that raise AttributeError when
+        accessed on the model class (like django-positions PositionField) but
+        are valid model fields should not raise admin.E108.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('number', 'order')
+
+        self.assertIsValid(TestModelAdmin, PositionLikeTestModel)
+
+    def test_field_descriptor_returning_none(self):
+        """
+        Regression test for #28490 -- Fields with descriptors that return None
+        when accessed on the model class should not raise admin.E108.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'none_field')
+
+        self.assertIsValid(TestModelAdmin, NoneDescriptorTestModel)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

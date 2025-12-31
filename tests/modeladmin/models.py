@@ -2,6 +2,30 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that uses a descriptor which raises an exception
+    when accessed on the model class (simulating django-positions PositionField).
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # When accessed on model class, raise an exception
+            raise AttributeError("DescriptorField is only accessible via model instance")
+        return super().__get__(instance, owner)
+
+
+class NoneReturningDescriptorField(models.IntegerField):
+    """
+    A custom field that returns None when accessed on the model class
+    (regression test for bug #28490).
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # When accessed on model class, return None
+            return None
+        return super().__get__(instance, owner)
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -52,3 +76,20 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class PositionLikeTestModel(models.Model):
+    """
+    Test model with a descriptor field that simulates django-positions PositionField behavior.
+    """
+    number = models.IntegerField(default=0)
+    order = DescriptorField()
+
+
+class NoneDescriptorTestModel(models.Model):
+    """
+    Test model with a descriptor field that returns None when accessed on the model class.
+    Regression test for bug #28490.
+    """
+    name = models.CharField(max_length=100)
+    none_field = NoneReturningDescriptorField()
