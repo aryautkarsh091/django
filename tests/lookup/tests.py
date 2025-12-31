@@ -194,6 +194,69 @@ class LookupTests(TestCase):
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
 
+    def test_in_bulk_with_unique_constraint(self):
+        from .models import ArticleWithUniqueConstraint
+        from datetime import datetime
+
+        # Create test articles with unique slugs via UniqueConstraint
+        article1 = ArticleWithUniqueConstraint.objects.create(
+            headline='Article 1',
+            slug='article-1',
+            pub_date=datetime(2020, 1, 1)
+        )
+        article2 = ArticleWithUniqueConstraint.objects.create(
+            headline='Article 2',
+            slug='article-2',
+            pub_date=datetime(2020, 1, 2)
+        )
+        article3 = ArticleWithUniqueConstraint.objects.create(
+            headline='Article 3',
+            slug='article-3',
+            pub_date=datetime(2020, 1, 3)
+        )
+
+        # Test in_bulk with field that has UniqueConstraint
+        result = ArticleWithUniqueConstraint.objects.in_bulk(
+            ['article-1', 'article-2', 'article-3'],
+            field_name='slug'
+        )
+        self.assertEqual(
+            result,
+            {
+                'article-1': article1,
+                'article-2': article2,
+                'article-3': article3,
+            }
+        )
+
+        # Test without id_list
+        result_all = ArticleWithUniqueConstraint.objects.in_bulk(field_name='slug')
+        self.assertEqual(
+            result_all,
+            {
+                'article-1': article1,
+                'article-2': article2,
+                'article-3': article3,
+            }
+        )
+
+    def test_in_bulk_non_unique_constraint_field(self):
+        from .models import ArticleWithUniqueConstraint
+
+        # headline doesn't have unique constraint, should raise ValueError
+        msg = "in_bulk()'s field_name must be a unique field but 'headline' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithUniqueConstraint.objects.in_bulk(['Article 1'], field_name='headline')
+
+    def test_in_bulk_with_partial_unique_constraint(self):
+        from .models import ArticleWithPartialUniqueConstraint
+        from django.test import skipUnlessDBFeature
+
+        # Partial unique constraints (with condition) should not be accepted by in_bulk
+        msg = "in_bulk()'s field_name must be a unique field but 'slug' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            ArticleWithPartialUniqueConstraint.objects.in_bulk(['article-1'], field_name='slug')
+
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --
         # and you can specify which fields you want to retrieve.

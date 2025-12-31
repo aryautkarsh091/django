@@ -108,3 +108,32 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithUniqueConstraint(models.Model):
+    """Model for testing in_bulk() with UniqueConstraint."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    pub_date = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='lookup_articlewithuniqueconstraint_slug_unq'),
+        ]
+
+
+class ArticleWithPartialUniqueConstraint(models.Model):
+    """Model for testing in_bulk() with partial UniqueConstraint (should not be allowed)."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    is_published = models.BooleanField(default=False)
+
+    class Meta:
+        required_db_features = {'supports_partial_indexes'}
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug'],
+                name='lookup_articlepartialunique_slug_unq',
+                condition=models.Q(is_published=True)
+            ),
+        ]
