@@ -1588,6 +1588,57 @@ class ModelFormBasicTests(TestCase):
         obj.name = 'Alice'
         obj.full_clean()
 
+    def test_cleaned_data_overrides_defaults(self):
+        """
+        cleaned_data should be able to override field defaults for fields
+        not included in the form data, e.g., when the value is set in clean().
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title']
+
+            def clean(self):
+                # Set a non-default value for a field with a default that
+                # wasn't included in the form
+                self.cleaned_data['mode'] = 'de'
+                self.cleaned_data['category'] = 1
+                self.cleaned_data['active'] = False
+                return self.cleaned_data
+
+        # Create a form with only 'title' in the data
+        form = PublicationDefaultsForm({'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        obj = form.save(commit=False)
+
+        # Values set in cleaned_data should override defaults
+        self.assertEqual(obj.title, 'Test Publication')
+        self.assertEqual(obj.mode, 'de')  # Should be 'de', not the default 'di'
+        self.assertEqual(obj.category, 1)  # Should be 1, not the default 3
+        self.assertFalse(obj.active)  # Should be False, not the default True
+
+    def test_cleaned_data_respects_unchanged_defaults(self):
+        """
+        If cleaned_data for a field with a default is unchanged from initial,
+        the field default should still be used.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title']
+
+        # Create a form with only 'title' in the data
+        form = PublicationDefaultsForm({'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        obj = form.save(commit=False)
+
+        # Fields not in the form and not modified in cleaned_data
+        # should use their model defaults
+        self.assertEqual(obj.title, 'Test Publication')
+        self.assertEqual(obj.mode, 'di')  # Should use default
+        self.assertEqual(obj.category, 3)  # Should use default
+        self.assertTrue(obj.active)  # Should use default
+
 
 class ModelMultipleChoiceFieldTests(TestCase):
     @classmethod
