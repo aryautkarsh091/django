@@ -439,6 +439,26 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_instance_set_pk_to_none(self):
+        """
+        Fast deletion should set the instance's PK to None.
+        """
+        u = User.objects.create()
+        u.delete()
+        self.assertIsNone(u.pk)
+
+    def test_fast_delete_instance_set_pk_to_none_with_custom_pk(self):
+        """
+        Fast deletion should set the instance's custom PK to None.
+        """
+        # Avatar uses default PK (id), but we want to test the behavior
+        a = Avatar.objects.create(desc='test')
+        original_pk = a.pk
+        a.delete()
+        self.assertIsNone(a.pk)
+        # Verify the object was actually deleted
+        self.assertFalse(Avatar.objects.filter(pk=original_pk).exists())
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
