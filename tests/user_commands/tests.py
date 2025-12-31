@@ -164,6 +164,27 @@ class CommandTests(SimpleTestCase):
         finally:
             BaseCommand.check = saved_check
 
+    def test_skip_checks_cli_option(self):
+        """
+        The --skip-checks option should be recognized as a valid option.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test skip_checks as keyword argument
+            management.call_command("dance", verbosity=0, skip_checks=True)
+            self.assertEqual(self.counter, 0)
+            # Test that checks run when skip_checks is False
+            management.call_command("dance", verbosity=0, skip_checks=False)
+            self.assertEqual(self.counter, 1)
+        finally:
+            BaseCommand.check = saved_check
+
     def test_check_migrations(self):
         requires_migrations_checks = dance.Command.requires_migrations_checks
         self.assertIs(requires_migrations_checks, False)
@@ -252,6 +273,17 @@ class CommandRunTests(AdminScriptTestCase):
         out, err = self.run_manage(['set_option', '--set', 'foo'])
         self.assertNoOutput(err)
         self.assertEqual(out.strip(), 'Set foo')
+
+    def test_skip_checks_option(self):
+        """
+        The --skip-checks option should be available and work.
+        """
+        self.write_settings('settings.py', apps=['user_commands'])
+        # Test that --skip-checks is a valid option (no error raised)
+        out, err = self.run_manage(['dance', '--style', 'Jive', '--skip-checks'])
+        # Command should execute successfully
+        self.assertIn("I don't feel like dancing Jive.", out)
+        self.assertNoOutput(err)
 
 
 class UtilsTests(SimpleTestCase):
