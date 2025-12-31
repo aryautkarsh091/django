@@ -59,3 +59,24 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ChildArticle(Article):
+    """
+    Test model for multi-table inheritance with parent having expressions in ordering.
+    This tests the bug fix for when a related field references a model that inherits
+    from a model with expressions in Meta.ordering.
+    """
+    child_field = models.CharField(max_length=100, null=True, blank=True)
+
+
+class ArticleReference(models.Model):
+    """
+    Test model that orders by a related field which has expressions in its ordering.
+    This tests the bug where find_ordering_name would crash when processing
+    expressions from the related model's Meta.ordering.
+    """
+    child_article = models.ForeignKey(ChildArticle, models.CASCADE)
+
+    class Meta:
+        ordering = ('child_article',)

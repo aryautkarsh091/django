@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, ArticleReference, Author, ChildArticle, OrderedByFArticle,
+    Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,27 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_related_model_ordering_with_expressions(self):
+        """
+        Test that ordering by a related field works when the related model
+        has expressions in its Meta.ordering. This is a regression test for
+        a bug where find_ordering_name would crash with TypeError when
+        processing OrderBy expressions from the related model's ordering.
+        """
+        # Create test data
+        author = Author.objects.create(name='Test Author')
+        child_article = ChildArticle.objects.create(
+            headline='Child Article',
+            pub_date=datetime(2005, 7, 26),
+            author=author,
+            child_field='test'
+        )
+        article_ref = ArticleReference.objects.create(child_article=child_article)
+
+        # This should not crash with TypeError: 'OrderBy' object is not subscriptable
+        # The query should work even though ChildArticle inherits from Article
+        # which has F() and OrderBy() expressions in its Meta.ordering
+        result = list(ArticleReference.objects.all())
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0], article_ref)
