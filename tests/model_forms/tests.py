@@ -2912,3 +2912,53 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+    def test_empty_fields_list(self):
+        """model_to_dict() should return an empty dict when fields=[]."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        data = model_to_dict(item, fields=[])
+        self.assertEqual(data, {})
+
+    def test_fields_parameter(self):
+        """model_to_dict() should respect the fields parameter."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # Test with only one field
+        data = model_to_dict(item, fields=['name'])
+        self.assertEqual(list(data.keys()), ['name'])
+        self.assertEqual(data['name'], 'Test Item')
+
+        # Test with multiple fields
+        data = model_to_dict(item, fields=['id', 'name'])
+        self.assertEqual(sorted(data.keys()), ['id', 'name'])
+
+    def test_fields_none_includes_all(self):
+        """model_to_dict() should include all editable fields when fields=None."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        data = model_to_dict(item, fields=None)
+        # Should include all editable fields
+        self.assertIn('name', data)
+        self.assertIn('colours', data)
+        self.assertIn('id', data)
+
+    def test_exclude_parameter(self):
+        """model_to_dict() should respect the exclude parameter."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # Test excluding one field
+        data = model_to_dict(item, exclude=['colours'])
+        self.assertIn('name', data)
+        self.assertNotIn('colours', data)
+
+        # Test with empty exclude list
+        data = model_to_dict(item, exclude=[])
+        self.assertIn('name', data)
+        self.assertIn('colours', data)
+
+    def test_fields_and_exclude(self):
+        """
+        When both fields and exclude are provided, exclude takes precedence.
+        """
+        item = ColourfulItem.objects.create(name='Test Item')
+        data = model_to_dict(item, fields=['id', 'name', 'colours'], exclude=['colours'])
+        self.assertIn('name', data)
+        self.assertIn('id', data)
+        self.assertNotIn('colours', data)
