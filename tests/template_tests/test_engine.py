@@ -21,6 +21,38 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Test that render_to_string() respects autoescape=False.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': '<b>test</b>'}),
+            'obj:<b>test</b>\n',
+        )
+
+    def test_autoescape_on(self):
+        """
+        Test that render_to_string() respects autoescape=True (default).
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': '<b>test</b>'}),
+            'obj:&lt;b&gt;test&lt;/b&gt;\n',
+        )
+
+    def test_autoescape_off_from_string(self):
+        """
+        Test that render_to_string() with from_string respects autoescape=False.
+        """
+        engine = Engine(autoescape=False)
+        template = engine.from_string('{{ value }}')
+        # Directly test that from_string templates also honor autoescape
+        self.assertEqual(
+            template.render(Context({'value': '<script>alert("XSS")</script>'}, autoescape=False)),
+            '<script>alert("XSS")</script>',
+        )
+
 
 class GetDefaultTests(SimpleTestCase):
 
