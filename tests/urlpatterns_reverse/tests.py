@@ -1302,3 +1302,82 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+class GetResolverCachingTests(SimpleTestCase):
+    """Tests for get_resolver caching optimization."""
+
+    def test_get_resolver_caches_same_instance_for_none_and_root_urlconf(self):
+        """
+        Test that get_resolver returns the same cached URLResolver instance
+        when called with None or settings.ROOT_URLCONF, preventing duplicate
+        expensive URLResolver._populate calls.
+        """
+        from django.urls import clear_url_caches, get_resolver
+        from django.conf import settings
+
+        # Clear any existing caches
+        clear_url_caches()
+
+        # Get resolver with None (should default to ROOT_URLCONF internally)
+        resolver_none = get_resolver(None)
+
+        # Get resolver with explicit ROOT_URLCONF
+        resolver_explicit = get_resolver(settings.ROOT_URLCONF)
+
+        # Both should be the same cached instance
+        self.assertIs(resolver_none, resolver_explicit)
+
+    def test_get_resolver_uses_different_instances_for_different_urlconfs(self):
+        """
+        Test that get_resolver returns different instances for different URLconfs.
+        """
+        from django.urls import clear_url_caches, get_resolver
+
+        # Clear any existing caches
+        clear_url_caches()
+
+        # Get resolver for the default URLconf
+        resolver_default = get_resolver('urlpatterns_reverse.urls')
+
+        # Get resolver for a different URLconf
+        resolver_different = get_resolver('urlpatterns_reverse.extra_urls')
+
+        # They should be different instances
+        self.assertIsNot(resolver_default, resolver_different)
+
+    def test_get_resolver_before_and_after_set_urlconf(self):
+        """
+        Test that get_resolver returns the same instance when called before
+        and after set_urlconf, simulating the scenario where reverse() is
+        called at import time (before request handling) and during request
+        handling.
+        """
+        from django.urls import clear_url_caches, get_resolver, get_urlconf, set_urlconf
+        from django.conf import settings
+
+        # Clear any existing caches and reset urlconf
+        clear_url_caches()
+        set_urlconf(None)
+
+        # Simulate calling reverse() at import time (before request handling)
+        # get_urlconf() returns None, so get_resolver(None) is called
+        urlconf_before = get_urlconf()
+        self.assertIsNone(urlconf_before)
+        resolver_before = get_resolver(urlconf_before)
+
+        # Simulate request handling, which calls set_urlconf(settings.ROOT_URLCONF)
+        set_urlconf(settings.ROOT_URLCONF)
+
+        # Simulate calling reverse() during request handling
+        # get_urlconf() returns settings.ROOT_URLCONF
+        urlconf_after = get_urlconf()
+        self.assertEqual(urlconf_after, settings.ROOT_URLCONF)
+        resolver_after = get_resolver(urlconf_after)
+
+        # Both should be the same cached instance due to our optimization
+        self.assertIs(resolver_before, resolver_after)
+
+        # Clean up
+        set_urlconf(None)
