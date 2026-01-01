@@ -131,3 +131,22 @@ assert str(assertion_error) == (
     "Model validation.MultipleAutoFields can't have more than one "
     "auto-generated field."
 )
+
+
+# Models for testing ForeignKey validation with custom managers
+class PublishedArticlesManager(models.Manager):
+    """Manager that filters out unpublished articles by default."""
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(published=True)
+
+
+class BlogArticle(models.Model):
+    title = models.CharField(max_length=100)
+    published = models.BooleanField(default=False)
+    # Only include published articles by default.
+    objects = PublishedArticlesManager()
+
+
+class FavoriteBlogArticle(models.Model):
+    article = models.ForeignKey(BlogArticle, on_delete=models.CASCADE)

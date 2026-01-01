@@ -5,8 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
-    ModelToValidate,
+    Article, Author, BlogArticle, FavoriteBlogArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest, ModelToValidate,
 )
 
 
@@ -194,3 +194,81 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class FavoriteBlogArticleForm(forms.ModelForm):
+    """Form that allows selecting unpublished articles."""
+    class Meta:
+        model = FavoriteBlogArticle
+        fields = '__all__'
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Use the base manager instead of the default manager to allow unpublished articles.
+        self.fields['article'].queryset = BlogArticle._base_manager.all()
+
+
+class ForeignKeyValidationWithCustomManagerTests(ValidationAssertions, TestCase):
+    """
+    Tests for ForeignKey validation with custom managers.
+    ForeignKey.validate() should use the base manager, not the default manager.
+    """
+
+    def test_foreignkey_validation_uses_base_manager(self):
+        """
+        ForeignKey validation should use _base_manager instead of _default_manager.
+        This allows validation to work correctly when the default manager filters
+        the queryset, but we still want to allow references to all valid objects.
+        """
+        # Create an unpublished article (filtered out by the default manager)
+        unpublished_article = BlogArticle.objects.create(title='Unpublished Article', published=False)
+
+        # Create a published article (included by the default manager)
+        published_article = BlogArticle.objects.create(title='Published Article', published=True)
+
+        # Verify the default manager filters out unpublished articles
+        self.assertEqual(BlogArticle.objects.count(), 1)
+        # But the base manager includes all articles
+        self.assertEqual(BlogArticle._base_manager.count(), 2)
+
+        # Validation should succeed for the unpublished article because
+        # ForeignKey.validate() should use _base_manager
+        favorite_unpublished = FavoriteBlogArticle(article_id=unpublished_article.pk)
+        self.assertIsNone(favorite_unpublished.full_clean())
+
+        # Validation should also succeed for the published article
+        favorite_published = FavoriteBlogArticle(article_id=published_article.pk)
+        self.assertIsNone(favorite_published.full_clean())
+
+    def test_foreignkey_validation_rejects_nonexistent(self):
+        """
+        ForeignKey validation should still reject references to nonexistent objects.
+        """
+        # Create an article to ensure we're not just passing because the table is empty
+        BlogArticle.objects.create(title='Some Article', published=False)
+
+        # Try to reference a nonexistent article (ID that doesn't exist)
+        favorite = FavoriteBlogArticle(article_id=999999)
+        self.assertFailsValidation(favorite.full_clean, ['article'])
+
+    def test_foreignkey_validation_with_modelform(self):
+        """
+        ForeignKey validation works correctly with ModelForms that use base manager.
+        This is the use case described in the original issue.
+        """
+        # Create an unpublished article (filtered out by the default manager)
+        unpublished_article = BlogArticle.objects.create(title='Unpublished Article', published=False)
+
+        # Create a published article (included by the default manager)
+        published_article = BlogArticle.objects.create(title='Published Article', published=True)
+
+        # The form allows selecting unpublished articles by using _base_manager for the queryset
+        form = FavoriteBlogArticleForm(data={'article': unpublished_article.pk})
+        # The form should validate successfully because ForeignKey.validate() uses _base_manager
+        self.assertTrue(form.is_valid())
+        favorite = form.save()
+        self.assertEqual(favorite.article, unpublished_article)
+
+        # Published articles should also work
+        form = FavoriteBlogArticleForm(data={'article': published_article.pk})
+        self.assertTrue(form.is_valid())
