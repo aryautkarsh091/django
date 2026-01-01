@@ -2912,3 +2912,29 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+    def test_model_to_dict_empty_fields_list(self):
+        """model_to_dict() with fields=[] should return an empty dict."""
+        writer = Writer.objects.create(name='Test Writer')
+        # With an empty fields list, no fields should be included
+        self.assertEqual(model_to_dict(writer, fields=[]), {})
+        # With fields=None, all editable fields should be included
+        data = model_to_dict(writer, fields=None)
+        self.assertIn('name', data)
+        self.assertEqual(data['name'], 'Test Writer')
+        # With a specific field list, only those fields should be included
+        data = model_to_dict(writer, fields=['name'])
+        self.assertEqual(list(data.keys()), ['name'])
+        self.assertEqual(data['name'], 'Test Writer')
+
+    def test_model_to_dict_empty_exclude_list(self):
+        """model_to_dict() with exclude=[] should include all editable fields."""
+        writer = Writer.objects.create(name='Test Writer')
+        # With an empty exclude list, all editable fields should be included
+        data = model_to_dict(writer, exclude=[])
+        self.assertIn('name', data)
+        self.assertEqual(data['name'], 'Test Writer')
+        # With exclude=None, all editable fields should be included
+        data = model_to_dict(writer, exclude=None)
+        self.assertIn('name', data)
+        self.assertEqual(data['name'], 'Test Writer')
