@@ -88,13 +88,21 @@ class TestNumberFormat(SimpleTestCase):
             ('9e200', None, '9e+200'),
             ('1.2345e999', 2, '1.23e+999'),
             ('9e-999', None, '9e-999'),
+            ('1e-200', None, '1e-200'),
+            ('1e-201', None, '1e-201'),
             ('1e-7', 8, '0.00000010'),
             ('1e-8', 8, '0.00000001'),
             ('1e-9', 8, '0.00000000'),
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
+            # Test cases for the issue with small decimals in exponential notation
+            ('1e-199', 2, '0.00'),
+            ('1e-200', 2, '0.00'),
+            ('1e-201', 5, '0.00000'),
+            ('-1e-200', 2, '-0.00'),
+            ('-1e-201', 5, '-0.00000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
