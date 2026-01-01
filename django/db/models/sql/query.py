@@ -1666,8 +1666,21 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = {
+            key: value.clone() for key, value in self._filtered_relations.items()
+        }
         query.add_filter(filter_expr)
         query.clear_ordering(True)
+        # Before trimming joins, preserve FilteredRelation conditions by adding them
+        # to the WHERE clause. When trim_start() converts JOINs to FROM tables,
+        # the FilteredRelation's ON clause conditions would be lost otherwise.
+        for alias, join in list(query.alias_map.items()):
+            if hasattr(join, 'filtered_relation') and join.filtered_relation:
+                where_part = query.build_filtered_relation_q(
+                    join.filtered_relation.condition,
+                    reuse=set(join.filtered_relation.path)
+                )
+                query.where.add(where_part, AND)
         # Try to have as simple as possible subquery -> trim leading joins from
         # the subquery.
         trimmed_prefix, contains_louter = query.trim_start(names_with_path)

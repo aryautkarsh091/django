@@ -98,6 +98,36 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_exclude_with_filteredrelation(self):
+        # FilteredRelation creates a filtered left join. For author1, the join
+        # finds "Poem by Alice" (book_alice IS NOT NULL). For author2, the
+        # join finds no matching books (book_alice IS NULL).
+        # exclude(book_alice__isnull=False) excludes authors with matching books
+        # in the filtered relation, which is author1.
+        qs = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__isnull=False)
+        self.assertSequenceEqual(qs, [self.author2])
+
+    def test_exclude_with_filteredrelation_and_multiple_conditions(self):
+        # Test exclude with complex FilteredRelation condition
+        qs = Author.objects.annotate(
+            book_editor_a=FilteredRelation(
+                'book',
+                condition=Q(book__title__icontains='book', book__editor_id=self.editor_a.pk),
+            ),
+        ).exclude(book_editor_a__isnull=False)
+        # author1 has "The book by Alice" with editor_a, so should be excluded
+        # author2 has no books matching the condition, so should be included
+        self.assertSequenceEqual(qs, [self.author2])
+
+    def test_exclude_with_filteredrelation_and_filter_combined(self):
+        # Test combining exclude with other filters
+        qs = Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__isnull=False).filter(name__icontains='jane')
+        self.assertSequenceEqual(qs, [self.author2])
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(
