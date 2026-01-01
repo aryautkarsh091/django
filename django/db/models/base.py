@@ -804,9 +804,19 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            parent_pk = getattr(self, parent._meta.pk.attname)
+            child_link = getattr(self, field.attname) if field else None
+            if field and parent_pk is None and child_link is not None:
+                # If the parent link is the primary key and we're not adding a new
+                # instance, the link field value is from a previous state and
+                # setting the parent's pk to None indicates the user wants to reset
+                # the PK to create a new object. In this case, reset both.
+                if field.primary_key and not self._state.adding:
+                    # Reset the child's pk as well
+                    setattr(self, field.attname, None)
+                else:
+                    # Sync the parent's pk from the child's link field
+                    setattr(self, parent._meta.pk.attname, child_link)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

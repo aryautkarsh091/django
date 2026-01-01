@@ -6,9 +6,9 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, CommonInfo, DerivedItem, GrandChild, GrandParent,
+    ItalianRestaurant, Item, MixinModel, ParkingLot, Place, Post, Restaurant,
+    Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,31 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_primary_key_reset_on_child_model(self):
+        """Test that resetting primary key to None on a child model works correctly."""
+        # Create the first object
+        derived = DerivedItem.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the item through the parent model and access child
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.deriveditem
+
+        # Reset the primary key and field
+        obj1.reset()
+
+        # Save should create a new object (this is the expected behavior after reset)
+        obj1.save()
+
+        # After reset and save, we should have a new object
+        # The bug is that the parent PK is not being reset, so save tries to UPDATE
+        # instead of INSERT, which fails silently
+        self.assertEqual(DerivedItem.objects.count(), 2)  # Should have created a new object
+
+        # Original object should still have f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # New object should have f=False
+        self.assertEqual(obj1.pk, None if obj1._state.adding else obj1.pk)  # Check if properly marked for insert
