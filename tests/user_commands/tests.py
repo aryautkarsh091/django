@@ -254,6 +254,58 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group(self):
+        """
+        call_command() should work with required mutually exclusive groups when
+        passing arguments as kwargs.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id: 1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='test', stdout=out)
+        self.assertIn('shop_name: test', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_positional(self):
+        """
+        call_command() should work with required mutually exclusive groups when
+        passing arguments as positional args (this already works).
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id: 1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=test', stdout=out)
+        self.assertIn('shop_name: test', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_raises_error(self):
+        """
+        call_command() should raise an error when no argument from a required
+        mutually exclusive group is provided.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', stdout=StringIO())
+
+    def test_call_command_with_mixed_required_args(self):
+        """
+        call_command() should work with both required args and required
+        mutually exclusive groups when passing arguments as kwargs.
+        """
+        out = StringIO()
+        management.call_command('mixed_required', required_arg='foo', option_a='bar', stdout=out)
+        output = out.getvalue()
+        self.assertIn('required_arg: foo', output)
+        self.assertIn('option_a: bar', output)
+
+        out = StringIO()
+        management.call_command('mixed_required', required_arg='foo', option_b='baz', stdout=out)
+        output = out.getvalue()
+        self.assertIn('required_arg: foo', output)
+        self.assertIn('option_b: baz', output)
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
