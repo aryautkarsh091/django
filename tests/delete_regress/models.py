@@ -141,3 +141,19 @@ class OrderedPerson(models.Model):
 
     class Meta:
         ordering = ['name']
+
+
+# Models for testing deletion optimization (only fetch required fields)
+class Job(models.Model):
+    guid = models.CharField(max_length=50, unique=True)
+
+
+class TextLogStep(models.Model):
+    job = models.ForeignKey(Job, models.CASCADE)
+    name = models.CharField(max_length=200)
+
+
+class TextLogError(models.Model):
+    step = models.ForeignKey(TextLogStep, models.CASCADE)
+    line = models.TextField()  # Large field that should not be fetched during deletion
+    line_number = models.IntegerField()

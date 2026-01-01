@@ -5,9 +5,9 @@ from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 
 from .models import (
     Award, AwardNote, Book, Child, Contact, Eaten, Email, File, Food, FooFile,
-    FooFileProxy, FooImage, FooPhoto, House, Image, Item, Location, Login,
+    FooFileProxy, FooImage, FooPhoto, House, Image, Item, Job, Location, Login,
     OrderedPerson, OrgUnit, Person, Photo, PlayedWith, PlayedWithNote, Policy,
-    Researcher, Toy, Version,
+    Researcher, TextLogError, TextLogStep, Toy, Version,
 )
 
 
@@ -366,3 +366,55 @@ class DeleteTests(TestCase):
         self.assertEqual(researcher1.secondary_contact, contact2)
         self.assertEqual(researcher2.primary_contact, contact2)
         self.assertIsNone(researcher2.secondary_contact)
+
+    def test_deletion_only_fetches_required_fields(self):
+        """
+        Deletion should only fetch fields needed for the deletion cascade
+        (pk, parent pointers, and foreign keys), not all fields. This prevents
+        issues with corrupted data in unused fields (e.g., UnicodeDecodeError).
+        Refs #30291.
+        """
+        job = Job.objects.create(guid='test-guid')
+        step = TextLogStep.objects.create(job=job, name='test step')
+        error = TextLogError.objects.create(
+            step=step,
+            line='x' * 1000,  # Large text field
+            line_number=1
+        )
+
+        # Add a signal to prevent fast delete so we can inspect queries
+        def noop(*args, **kwargs):
+            pass
+        models.signals.pre_delete.connect(noop, sender=Job)
+        models.signals.pre_delete.connect(noop, sender=TextLogStep)
+        models.signals.pre_delete.connect(noop, sender=TextLogError)
+
+        try:
+            with self.assertNumQueries(5):  # 2 SELECTs + 3 DELETEs
+                from django.test.utils import CaptureQueriesContext
+                with CaptureQueriesContext(connection) as queries:
+                    job.delete()
+
+                # Check that TextLogError SELECT query doesn't fetch 'line' field
+                error_select_queries = [
+                    q['sql'] for q in queries
+                    if 'delete_regress_textlogerror' in q['sql'].lower() and 'select' in q['sql'].lower()
+                ]
+                # There should be at least one SELECT query for TextLogError
+                self.assertTrue(len(error_select_queries) > 0, "Expected SELECT query for TextLogError")
+
+                # Check that the query doesn't select the 'line' field
+                for sql in error_select_queries:
+                    # The optimized query should not include the 'line' field
+                    # It should only fetch: id (pk), step_id (fk)
+                    self.assertNotIn('"line"', sql, "Query should not fetch 'line' field")
+                    self.assertNotIn('`line`', sql, "Query should not fetch 'line' field")
+
+            # Verify deletion worked
+            self.assertEqual(Job.objects.count(), 0)
+            self.assertEqual(TextLogStep.objects.count(), 0)
+            self.assertEqual(TextLogError.objects.count(), 0)
+        finally:
+            models.signals.pre_delete.disconnect(noop, sender=Job)
+            models.signals.pre_delete.disconnect(noop, sender=TextLogStep)
+            models.signals.pre_delete.disconnect(noop, sender=TextLogError)
