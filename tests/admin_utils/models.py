@@ -80,3 +80,10 @@ class VehicleMixin(Vehicle):
 
 class Car(VehicleMixin):
     pass
+
+
+class JSONModel(models.Model):
+    value = models.JSONField()
+
+    class Meta:
+        app_label = 'admin_utils'
