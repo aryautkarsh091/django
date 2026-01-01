@@ -719,6 +719,130 @@ class ModelAdminTests(TestCase):
         self.assertEqual(perms_needed, {'band'})
         self.assertEqual(protected, [])
 
+    def test_get_inlines(self):
+        """
+        get_inlines() returns the inlines attribute by default.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+            can_delete = False
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline]
+
+        ma = BandAdmin(Band, self.site)
+        request = MockRequest()
+        request.user = MockSuperUser()
+        self.assertEqual(ma.get_inlines(request), [ConcertInline])
+        self.assertEqual(ma.get_inlines(request, self.band), [ConcertInline])
+
+    def test_get_inlines_with_request(self):
+        """
+        get_inlines() can be overridden to customize inlines based on request.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+            can_delete = False
+
+        class SongInline(TabularInline):
+            model = Song
+            can_delete = False
+
+        class MockStaffUser:
+            def __init__(self, is_staff):
+                self._is_staff = is_staff
+
+            def has_perm(self, perm):
+                return True
+
+            @property
+            def is_staff(self):
+                return self._is_staff
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show ConcertInline to staff users
+                if request.user.is_staff:
+                    return self.inlines
+                return [SongInline]
+
+        ma = BandAdmin(Band, self.site)
+
+        # Test with staff user
+        request = MockRequest()
+        request.user = MockStaffUser(is_staff=True)
+        self.assertEqual(ma.get_inlines(request), [ConcertInline, SongInline])
+
+        # Test with non-staff user
+        request.user = MockStaffUser(is_staff=False)
+        self.assertEqual(ma.get_inlines(request), [SongInline])
+
+    def test_get_inlines_with_obj(self):
+        """
+        get_inlines() can be overridden to customize inlines based on obj.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+            can_delete = False
+
+        class SongInline(TabularInline):
+            model = Song
+            can_delete = False
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show all inlines when editing existing objects
+                if obj is not None:
+                    return self.inlines
+                # When adding, only show SongInline
+                return [SongInline]
+
+        ma = BandAdmin(Band, self.site)
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        # Test without obj (add view)
+        self.assertEqual(ma.get_inlines(request, obj=None), [SongInline])
+
+        # Test with obj (change view)
+        self.assertEqual(ma.get_inlines(request, obj=self.band), [ConcertInline, SongInline])
+
+    def test_get_inline_instances_uses_get_inlines(self):
+        """
+        get_inline_instances() uses get_inlines() hook to retrieve inlines.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+            can_delete = False
+
+        class SongInline(TabularInline):
+            model = Song
+            can_delete = False
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only return ConcertInline
+                return [ConcertInline]
+
+        ma = BandAdmin(Band, self.site)
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        inline_instances = ma.get_inline_instances(request)
+        # Should only have one inline instance because get_inlines returns only ConcertInline
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], ConcertInline)
+
 
 class ModelAdminPermissionTests(SimpleTestCase):
 
