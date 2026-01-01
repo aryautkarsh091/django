@@ -138,6 +138,23 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Store the value in the instance's __dict__, converting enum members
+        to their base types for consistency.
+        """
+        # Try to convert enum members (e.g., TextChoices/IntegerChoices) to
+        # their base types (str/int) to ensure consistency between created and
+        # retrieved instances. If conversion fails (e.g., validation error),
+        # store the original value to maintain backwards compatibility.
+        try:
+            value = self.field.to_python(value)
+        except Exception:
+            # If to_python raises an exception, store the original value.
+            # Validation will happen later during full_clean() or save().
+            pass
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

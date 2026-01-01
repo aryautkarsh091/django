@@ -405,3 +405,21 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class TextChoiceModel(models.Model):
+    """Model for testing TextChoices field behavior."""
+    class MyTextChoices(models.TextChoices):
+        FIRST_CHOICE = "first", _("The first choice")
+        SECOND_CHOICE = "second", _("The second choice")
+
+    text_choice = models.CharField(max_length=10, choices=MyTextChoices.choices)
+
+
+class IntegerChoiceModel(models.Model):
+    """Model for testing IntegerChoices field behavior."""
+    class MyIntegerChoices(models.IntegerChoices):
+        FIRST = 1, _("First")
+        SECOND = 2, _("Second")
+
+    int_choice = models.IntegerField(choices=MyIntegerChoices.choices)
