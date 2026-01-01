@@ -389,6 +389,24 @@ class AggregateTestCase(TestCase):
         vals = Book.objects.aggregate(Count("rating", distinct=True))
         self.assertEqual(vals, {"rating__count": 4})
 
+    def test_count_distinct_with_case(self):
+        """
+        Test that Count with distinct=True and Case produces valid SQL.
+        Regression test for bug where COUNT(DISTINCT CASE ...) was generated
+        as COUNT(DISTINCTCASE ...) due to missing space.
+        """
+        from django.db.models import Case, When
+        # This should not raise a database error
+        vals = Book.objects.aggregate(
+            high_rating_count=Count(
+                Case(When(rating__gte=4.0, then='publisher_id')),
+                distinct=True
+            )
+        )
+        # There are 3 distinct publishers for books with rating >= 4.0
+        # (Apress, Prentice Hall, Morgan Kaufmann)
+        self.assertEqual(vals['high_rating_count'], 3)
+
     def test_count_star(self):
         with self.assertNumQueries(1) as ctx:
             Book.objects.aggregate(n=Count("*"))
