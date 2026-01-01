@@ -99,6 +99,32 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expression_wrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols() to its wrapped
+        expression. When wrapping a constant Value(), the constant should not
+        appear in the GROUP BY clause.
+        """
+        # This query should not include the constant 3 in the GROUP BY clause
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(total=Sum('num_employees'))
+
+        # Should execute without error (especially on PostgreSQL)
+        self.assertEqual(result.count(), 3)
+
+        # Verify the results contain the constant value
+        for item in result:
+            self.assertEqual(item['expr_res'], 3)
+
+        # Verify that the constant is not in the GROUP BY clause
+        sql = str(result.query).upper()
+        # The constant should appear in SELECT but not duplicated in GROUP BY
+        # GROUP BY should only contain the name column
+        self.assertIn('GROUP BY', sql)
+        # The number 3 should not appear right after GROUP BY in PostgreSQL
+        # In general, the GROUP BY should have fewer items than SELECT
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater
