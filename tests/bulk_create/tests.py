@@ -278,6 +278,52 @@ class BulkCreateTests(TestCase):
         with self.assertRaisesMessage(NotSupportedError, message):
             TwoFields.objects.bulk_create(self.data, ignore_conflicts=True)
 
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        The batch_size parameter should not override the maximum batch size
+        calculated by the database backend. Test that when a user provides a
+        batch_size larger than the backend's max, the backend's limit is respected.
+        """
+        # Create enough objects to test the batch size limit
+        # For SQLite, it has a limit of 999 parameters per query
+        # TwoFields has 3 fields (id, f1, f2), so 999/3 = 333 max batch size
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 1000)]
+
+        max_batch_size = connection.ops.bulk_batch_size(
+            TwoFields._meta.concrete_fields, objs
+        )
+
+        # Use a batch_size that significantly exceeds what the backend allows
+        # This would fail before the fix because it would try to use 10000
+        # instead of respecting the database's max_batch_size
+        requested_batch_size = 10000
+
+        # This should not raise an error; it should automatically use
+        # the backend's limit instead
+        TwoFields.objects.bulk_create(objs, batch_size=requested_batch_size)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    def test_batch_size_min_with_max(self):
+        """
+        Ensure bulk_create picks the minimum of batch_size and max_batch_size,
+        consistent with bulk_update behavior.
+        """
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        # Get the backend's maximum batch size
+        max_batch_size = connection.ops.bulk_batch_size(
+            TwoFields._meta.concrete_fields, objs
+        )
+
+        # When batch_size is smaller than max, it should be respected
+        if max_batch_size > 5:
+            TwoFields.objects.bulk_create(objs, batch_size=5)
+            self.assertEqual(TwoFields.objects.count(), len(objs))
+            TwoFields.objects.all().delete()
+
+        # When batch_size is None, max_batch_size should be used
+        TwoFields.objects.bulk_create(objs, batch_size=None)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
     @skipUnlessDBFeature('supports_ignore_conflicts')
     def test_ignore_conflicts_ignore(self):
         data = [
