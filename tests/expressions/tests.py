@@ -1648,6 +1648,37 @@ class FTimeDeltaTests(TestCase):
         e0 = Experiment.objects.get(name='e0')
         self.assertEqual(e0.start, expected_start)
 
+    def test_duration_only_annotation(self):
+        """
+        Test that annotating with duration-only expressions works correctly
+        on backends without native duration field support (SQLite, MySQL).
+        Regression test for the bug where F('estimated_time') + timedelta
+        would cause decimal.InvalidOperation.
+        """
+        # Test F('estimated_time') + timedelta
+        result = Experiment.objects.filter(name='e1').annotate(
+            duration=F('estimated_time') + datetime.timedelta(days=1)
+        ).first()
+        self.assertEqual(result.duration, datetime.timedelta(days=1, microseconds=253000))
+
+        # Test timedelta + F('estimated_time')
+        result = Experiment.objects.filter(name='e1').annotate(
+            duration=datetime.timedelta(days=2) + F('estimated_time')
+        ).first()
+        self.assertEqual(result.duration, datetime.timedelta(days=2, microseconds=253000))
+
+        # Test F('estimated_time') - timedelta (e2 has 1 hour estimated_time)
+        result = Experiment.objects.filter(name='e2').annotate(
+            duration=F('estimated_time') - datetime.timedelta(minutes=30)
+        ).first()
+        self.assertEqual(result.duration, datetime.timedelta(minutes=30))
+
+        # Test just F('estimated_time')
+        result = Experiment.objects.filter(name='e3').annotate(
+            duration=F('estimated_time')
+        ).first()
+        self.assertEqual(result.duration, datetime.timedelta(hours=21, minutes=8))
+
 
 class ValueTests(TestCase):
     def test_update_TimeField_using_Value(self):
