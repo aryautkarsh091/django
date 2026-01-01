@@ -139,6 +139,35 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk(self):
+        # Test that setting an explicit pk value on a model with a default pk
+        # results in an UPDATE attempt if the pk was explicitly set.
+        # This is a regression test for the issue where Django 3.0+ would
+        # incorrectly try to INSERT instead of UPDATE when pk has a default.
+        s0 = PrimaryKeyWithDefault.objects.create()
+        # Create a new instance with the same pk as s0 - this simulates
+        # loading data from a fixture or manually setting the pk
+        s1 = PrimaryKeyWithDefault(uuid=s0.uuid)
+        # This should attempt an UPDATE first (which will succeed since s0 exists)
+        # In Django 2.2, this would do UPDATE. In Django 3.0+, it incorrectly
+        # tries to INSERT, causing an IntegrityError.
+        with self.assertNumQueries(1):  # UPDATE query
+            s1.save()
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+    def test_save_primary_with_default_with_new_explicit_pk(self):
+        # Test that when we set an explicit pk that doesn't exist in the database,
+        # we try UPDATE first, then INSERT when UPDATE finds no rows.
+        import uuid
+        new_uuid = uuid.uuid4()
+        s1 = PrimaryKeyWithDefault(uuid=new_uuid)
+        # Should do UPDATE (finds 0 rows), then INSERT
+        with self.assertNumQueries(2):
+            s1.save()
+        # Verify the object was created with the specified UUID
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, new_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
