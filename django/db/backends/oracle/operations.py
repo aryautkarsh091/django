@@ -99,9 +99,20 @@ END;
             return field_name
         if not self._tzname_re.match(tzname):
             raise ValueError("Invalid time zone name: %s" % tzname)
-        # Convert from UTC to local time, returning TIMESTAMP WITH TIME ZONE
-        # and cast it back to TIMESTAMP to strip the TIME ZONE details.
-        return "CAST((FROM_TZ(%s, '0:00') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, tzname)
+        # Get the database timezone, which defaults to UTC if not set
+        db_timezone = self.connection.timezone_name
+        # Validate database timezone
+        if not self._tzname_re.match(db_timezone):
+            raise ValueError("Invalid database time zone name: %s" % db_timezone)
+        # Only perform conversion if source and target timezones differ
+        if db_timezone != tzname:
+            # Convert from database timezone to target timezone, returning TIMESTAMP WITH TIME ZONE
+            # and cast it back to TIMESTAMP to strip the TIME ZONE details.
+            # First, we need to convert the database timezone name to Oracle format
+            # For UTC, use '0:00', otherwise use the timezone name
+            db_tz_str = '0:00' if db_timezone == 'UTC' else db_timezone
+            return "CAST((FROM_TZ(%s, '%s') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, db_tz_str, tzname)
+        return field_name
 
     def datetime_cast_date_sql(self, field_name, tzname):
         field_name = self._convert_field_to_tz(field_name, tzname)
