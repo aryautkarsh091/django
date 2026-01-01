@@ -118,3 +118,32 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """Test trim_docstring with text starting on first line."""
+        docstring = """test tests something.
+
+        More details here.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\n\nMore details here."
+        self.assertEqual(trimmed, expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test trim_docstring with single-line docstring."""
+        docstring = """test tests something."""
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something."
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """Test parse_rst with docstring starting on first line."""
+        docstring = """test tests something.
+
+        More details here.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error about "no content permitted" in default-role directive
+        result = parse_rst(trimmed, 'view', 'view:test')
+        self.assertIn('test tests something', result)
+        self.assertIn('More details here', result)
