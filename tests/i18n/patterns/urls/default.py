@@ -17,4 +17,7 @@ urlpatterns += i18n_patterns(
     path('prefixed.xml', view, name='prefixed_xml'),
     re_path(_(r'^users/$'), view, name='users'),
     re_path(_(r'^account/'), include('i18n.patterns.urls.namespace', namespace='account')),
+    # URL with optional named groups for testing translate_url
+    # Note: Use (?:...) for non-capturing groups to make optional named groups work correctly
+    re_path(r'^with-optional/(?P<arg1>\w+)(?:/(?P<arg2>\w+))?/$', view, name='with-optional-named-groups'),
 )
