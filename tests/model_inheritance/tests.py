@@ -191,6 +191,72 @@ class ModelInheritanceTests(TestCase):
         self.assertEqual(saved_kwargs, kwargs)
 
     @isolate_apps('model_inheritance')
+    def test_multiple_o2o_same_model_parent_link_first(self):
+        """
+        Test that parent_link=True is respected when there are multiple
+        OneToOneFields to the same parent model, even when the parent_link
+        field is defined first.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT
+            )
+
+        # The parent_link field should be used, not the 'origin' field
+        self.assertIs(Picking._meta.parents[Document], Picking._meta.get_field('document_ptr'))
+        self.assertIs(Picking._meta.pk, Picking._meta.get_field('document_ptr'))
+
+    @isolate_apps('model_inheritance')
+    def test_multiple_o2o_same_model_parent_link_last(self):
+        """
+        Test that parent_link=True is respected when there are multiple
+        OneToOneFields to the same parent model, even when the parent_link
+        field is defined last.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # The parent_link field should be used, not the 'origin' field
+        self.assertIs(Picking._meta.parents[Document], Picking._meta.get_field('document_ptr'))
+        self.assertIs(Picking._meta.pk, Picking._meta.get_field('document_ptr'))
+
+    @isolate_apps('model_inheritance')
+    def test_multiple_o2o_same_model_both_parent_link(self):
+        """
+        Test that when there are multiple OneToOneFields to the same parent model
+        and both have parent_link=True, the first one is used (field order matters
+        when both have the same parent_link priority).
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            another_ptr = models.OneToOneField(
+                Document, related_name='picking', on_delete=models.PROTECT, parent_link=True
+            )
+
+        # First parent_link field should be used
+        self.assertIs(Picking._meta.parents[Document], Picking._meta.get_field('document_ptr'))
+        self.assertIs(Picking._meta.pk, Picking._meta.get_field('document_ptr'))
+
+    @isolate_apps('model_inheritance')
     def test_set_name(self):
         class ClassAttr:
             called = None
