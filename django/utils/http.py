@@ -176,10 +176,17 @@ def parse_http_date(date):
     try:
         year = int(m.group('year'))
         if year < 100:
-            if year < 70:
-                year += 2000
-            else:
-                year += 1900
+            # RFC 7231: interpret two-digit years according to the rule that
+            # a timestamp that appears to be more than 50 years in the future
+            # should be interpreted as representing the most recent year in
+            # the past that had the same last two digits.
+            current_year = datetime.datetime.utcnow().year
+            current_century = current_year - (current_year % 100)
+            # Start by assuming the year is in the current century
+            year += current_century
+            # If the year is more than 50 years in the future, move it back a century
+            if year - current_year > 50:
+                year -= 100
         month = MONTHS.index(m.group('mon').lower()) + 1
         day = int(m.group('day'))
         hour = int(m.group('hour'))
