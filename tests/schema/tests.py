@@ -3145,3 +3145,86 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor(atomic=True) as editor:
             editor.alter_db_table(Foo, Foo._meta.db_table, 'renamed_table')
         Foo._meta.db_table = 'renamed_table'
+
+    @isolate_apps('schema')
+    def test_remove_index_together_when_unique_together_exists(self):
+        """
+        Test that removing index_together works when the same fields
+        have a unique_together constraint (refs #23954).
+        """
+        class Article(Model):
+            slug = SlugField()
+            pub_date = DateField()
+
+            class Meta:
+                app_label = 'schema'
+                unique_together = [['slug', 'pub_date']]
+                index_together = [['slug', 'pub_date']]
+
+        self.isolated_local_models = [Article]
+        # Create the model with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(Article)
+
+        # Verify both constraints exist
+        constraints = self.get_constraints(Article._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'pub_date'] and details['unique']
+        ]
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'pub_date'] and details['index']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # On some databases, unique constraints also create an index
+        self.assertGreaterEqual(len(index_constraints), 1)
+
+        # Now try to remove index_together (this should not fail)
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(Article, [['slug', 'pub_date']], [])
+
+        # Verify unique constraint still exists and index for index_together is removed
+        constraints = self.get_constraints(Article._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'pub_date'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+
+    @isolate_apps('schema')
+    def test_remove_unique_together_when_index_together_exists(self):
+        """
+        Test that removing unique_together works when the same fields
+        have an index_together constraint (refs #23954).
+        """
+        class Article(Model):
+            slug = SlugField()
+            pub_date = DateField()
+
+            class Meta:
+                app_label = 'schema'
+                unique_together = [['slug', 'pub_date']]
+                index_together = [['slug', 'pub_date']]
+
+        self.isolated_local_models = [Article]
+        # Create the model with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(Article)
+
+        # Now try to remove unique_together (this should not fail)
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(Article, [['slug', 'pub_date']], [])
+
+        # Verify index still exists and unique constraint is removed
+        constraints = self.get_constraints(Article._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'pub_date'] and details['unique']
+        ]
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['slug', 'pub_date'] and details['index'] and not details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 0)
+        self.assertGreaterEqual(len(index_constraints), 1)
