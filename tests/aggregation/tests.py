@@ -403,6 +403,32 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_avg_distinct(self):
+        # Aggregate with regular Avg
+        vals = Book.objects.aggregate(Avg("rating"))
+        # 6 books with ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Average: (4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0) / 6 = 24.5 / 6 ≈ 4.083
+        self.assertEqual(vals, {"rating__avg": Approximate(4.08, places=1)})
+
+        # Aggregate with distinct Avg
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0
+        # Average: (4.5 + 3.0 + 4.0 + 5.0) / 4 = 16.5 / 4 = 4.125
+        self.assertEqual(vals, {"rating__avg": Approximate(4.12, places=1)})
+
+    def test_sum_distinct(self):
+        # Aggregate with regular Sum
+        vals = Book.objects.aggregate(Sum("rating"))
+        # 6 books with ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Sum: 4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0 = 24.5
+        self.assertEqual(vals, {"rating__sum": Approximate(24.5, places=1)})
+
+        # Aggregate with distinct Sum
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0
+        # Sum: 4.5 + 3.0 + 4.0 + 5.0 = 16.5
+        self.assertEqual(vals, {"rating__sum": Approximate(16.5, places=1)})
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
