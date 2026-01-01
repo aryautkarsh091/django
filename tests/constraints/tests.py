@@ -79,6 +79,74 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_operator_simple_col(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        fully qualified column names (no table prefix) for SQLite and Oracle.
+        This prevents "no such column" errors during table rename operations.
+        """
+        # Create a CheckConstraint with OR operator combining AND clauses
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=5, discounted_price__isnull=False) | models.Q(price__isnull=True),
+            name='test_constraint'
+        )
+        # Get the SQL for the constraint - use schema_editor without context manager
+        schema_editor = connection.schema_editor(collect_sql=True, atomic=False)
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+        # Verify that the SQL doesn't contain table-qualified column names
+        # Should be: (("price" > 5 AND "discounted_price" IS NOT NULL) OR "price" IS NULL)
+        # Should NOT be: (("table"."price" > 5 AND ...) OR "price" IS NULL)
+        self.assertNotIn('constraints_product.', check_sql.lower())
+        self.assertNotIn('"constraints_product".', check_sql.lower())
+        # Verify the constraint still contains the expected columns
+        self.assertIn('price', check_sql.lower())
+        self.assertIn('discounted_price', check_sql.lower())
+
+    def test_check_constraint_with_nested_q_objects(self):
+        """
+        Test that CheckConstraint with nested Q objects (from the bug report)
+        generates SQL without fully qualified column names.
+        Regression test for issue where OR clauses would use SimpleCol but
+        AND clauses would use Col, causing malformed schema errors on SQLite.
+        """
+        # This is the exact pattern from the bug report
+        constraint = models.CheckConstraint(
+            check=models.Q(price__exact=10, discounted_price__isnull=False) |
+                  models.Q(price__exact=5),
+            name='field_1_has_value_if_flag_set'
+        )
+        schema_editor = connection.schema_editor(collect_sql=True, atomic=False)
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+        # Verify that NONE of the column references have table prefixes
+        self.assertNotIn('constraints_product.', check_sql.lower())
+        self.assertNotIn('"constraints_product".', check_sql.lower())
+        # Verify both columns appear in the constraint
+        self.assertIn('price', check_sql.lower())
+        self.assertIn('discounted_price', check_sql.lower())
+
+    def test_check_constraint_deeply_nested_q_objects(self):
+        """
+        Test that CheckConstraint with deeply nested Q objects generates SQL
+        without fully qualified column names at any nesting level.
+        """
+        # Create a complex nested Q object with multiple levels
+        constraint = models.CheckConstraint(
+            check=(
+                models.Q(price__gt=10) &
+                (models.Q(discounted_price__lt=5) | models.Q(discounted_price__isnull=True))
+            ) | models.Q(name='Special'),
+            name='complex_nested_constraint'
+        )
+        schema_editor = connection.schema_editor(collect_sql=True, atomic=False)
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+        # Verify that NONE of the column references have table prefixes
+        self.assertNotIn('constraints_product.', check_sql.lower())
+        self.assertNotIn('"constraints_product".', check_sql.lower())
+        # Verify all columns appear in the constraint
+        self.assertIn('price', check_sql.lower())
+        self.assertIn('discounted_price', check_sql.lower())
+        self.assertIn('name', check_sql.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
