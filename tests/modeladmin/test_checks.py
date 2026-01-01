@@ -9,7 +9,7 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +508,17 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_descriptor_field(self):
+        """
+        Regression test for #31020: Fields that are only accessible via model
+        instances (like django-positions's PositionField) should be valid in
+        list_display.
+        """
+        class DescriptorModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor')
+
+        self.assertIsValid(DescriptorModelAdmin, DescriptorModel)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

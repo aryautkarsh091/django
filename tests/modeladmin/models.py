@@ -52,3 +52,22 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A field that raises AttributeError when accessed on the model class.
+    This simulates fields like django-positions's PositionField that are
+    only accessible via model instances.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing on the class raises AttributeError
+            raise AttributeError("DescriptorField is only accessible via instance")
+        return super().__get__(instance, owner)
+
+
+class DescriptorModel(models.Model):
+    """Model with a descriptor field for testing list_display validation."""
+    name = models.CharField(max_length=100)
+    descriptor = DescriptorField(default=0)
