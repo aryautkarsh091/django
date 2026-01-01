@@ -186,6 +186,77 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
 
+    def test_overriding_FIELD_display(self):
+        """
+        Can override get_FIELD_display() method on model.
+        """
+        class FooBar(models.Model):
+            foo_bar = models.IntegerField(choices=[(1, 'foo'), (2, 'bar')])
+
+            def get_foo_bar_display(self):
+                return 'something'
+
+            class Meta:
+                app_label = 'model_fields'
+
+        f = FooBar(foo_bar=1)
+        self.assertEqual(f.get_foo_bar_display(), 'something')
+
+    def test_overriding_inherited_FIELD_display(self):
+        """
+        Can override inherited choices in child models.
+        """
+        class Base(models.Model):
+            foo = models.CharField(max_length=254, choices=[('A', 'Base A')])
+
+            class Meta:
+                abstract = True
+
+        class Child(Base):
+            foo = models.CharField(max_length=254, choices=[('A', 'Child A'), ('B', 'Child B')])
+
+            class Meta:
+                app_label = 'model_fields'
+
+        self.assertEqual(Child(foo='A').get_foo_display(), 'Child A')
+        self.assertEqual(Child(foo='B').get_foo_display(), 'Child B')
+
+    def test_overriding_get_next_by_FIELD(self):
+        """
+        Can override get_next_by_FIELD() method on model.
+        """
+        import datetime
+
+        class ArticleNext(models.Model):
+            pub_date = models.DateField()
+
+            def get_next_by_pub_date(self):
+                return 'custom next'
+
+            class Meta:
+                app_label = 'model_fields'
+
+        article = ArticleNext(pub_date=datetime.date.today())
+        self.assertEqual(article.get_next_by_pub_date(), 'custom next')
+
+    def test_overriding_get_previous_by_FIELD(self):
+        """
+        Can override get_previous_by_FIELD() method on model.
+        """
+        import datetime
+
+        class ArticlePrevious(models.Model):
+            pub_date = models.DateField()
+
+            def get_previous_by_pub_date(self):
+                return 'custom previous'
+
+            class Meta:
+                app_label = 'model_fields'
+
+        article = ArticlePrevious(pub_date=datetime.date.today())
+        self.assertEqual(article.get_previous_by_pub_date(), 'custom previous')
+
 
 class GetChoicesTests(SimpleTestCase):
 
