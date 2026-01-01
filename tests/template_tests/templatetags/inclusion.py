@@ -224,6 +224,15 @@ def inclusion_unlimited_args_kwargs(one, two='hi', *args, **kwargs):
 inclusion_unlimited_args_kwargs.anything = "Expected inclusion_unlimited_args_kwargs __dict__"
 
 
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_param_with_default(*, greeting='hello'):
+    """Expected inclusion_keyword_only_param_with_default __doc__"""
+    return {"result": "inclusion_keyword_only_param_with_default - Expected result: %s" % greeting}
+
+
+inclusion_keyword_only_param_with_default.anything = "Expected inclusion_keyword_only_param_with_default __dict__"
+
+
 @register.inclusion_tag('inclusion.html', takes_context=True)
 def inclusion_tag_without_context_parameter(arg):
     """Expected inclusion_tag_without_context_parameter __doc__"""
