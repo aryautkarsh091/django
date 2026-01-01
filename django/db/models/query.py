@@ -682,6 +682,26 @@ class QuerySet:
         for obj in (self.reverse() if self.ordered else self.order_by('-pk'))[:1]:
             return obj
 
+    def _is_field_unique(self, field_name):
+        """
+        Check if a field is unique either by field.unique=True or by being
+        the only field in a UniqueConstraint without a condition.
+        """
+        field = self.model._meta.get_field(field_name)
+        if field.unique:
+            return True
+        # Check if field is in a single-field UniqueConstraint without condition
+        from django.db.models import UniqueConstraint
+        for constraint in self.model._meta.constraints:
+            if (
+                isinstance(constraint, UniqueConstraint) and
+                len(constraint.fields) == 1 and
+                constraint.fields[0] == field_name and
+                constraint.condition is None
+            ):
+                return True
+        return False
+
     def in_bulk(self, id_list=None, *, field_name='pk'):
         """
         Return a dictionary mapping each of the given IDs to the object with
@@ -689,7 +709,7 @@ class QuerySet:
         """
         assert not self.query.is_sliced, \
             "Cannot use 'limit' or 'offset' with in_bulk"
-        if field_name != 'pk' and not self.model._meta.get_field(field_name).unique:
+        if field_name != 'pk' and not self._is_field_unique(field_name):
             raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
         if id_list is not None:
             if not id_list:
