@@ -731,7 +731,9 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # The class is defined in a test method, so the qualname includes <locals>
+        self.assertIn("models.CharField(default=migrations.test_writer.", string)
+        self.assertIn("DeconstructibleInstances)", string)
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +749,27 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested (inner) classes - refs #22951.
+        Ensure that inner classes are serialized with their fully qualified
+        name including the outer class (e.g., Outer.Inner, not just Inner).
+        """
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        # Test serialization of an instance of the inner field
+        field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # The class is defined in a test method, so the qualname includes the test path
+        self.assertIn("Outer.Inner", string)
+        self.assertIn("max_length=20", string)
+
+        # Test serialization of the inner class as a type
+        string, imports = MigrationWriter.serialize(Outer.Inner)
+        # Make sure the full qualname is used (e.g., "...Outer.Inner", not just "...Inner")
+        self.assertTrue(string.endswith("Outer.Inner"))
+        self.assertIn("Outer.Inner", string)
+        self.assertEqual(imports, {"import migrations.test_writer"})
