@@ -228,3 +228,42 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Test that a union queryset with ordering doesn't break when deriving
+        a new queryset with different select columns.
+        Regression test for #29692.
+        """
+        qs = (
+            Number.objects.filter(num__in=[1, 2])
+            .union(Number.objects.filter(num__in=[8, 9]))
+            .order_by('num')
+        )
+        # Verify original queryset works
+        self.assertNumbersEqual(qs, [1, 2, 8, 9])
+        # Create derived queryset with different select columns
+        # This changes the select list which should not affect the original queryset
+        derived = qs.order_by().values_list('id', flat=True)
+        list(derived)  # Force evaluation
+        # Original queryset should still work after derived queryset evaluation
+        self.assertNumbersEqual(qs, [1, 2, 8, 9])
+
+    def test_union_multiple_models_with_values_list_and_order(self):
+        """
+        Test that a union of different querysets with values_list doesn't
+        break when called multiple times or with different columns.
+        """
+        ReservedName.objects.create(name='rn1', order=1)
+        ReservedName.objects.create(name='rn2', order=2)
+        qs1 = ReservedName.objects.filter(order=1).values_list('order')
+        qs2 = ReservedName.objects.filter(order=2).values_list('order')
+        qs = qs1.union(qs2).order_by('order')
+
+        # Multiple evaluations should not break
+        self.assertEqual(list(qs), [(1,), (2,)])
+        # Derived queryset
+        derived = qs.order_by().values_list('order', flat=True)
+        self.assertEqual(list(derived), [1, 2])
+        # Original should still work
+        self.assertEqual(list(qs), [(1,), (2,)])

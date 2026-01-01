@@ -801,7 +801,9 @@ class Ref(Expression):
     def resolve_expression(self, query=None, allow_joins=True, reuse=None, summarize=False, for_save=False):
         # The sub-expression `source` has already been resolved, as this is
         # just a reference to the name of `source`.
-        return self
+        # Return a copy to prevent mutating the original when used in
+        # compound queries.
+        return self.copy()
 
     def relabeled_clone(self, relabels):
         return self
