@@ -113,3 +113,44 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_input_type(self):
+        """
+        Test that resolve_lookup_value preserves the input iterable type.
+        This is important for fields that depend on exact type matching
+        such as PickledField which serializes based on type.
+        Regression test for issue where list was coerced to tuple.
+        """
+        query = Query(Author)
+
+        # Test that list type is preserved
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, input_list)
+
+        # Test that tuple type is preserved
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, input_tuple)
+
+        # Test with F() expressions in list (should still preserve list type)
+        input_with_f = [F('id'), 2]
+        result = query.resolve_lookup_value(
+            input_with_f, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 2)
+
+        # Test with F() expressions in tuple (should still preserve tuple type)
+        input_tuple_with_f = (F('id'), 2)
+        result = query.resolve_lookup_value(
+            input_tuple_with_f, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 2)

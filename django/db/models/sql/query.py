@@ -1073,7 +1073,10 @@ class Query(BaseExpression):
                         ))
                 else:
                     resolved_values.append(sub_value)
-            value = tuple(resolved_values)
+            # Preserve the input iterable type (list or tuple) to ensure
+            # correct behavior for fields that depend on exact type matching
+            # (e.g., PickledField which serializes based on type).
+            value = type(value)(resolved_values)
         return value
 
     def solve_lookup_type(self, lookup):
