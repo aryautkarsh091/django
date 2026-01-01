@@ -13,7 +13,7 @@ from django.forms.forms import BaseForm, DeclarativeFieldsMetaclass
 from django.forms.formsets import BaseFormSet, formset_factory
 from django.forms.utils import ErrorList
 from django.forms.widgets import (
-    HiddenInput, MultipleHiddenInput, SelectMultiple,
+    HiddenInput, MultipleHiddenInput, RadioSelect, SelectMultiple,
 )
 from django.utils.text import capfirst, get_text_list
 from django.utils.translation import gettext, gettext_lazy as _
@@ -1147,7 +1147,11 @@ class ModelChoiceIterator:
 
     def __iter__(self):
         if self.field.empty_label is not None:
-            yield ("", self.field.empty_label)
+            # Don't yield empty option for RadioSelect when field is required.
+            # RadioSelect has an inherent unfilled state (no radio checked),
+            # unlike Select where a blank option is idiomatic.
+            if not (isinstance(self.field.widget, RadioSelect) and self.field.required):
+                yield ("", self.field.empty_label)
         queryset = self.queryset
         # Can't use iterator() when queryset uses prefetch_related()
         if not queryset._prefetch_related_lookups:
@@ -1159,10 +1163,18 @@ class ModelChoiceIterator:
         # count() adds a query but uses less memory since the QuerySet results
         # won't be cached. In most cases, the choices will only be iterated on,
         # and __len__() won't be called.
-        return self.queryset.count() + (1 if self.field.empty_label is not None else 0)
+        add_empty = (
+            self.field.empty_label is not None and
+            not (isinstance(self.field.widget, RadioSelect) and self.field.required)
+        )
+        return self.queryset.count() + (1 if add_empty else 0)
 
     def __bool__(self):
-        return self.field.empty_label is not None or self.queryset.exists()
+        has_empty = (
+            self.field.empty_label is not None and
+            not (isinstance(self.field.widget, RadioSelect) and self.field.required)
+        )
+        return has_empty or self.queryset.exists()
 
     def choice(self, obj):
         return (
