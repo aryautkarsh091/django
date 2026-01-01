@@ -59,3 +59,20 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ChildArticle(Article):
+    """Child model with multi-table inheritance from Article which has expression ordering."""
+    pass
+
+
+class ArticleReference(models.Model):
+    """
+    Model with FK to ChildArticle to test ordering by relation
+    when parent has expression ordering.
+    """
+    article = models.ForeignKey(ChildArticle, models.CASCADE)
+    created = models.DateTimeField()
+
+    class Meta:
+        ordering = ('article',)

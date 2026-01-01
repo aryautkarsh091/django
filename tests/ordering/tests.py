@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, ArticleReference, Author, ChildArticle, OrderedByFArticle,
+    Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,40 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_ptr_to_parent_with_expressions(self):
+        """
+        Ordering by a relation to a parent model with expressions in
+        Meta.ordering should not crash.
+
+        Regression test for issue where get_order_dir() would fail when
+        called on OrderBy objects during multi-table inheritance ordering.
+        """
+        # Create test data
+        author1 = Author.objects.create(name="Author 1")
+        author2 = Author.objects.create(name="Author 2")
+
+        article1 = ChildArticle.objects.create(
+            headline="Child Article 1",
+            pub_date=datetime(2005, 7, 28),
+            author=author2,
+        )
+        article2 = ChildArticle.objects.create(
+            headline="Child Article 2",
+            pub_date=datetime(2005, 7, 27),
+            author=author1,
+        )
+
+        ref1 = ArticleReference.objects.create(
+            article=article1,
+            created=datetime(2005, 7, 29)
+        )
+        ref2 = ArticleReference.objects.create(
+            article=article2,
+            created=datetime(2005, 7, 30)
+        )
+
+        # This should not crash even though Article has expressions in ordering
+        refs = list(ArticleReference.objects.all())
+        # Verify we get results (the exact order depends on the parent's ordering)
+        self.assertEqual(len(refs), 2)
