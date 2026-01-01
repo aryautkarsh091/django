@@ -23,11 +23,12 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterable, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,81 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableFieldTests(TestCase):
+    """
+    Test that models with a 'filterable' field can be used in filters.
+    Regression test for issue where getattr(model_instance, 'filterable', True)
+    would access the model field instead of checking filterability.
+    """
+    def test_model_with_filterable_field_can_be_used_in_filter(self):
+        """Model instances with a 'filterable' field should work in filters."""
+        # Create a model instance with filterable=False
+        obj = ModelWithFilterableField.objects.create(name="test", filterable=False)
+
+        # This should not raise NotSupportedError even though obj.filterable is False
+        result = RelatedModelWithFilterable.objects.filter(related=obj)
+        self.assertEqual(result.count(), 0)
+
+        # Create a related instance and verify it can be filtered
+        related = RelatedModelWithFilterable.objects.create(label="test", related=obj)
+        result = RelatedModelWithFilterable.objects.filter(related=obj)
+        self.assertEqual(result.count(), 1)
+        self.assertEqual(result.first(), related)
+
+    def test_model_with_filterable_field_true_in_filter(self):
+        """Model instances with filterable=True should also work."""
+        obj = ModelWithFilterableField.objects.create(name="test2", filterable=True)
+
+        # This should work fine
+        result = RelatedModelWithFilterable.objects.filter(related=obj)
+        self.assertEqual(result.count(), 0)
+
+        related = RelatedModelWithFilterable.objects.create(label="test2", related=obj)
+        result = RelatedModelWithFilterable.objects.filter(related=obj)
+        self.assertEqual(result.count(), 1)
+        self.assertEqual(result.first(), related)
+
+    def test_model_with_filterable_field_in_list(self):
+        """Test filtering with __in using models with filterable field."""
+        obj1 = ModelWithFilterableField.objects.create(name="test1", filterable=False)
+        obj2 = ModelWithFilterableField.objects.create(name="test2", filterable=True)
+
+        related1 = RelatedModelWithFilterable.objects.create(label="r1", related=obj1)
+        related2 = RelatedModelWithFilterable.objects.create(label="r2", related=obj2)
+
+        # This should work with __in lookup
+        result = RelatedModelWithFilterable.objects.filter(related__in=[obj1, obj2])
+        self.assertEqual(result.count(), 2)
+        self.assertCountEqual(result, [related1, related2])
+
+    def test_filterable_attribute_on_expressions_still_checked(self):
+        """Verify that expressions with filterable=False are still rejected."""
+        from django.db.models import Avg
+        from django.db.models.expressions import Window
+        from django.db import NotSupportedError
+
+        # Create test data
+        ModelWithFilterableField.objects.create(name="test1", filterable=True)
+
+        # Window expressions have filterable=False and should still be rejected
+        # when used in a filter clause
+        window = Window(Avg('id'))
+        with self.assertRaises(NotSupportedError):
+            list(ModelWithFilterableField.objects.filter(id=window))
+
+    def test_queryset_with_filterable_field_in_filter(self):
+        """Test that QuerySets can be used with models that have filterable field."""
+        obj1 = ModelWithFilterableField.objects.create(name="test1", filterable=False)
+        obj2 = ModelWithFilterableField.objects.create(name="test2", filterable=True)
+
+        # Create related objects
+        RelatedModelWithFilterable.objects.create(label="r1", related=obj1)
+        RelatedModelWithFilterable.objects.create(label="r2", related=obj2)
+
+        # Filter using a queryset of models with filterable field
+        queryset = ModelWithFilterableField.objects.filter(filterable=False)
+        result = RelatedModelWithFilterable.objects.filter(related__in=queryset)
+        self.assertEqual(result.count(), 1)
+        self.assertEqual(result.first().related, obj1)
