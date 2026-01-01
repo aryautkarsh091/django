@@ -1130,3 +1130,22 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_attrs_not_mutated(self):
+        """
+        Test that CheckboxInput widget doesn't mutate the attrs dict,
+        causing all subsequent widgets to be checked after the first True value.
+        Regression test for issue where SplitArrayWidget with BooleanField
+        showed all checkboxes as checked after the first True value.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        values = [True, False, True, False, False]
+        context = widget.get_context('field', values, attrs={'id': 'id_field'})
+
+        # Check that only the correct checkboxes are marked as checked
+        subwidgets = context['widget']['subwidgets']
+        self.assertIn('checked', subwidgets[0]['attrs'])  # First True
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # First False
+        self.assertIn('checked', subwidgets[2]['attrs'])  # Second True
+        self.assertNotIn('checked', subwidgets[3]['attrs'])  # Second False
+        self.assertNotIn('checked', subwidgets[4]['attrs'])  # Third False
