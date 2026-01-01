@@ -1,7 +1,7 @@
 from unittest import mock
 
 from django.test import SimpleTestCase
-from django.utils.functional import cached_property, classproperty, lazy
+from django.utils.functional import SimpleLazyObject, cached_property, classproperty, lazy
 
 
 class FunctionalTests(SimpleTestCase):
@@ -254,3 +254,19 @@ class FunctionalTests(SimpleTestCase):
 
         self.assertEqual(Foo.foo, 456)
         self.assertEqual(Foo().foo, 456)
+
+    def test_lazy_object_int_conversion(self):
+        """SimpleLazyObject supports __int__ for numeric conversion."""
+        lazy_int = SimpleLazyObject(lambda: 42)
+        self.assertEqual(int(lazy_int), 42)
+
+        lazy_str_int = SimpleLazyObject(lambda: '123')
+        self.assertEqual(int(lazy_str_int), 123)
+
+    def test_lazy_object_float_conversion(self):
+        """SimpleLazyObject supports __float__ for numeric conversion."""
+        lazy_float = SimpleLazyObject(lambda: 3.14)
+        self.assertEqual(float(lazy_float), 3.14)
+
+        lazy_int_float = SimpleLazyObject(lambda: 42)
+        self.assertEqual(float(lazy_int_float), 42.0)
