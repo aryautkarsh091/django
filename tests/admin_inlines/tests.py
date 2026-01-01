@@ -38,6 +38,151 @@ class TestInline(TestDataMixin, TestCase):
     def setUp(self):
         self.client.force_login(self.superuser)
 
+    def test_auto_created_m2m_inline_permissions_view_only(self):
+        """
+        Auto-created ManyToManyField inlines should NOT be editable when the
+        user only has view permission (not change permission).
+        Regression test for #8060.
+        """
+        # Create an inline admin for the auto-created through model
+        class AuthorBookInline(TabularInline):
+            model = Author.books.through
+
+        # Create a user with only view permissions on Book
+        view_only_user = User.objects.create_user(
+            username='viewonly',
+            password='test'
+        )
+        book_ct = ContentType.objects.get_for_model(Book)
+        view_book_perm = Permission.objects.get(
+            content_type=book_ct,
+            codename='view_book'
+        )
+        view_only_user.user_permissions.add(view_book_perm)
+
+        inline_admin = AuthorBookInline(Author, admin_site)
+        request = self.factory.get('/')
+        request.user = view_only_user
+
+        author = Author.objects.create(name='Test Author')
+
+        # The inline should have view permission
+        self.assertTrue(
+            inline_admin.has_view_permission(request, author),
+            "Inline should have view permission when user has view permission on related model"
+        )
+
+        # The inline should NOT have add/change/delete permissions with view-only access
+        self.assertFalse(
+            inline_admin.has_add_permission(request, author),
+            "Inline should NOT have add permission when user only has view permission"
+        )
+        self.assertFalse(
+            inline_admin.has_change_permission(request, author),
+            "Inline should NOT have change permission when user only has view permission"
+        )
+        self.assertFalse(
+            inline_admin.has_delete_permission(request, author),
+            "Inline should NOT have delete permission when user only has view permission"
+        )
+
+    def test_auto_created_m2m_inline_permissions_with_change(self):
+        """
+        Auto-created ManyToManyField inlines SHOULD be editable when the
+        user has change permission on the related model.
+        """
+        # Create an inline admin for the auto-created through model
+        class AuthorBookInline(TabularInline):
+            model = Author.books.through
+
+        # Create a user with change permission on Book
+        change_user = User.objects.create_user(
+            username='changeuser',
+            password='test'
+        )
+        book_ct = ContentType.objects.get_for_model(Book)
+        change_book_perm = Permission.objects.get(
+            content_type=book_ct,
+            codename='change_book'
+        )
+        change_user.user_permissions.add(change_book_perm)
+
+        inline_admin = AuthorBookInline(Author, admin_site)
+        request = self.factory.get('/')
+        request.user = change_user
+
+        author = Author.objects.create(name='Test Author')
+
+        # The inline should have add/change/delete permissions with change access
+        self.assertTrue(
+            inline_admin.has_add_permission(request, author),
+            "Inline should have add permission when user has change permission on related model"
+        )
+        self.assertTrue(
+            inline_admin.has_change_permission(request, author),
+            "Inline should have change permission when user has change permission on related model"
+        )
+        self.assertTrue(
+            inline_admin.has_delete_permission(request, author),
+            "Inline should have delete permission when user has change permission on related model"
+        )
+
+    def test_auto_created_m2m_inline_in_changelist_view_only(self):
+        """
+        Integration test: When user has only view permission, the inline formset
+        should not allow adding/removing items.
+        """
+        # Create a user with view permission on Author and Book
+        view_only_user = User.objects.create_user(
+            username='viewonly2',
+            password='test',
+            is_staff=True
+        )
+        author_ct = ContentType.objects.get_for_model(Author)
+        book_ct = ContentType.objects.get_for_model(Book)
+
+        view_author_perm = Permission.objects.get(
+            content_type=author_ct,
+            codename='view_author'
+        )
+        view_book_perm = Permission.objects.get(
+            content_type=book_ct,
+            codename='view_book'
+        )
+        view_only_user.user_permissions.add(view_author_perm, view_book_perm)
+
+        # Create an author and book
+        author = Author.objects.create(name='Test Author')
+        book = Book.objects.create(name='Test Book')
+        author.books.add(book)
+
+        # Login and access the change form
+        self.client.force_login(view_only_user)
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(author.id,))
+        )
+
+        # The response should be successful (user has view permission)
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset is read-only (max_num=0 prevents adding)
+        # When a user only has view permission, has_add_permission should return False
+        # which causes max_num to be set to 0 in get_inline_instances
+        inline_admin_formsets = response.context['inline_admin_formsets']
+
+        # Find the BookInline formset
+        book_inline_formset = None
+        for inline_formset in inline_admin_formsets:
+            if inline_formset.opts.model == Author.books.through:
+                book_inline_formset = inline_formset
+                break
+
+        self.assertIsNotNone(book_inline_formset)
+        # With only view permission, user should not have add, change, or delete permissions
+        self.assertFalse(book_inline_formset.has_add_permission)
+        self.assertFalse(book_inline_formset.has_change_permission)
+        self.assertFalse(book_inline_formset.has_delete_permission)
+
     def test_can_delete(self):
         """
         can_delete should be passed to inlineformset factory.
