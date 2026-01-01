@@ -190,11 +190,35 @@ class LoaderTests(TestCase):
             )
 
     def test_load_empty_dir(self):
+        """
+        An empty namespace package (directory without __init__.py) is treated
+        as a valid migrations module with no migrations.
+        """
         with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
+                "Namespace package migrations module should be in migrated apps."
+            )
+            # Should have no migration files
+            migration_count = len([m for m in loader.disk_migrations if m[0] == 'migrations'])
+            self.assertEqual(migration_count, 0)
+
+    def test_load_namespace_package(self):
+        """
+        Migration directories without __init__.py (namespace packages) are
+        loaded successfully if they contain migration files.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace_package"}):
+            loader = MigrationLoader(connection)
+            self.assertIn(
+                "migrations", loader.migrated_apps,
+                "Namespace package with migrations should be in migrated apps."
+            )
+            # Should have loaded the migration file
+            self.assertIn(
+                ("migrations", "0001_initial"), loader.disk_migrations,
+                "Migration from namespace package should be loaded."
             )
 
     @override_settings(
