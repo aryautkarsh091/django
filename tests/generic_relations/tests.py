@@ -5,10 +5,10 @@ from django.db.models import Q
 from django.test import SimpleTestCase, TestCase
 
 from .models import (
-    AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
+    AllowsNullGFK, Animal, Board, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDTaggedItem, ValuableRock,
+    ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,83 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class TestGenericForeignKeyWithUUIDPrimaryKey(TestCase):
+    """
+    Test that prefetch_related works correctly with GenericForeignKey
+    when the related model uses a UUID field as the primary key.
+    Regression test for issue where object_id stored as CharField
+    wasn't properly converted when matching against UUID PKs.
+    """
+
+    def test_prefetch_related_with_uuid_pk(self):
+        # Create a model with UUID primary key
+        board = Board.objects.create(name="Test Board")
+
+        # Create tags pointing to the board via GFK
+        tag1 = UUIDTaggedItem.objects.create(tag="tag1", content_object=board)
+        tag2 = UUIDTaggedItem.objects.create(tag="tag2", content_object=board)
+
+        # Fetch tags with prefetch_related
+        tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+
+        # The content_object should not be None - this is the bug
+        for tag in tags:
+            self.assertIsNotNone(tag.content_object)
+            self.assertEqual(tag.content_object.id, board.id)
+            self.assertEqual(tag.content_object.name, "Test Board")
+
+    def test_prefetch_related_with_uuid_pk_multiple_objects(self):
+        # Create multiple models with UUID primary keys
+        board1 = Board.objects.create(name="Board 1")
+        board2 = Board.objects.create(name="Board 2")
+        board3 = Board.objects.create(name="Board 3")
+
+        # Create tags pointing to different boards
+        tag1 = UUIDTaggedItem.objects.create(tag="tag1", content_object=board1)
+        tag2 = UUIDTaggedItem.objects.create(tag="tag2", content_object=board2)
+        tag3 = UUIDTaggedItem.objects.create(tag="tag3", content_object=board3)
+        tag4 = UUIDTaggedItem.objects.create(tag="tag4", content_object=board1)
+
+        # Fetch tags with prefetch_related
+        tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+
+        # Verify each tag has the correct content_object
+        tags_dict = {tag.tag: tag for tag in tags}
+
+        self.assertEqual(tags_dict['tag1'].content_object.id, board1.id)
+        self.assertEqual(tags_dict['tag1'].content_object.name, "Board 1")
+
+        self.assertEqual(tags_dict['tag2'].content_object.id, board2.id)
+        self.assertEqual(tags_dict['tag2'].content_object.name, "Board 2")
+
+        self.assertEqual(tags_dict['tag3'].content_object.id, board3.id)
+        self.assertEqual(tags_dict['tag3'].content_object.name, "Board 3")
+
+        self.assertEqual(tags_dict['tag4'].content_object.id, board1.id)
+        self.assertEqual(tags_dict['tag4'].content_object.name, "Board 1")
+
+    def test_prefetch_related_mixed_pk_types(self):
+        """Test prefetch_related with mixed content types (UUID and integer PKs)."""
+        # Create objects with different PK types
+        board = Board.objects.create(name="Test Board")  # UUID PK
+        animal = Animal.objects.create(common_name="Lion", latin_name="Panthera leo")  # Integer PK
+
+        # Create tags for both types
+        tag1 = UUIDTaggedItem.objects.create(tag="board-tag", content_object=board)
+        tag2 = UUIDTaggedItem.objects.create(tag="animal-tag", content_object=animal)
+
+        # Fetch tags with prefetch_related
+        tags = UUIDTaggedItem.objects.all().prefetch_related('content_object')
+
+        # Verify both tags have the correct content_objects
+        tags_dict = {tag.tag: tag for tag in tags}
+
+        self.assertIsNotNone(tags_dict['board-tag'].content_object)
+        self.assertEqual(tags_dict['board-tag'].content_object.id, board.id)
+        self.assertEqual(tags_dict['board-tag'].content_object.name, "Test Board")
+
+        self.assertIsNotNone(tags_dict['animal-tag'].content_object)
+        self.assertEqual(tags_dict['animal-tag'].content_object.id, animal.id)
+        self.assertEqual(tags_dict['animal-tag'].content_object.common_name, "Lion")
