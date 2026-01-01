@@ -460,3 +460,10 @@ class Award(models.Model):
 
 class NullableUniqueCharFieldModel(models.Model):
     codename = models.CharField(max_length=50, blank=True, null=True, unique=True)
+
+
+# Model for testing cleaned_data overwriting default values
+class DefaultValueModel(models.Model):
+    name = models.CharField(max_length=50)
+    status = models.CharField(max_length=20, default='pending')
+    count = models.IntegerField(default=0)

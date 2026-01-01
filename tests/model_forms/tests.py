@@ -21,8 +21,8 @@ from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 from .models import (
     Article, ArticleStatus, Author, Author1, Award, BetterWriter, BigInt, Book,
     Category, Character, Colour, ColourfulItem, CustomErrorMessage, CustomFF,
-    CustomFieldForExclusionModel, DateTimePost, DerivedBook, DerivedPost,
-    Document, ExplicitPK, FilePathModel, FlexibleDatePost, Homepage,
+    CustomFieldForExclusionModel, DateTimePost, DefaultValueModel, DerivedBook,
+    DerivedPost, Document, ExplicitPK, FilePathModel, FlexibleDatePost, Homepage,
     ImprovedArticle, ImprovedArticleWithParentLink, Inventory,
     NullableUniqueCharFieldModel, Person, Photo, Post, Price, Product,
     Publication, PublicationDefaults, StrictAssignmentAll,
@@ -2916,3 +2916,100 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverwritesDefaultsTests(TestCase):
+    """
+    Test that cleaned_data can overwrite model field default values.
+
+    This addresses the issue where fields with default values that aren't
+    in the POST data cannot be overwritten via cleaned_data.
+    """
+
+    def test_cleaned_data_overwrites_default_values(self):
+        """
+        Test that values set in cleaned_data can overwrite field defaults
+        even when the field is not in the form's data.
+        """
+        from .models import DefaultValueModel
+
+        class DefaultValueForm(forms.ModelForm):
+            """Form that excludes status and count fields."""
+            class Meta:
+                model = DefaultValueModel
+                fields = ['name']
+
+            def clean(self):
+                """Set status and count in cleaned_data based on name."""
+                cleaned_data = super().clean()
+                name = cleaned_data.get('name', '')
+
+                # Set status based on name
+                if 'urgent' in name.lower():
+                    cleaned_data['status'] = 'urgent'
+                else:
+                    cleaned_data['status'] = 'normal'
+
+                # Set count to length of name
+                cleaned_data['count'] = len(name)
+
+                return cleaned_data
+
+        # Test 1: Normal status
+        form = DefaultValueForm(data={'name': 'Test task'})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['status'], 'normal')
+        self.assertEqual(form.cleaned_data['count'], 9)
+
+        instance = form.save()
+        self.assertEqual(instance.name, 'Test task')
+        self.assertEqual(instance.status, 'normal')
+        self.assertEqual(instance.count, 9)
+
+        # Test 2: Urgent status
+        form = DefaultValueForm(data={'name': 'URGENT: Fix bug'})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['status'], 'urgent')
+        self.assertEqual(form.cleaned_data['count'], 15)
+
+        instance = form.save()
+        self.assertEqual(instance.name, 'URGENT: Fix bug')
+        self.assertEqual(instance.status, 'urgent')
+        self.assertEqual(instance.count, 15)
+
+    def test_cleaned_data_with_instance_update(self):
+        """
+        Test that cleaned_data can overwrite defaults when updating an instance.
+        """
+        from .models import DefaultValueModel
+
+        # Create an existing instance
+        existing = DefaultValueModel.objects.create(
+            name='Old task',
+            status='old_status',
+            count=100
+        )
+
+        class DefaultValueForm(forms.ModelForm):
+            """Form that only includes name field."""
+            class Meta:
+                model = DefaultValueModel
+                fields = ['name']
+
+            def clean(self):
+                """Update status and count in cleaned_data."""
+                cleaned_data = super().clean()
+                # Set new values
+                cleaned_data['status'] = 'updated'
+                cleaned_data['count'] = 999
+                return cleaned_data
+
+        # Update the instance
+        form = DefaultValueForm(data={'name': 'Updated task'}, instance=existing)
+        self.assertTrue(form.is_valid())
+
+        updated = form.save()
+        self.assertEqual(updated.pk, existing.pk)
+        self.assertEqual(updated.name, 'Updated task')
+        self.assertEqual(updated.status, 'updated')
+        self.assertEqual(updated.count, 999)
