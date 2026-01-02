@@ -9,7 +9,7 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import Article, ArticleRef, Author, OrderedByFArticle, Reference
 
 
 class OrderingTests(TestCase):
@@ -471,3 +471,43 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_related_ordering_with_expression_in_parent(self):
+        """
+        Ordering by a related field should work when the related model's
+        Meta.ordering contains expressions (e.g., F() expressions or OrderBy).
+        Regression test for bug where get_order_dir() was called on expression
+        objects instead of strings, causing a crash.
+
+        When ordering by a relation, expression-based ordering in the related
+        model's Meta.ordering is skipped, and only string-based field names are used.
+        """
+        # Create test data
+        author1 = Author.objects.create(name='Author A')
+        author2 = Author.objects.create(name='Author B')
+        article1 = Article.objects.create(
+            headline='Article 1',
+            pub_date=datetime(2005, 7, 26),
+            author=author1,
+        )
+        article2 = Article.objects.create(
+            headline='Article 2',
+            pub_date=datetime(2005, 7, 27),
+            author=author2,
+        )
+        ref1 = ArticleRef.objects.create(article=article1)
+        ref2 = ArticleRef.objects.create(article=article2)
+
+        # This should not crash even though Article has expression-based ordering
+        # Article's Meta.ordering has: ('-pub_date', 'headline', F('author__name').asc(), OrderBy(...))
+        # When ordering ArticleRef by 'article', only string fields should be used
+        # So it will order by: article__pub_date DESC, article__headline ASC
+        qs = ArticleRef.objects.all()
+        # Just accessing the queryset and evaluating it should work without errors
+        result = list(qs)
+        # We expect both refs to be returned
+        self.assertEqual(len(result), 2)
+        # The order should be based on Article's string-based ordering fields:
+        # pub_date DESC (so Article 2 first), then headline ASC
+        self.assertEqual(result[0], ref2)  # Article 2 has later pub_date (2005-07-27)
+        self.assertEqual(result[1], ref1)  # Article 1 has earlier pub_date (2005-07-26)

@@ -722,6 +722,13 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # Skip expression objects in Meta.ordering - they cannot be used
+                # for ordering via a relation, only for ordering the model directly.
+                # Expression objects like F() or OrderBy() are already fully resolved
+                # and refer to fields on the target model, not the current model.
+                if hasattr(item, 'resolve_expression'):
+                    continue
+                # For string-based ordering, recursively call find_ordering_name
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results
