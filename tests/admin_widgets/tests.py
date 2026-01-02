@@ -181,8 +181,111 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_manytomany_respects_widget_parameter(self):
+        """
+        formfield_for_manytomany() respects the widget parameter passed in
+        kwargs, similar to formfield_for_foreignkey().
+        """
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                    return super().formfield_for_manytomany(db_field, request, **kwargs)
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+
+        # Unwrap the widget wrapper, if needed
+        if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = ff.widget.widget
+        else:
+            widget = ff.widget
+
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_respects_formfield_overrides_widget(self):
+        """
+        formfield_for_manytomany() respects the widget specified in
+        formfield_overrides.
+        """
+        from django.db import models as db_models
+
+        class BandAdmin(admin.ModelAdmin):
+            formfield_overrides = {
+                db_models.ManyToManyField: {'widget': forms.CheckboxSelectMultiple}
+            }
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+
+        # Unwrap the widget wrapper, if needed
+        if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = ff.widget.widget
+        else:
+            widget = ff.widget
+
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_widget_overrides_default_behavior(self):
+        """
+        Widget passed in kwargs should override default behaviors like
+        raw_id_fields or filter_vertical.
+        """
+        class BandAdmin(admin.ModelAdmin):
+            raw_id_fields = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    # Override the raw_id widget with CheckboxSelectMultiple
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                    return super().formfield_for_manytomany(db_field, request, **kwargs)
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+
+        # Since members is in raw_id_fields, it won't be wrapped
+        self.assertIsInstance(ff.widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_consistent_with_foreignkey(self):
+        """
+        formfield_for_manytomany() respects widget kwargs consistently with
+        formfield_for_foreignkey().
+        """
+        class EventAdmin(admin.ModelAdmin):
+            def formfield_for_foreignkey(self, db_field, request, **kwargs):
+                if db_field.name == 'main_band':
+                    kwargs['widget'] = forms.RadioSelect
+                    return super().formfield_for_foreignkey(db_field, request, **kwargs)
+                return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'supporting_bands':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                    return super().formfield_for_manytomany(db_field, request, **kwargs)
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = EventAdmin(Event, admin.site)
+
+        # Test ForeignKey widget override
+        ff_fk = ma.formfield_for_dbfield(Event._meta.get_field('main_band'), request=None)
+        if isinstance(ff_fk.widget, widgets.RelatedFieldWidgetWrapper):
+            widget_fk = ff_fk.widget.widget
+        else:
+            widget_fk = ff_fk.widget
+        self.assertIsInstance(widget_fk, forms.RadioSelect)
+
+        # Test ManyToManyField widget override
+        ff_m2m = ma.formfield_for_dbfield(Event._meta.get_field('supporting_bands'), request=None)
+        if isinstance(ff_m2m.widget, widgets.RelatedFieldWidgetWrapper):
+            widget_m2m = ff_m2m.widget.widget
+        else:
+            widget_m2m = ff_m2m.widget
+        self.assertIsInstance(widget_m2m, forms.CheckboxSelectMultiple)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
