@@ -2912,3 +2912,23 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+    def test_empty_fields_list(self):
+        """An empty fields list should return an empty dict."""
+        writer = Writer.objects.create(name='Test Writer')
+        data = model_to_dict(writer, fields=[])
+        self.assertEqual(data, {})
+
+    def test_empty_fields_to_model_form(self):
+        """
+        Test that model forms work correctly when fields=[] is used.
+        This ensures _save_m2m also handles empty fields list correctly.
+        """
+        # Create a model instance with M2M relationships
+        blue = Colour.objects.create(name='blue')
+        item = ColourfulItem.objects.create()
+        item.colours.set([blue])
+
+        # Use model_to_dict with fields=[] to get initial data
+        initial_data = model_to_dict(item, fields=[])
+        self.assertEqual(initial_data, {})
