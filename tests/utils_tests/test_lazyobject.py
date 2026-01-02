@@ -91,6 +91,28 @@ class LazyObjectTestCase(TestCase):
         for t in [True, 1, (1,), {1: 2}, [1], object(), {1}]:
             self.assertTrue(t)
 
+    def test_int(self):
+        obj = self.lazy_wrap(42)
+        self.assertEqual(int(obj), 42)
+        obj = self.lazy_wrap('42')
+        self.assertEqual(int(obj), 42)
+        obj = self.lazy_wrap(42.5)
+        self.assertEqual(int(obj), 42)
+
+    def test_float(self):
+        obj = self.lazy_wrap(42.5)
+        self.assertEqual(float(obj), 42.5)
+        obj = self.lazy_wrap(42)
+        self.assertEqual(float(obj), 42.0)
+        obj = self.lazy_wrap('42.5')
+        self.assertEqual(float(obj), 42.5)
+
+    def test_complex(self):
+        obj = self.lazy_wrap(1 + 2j)
+        self.assertEqual(complex(obj), 1 + 2j)
+        obj = self.lazy_wrap(42)
+        self.assertEqual(complex(obj), 42 + 0j)
+
     def test_dir(self):
         obj = self.lazy_wrap('foo')
         self.assertEqual(dir(obj), dir('foo'))

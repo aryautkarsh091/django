@@ -9,6 +9,7 @@ from django.db.models import (
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Length, Lower
 from django.test import TestCase, skipUnlessDBFeature
+from django.utils.functional import SimpleLazyObject
 
 from .models import (
     Author, Book, Company, DepartmentStore, Employee, Publisher, Store, Ticket,
@@ -619,3 +620,23 @@ class NonAggregateAnnotationTestCase(TestCase):
             total_books=Subquery(long_books_qs, output_field=IntegerField()),
         ).values('name')
         self.assertCountEqual(publisher_books_qs, [{'name': 'Sams'}, {'name': 'Morgan Kaufmann'}])
+
+    def test_annotation_filter_with_simplelazyobject(self):
+        """
+        Regression test for using SimpleLazyObject with nested subquery
+        annotations. This was broken prior to adding __int__, __float__, and
+        __complex__ methods to LazyObject.
+        """
+        # Create a SimpleLazyObject wrapping an Author instance
+        author = SimpleLazyObject(lambda: Author.objects.get(name='Adrian Holovaty'))
+
+        # Use the SimpleLazyObject in a filter with a nested subquery annotation
+        # This should not raise TypeError
+        books_for_contact = Book.objects.annotate(
+            contact_age=Subquery(
+                Author.objects.filter(pk=OuterRef('contact')).values('age')[:1]
+            )
+        ).filter(contact=author)
+
+        # The query should execute without errors
+        list(books_for_contact)
