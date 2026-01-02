@@ -9,6 +9,7 @@ from django.contrib.admin.utils import (
     flatten_fieldsets, label_for_field, lookup_field, quote,
 )
 from django.db import DEFAULT_DB_ALIAS, models
+from django.forms.fields import InvalidJSONInput
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.formats import localize
 from django.utils.safestring import mark_safe
@@ -387,3 +388,73 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are properly formatted for display in readonly fields.
+        """
+        json_field = models.JSONField()
+
+        # Test dict value - should be displayed as valid JSON with double quotes
+        display_value = display_for_field({'foo': 'bar', 'num': 123}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar", "num": 123}')
+
+        # Test list value
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test None value
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test string value
+        display_value = display_for_field('test string', json_field, self.empty_value)
+        self.assertEqual(display_value, '"test string"')
+
+        # Test InvalidJSONInput (should be displayed as-is)
+        invalid_json = InvalidJSONInput("{'invalid': 'json'}")
+        display_value = display_for_field(invalid_json, json_field, self.empty_value)
+        self.assertEqual(display_value, "{'invalid': 'json'}")
+
+        # Test nested structures
+        display_value = display_for_field(
+            {'nested': {'key': 'value'}, 'list': [1, 2, 3]},
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '{"nested": {"key": "value"}, "list": [1, 2, 3]}')
+
+        # Test boolean values
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
+
+        display_value = display_for_field(False, json_field, self.empty_value)
+        self.assertEqual(display_value, 'false')
+
+        # Test numeric values
+        display_value = display_for_field(42, json_field, self.empty_value)
+        self.assertEqual(display_value, '42')
+
+        display_value = display_for_field(3.14, json_field, self.empty_value)
+        self.assertEqual(display_value, '3.14')
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder properly formats values.
+        """
+        import uuid
+        from django.core.serializers.json import DjangoJSONEncoder
+
+        # Custom encoder that handles UUIDs
+        json_field_custom = models.JSONField(encoder=DjangoJSONEncoder)
+
+        # Test that UUID is properly encoded
+        test_uuid = uuid.UUID('12345678-1234-5678-1234-567812345678')
+        display_value = display_for_field(
+            {'uuid': test_uuid},
+            json_field_custom,
+            self.empty_value
+        )
+        # The DjangoJSONEncoder converts UUIDs to strings
+        self.assertIn('"uuid"', display_value)
+        self.assertIn('12345678-1234-5678-1234-567812345678', display_value)
