@@ -522,3 +522,12 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_fast_delete_instance_set_pk_none(self):
+        """
+        Fast delete for a single object should set its PK to None.
+        """
+        # Model with no dependencies should use fast delete path
+        u = User.objects.create()
+        u.delete()
+        self.assertIsNone(u.pk)
