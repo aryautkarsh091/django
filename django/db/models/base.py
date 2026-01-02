@@ -398,6 +398,9 @@ class ModelState:
     # explicit (non-auto) PKs. This impacts validation only; it has no effect
     # on the actual save.
     adding = True
+    # Track whether the primary key was explicitly provided (vs. auto-generated).
+    # Used to determine INSERT vs. UPDATE behavior when the PK field has a default.
+    pk_explicitly_set = False
     fields_cache = ModelStateFieldsCacheDescriptor()
 
 
@@ -414,6 +417,35 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+        # Track whether the primary key was explicitly provided in the constructor
+        # This is used to determine whether to force an INSERT or attempt an UPDATE
+        # when the PK field has a default value.
+        pk_name = opts.pk.name if opts.pk else None
+        if pk_name and pk_name in kwargs:
+            self._state.pk_explicitly_set = True
+        elif pk_name and opts.pk.attname in kwargs:
+            self._state.pk_explicitly_set = True
+        elif opts.pk and len(args) > 0:
+            # Check if PK was provided as a positional argument
+            # We need to find the PK's position in the fields list
+            if kwargs:
+                # When there are kwargs, positional args are matched with opts.fields
+                fields_list = list(opts.fields)
+            else:
+                # When there are no kwargs, positional args are matched with opts.concrete_fields
+                fields_list = list(opts.concrete_fields)
+
+            try:
+                pk_index = fields_list.index(opts.pk)
+                # PK is explicitly set if it's within the range of provided args
+                # and the arg at that position is not DEFERRED
+                self._state.pk_explicitly_set = (
+                    len(args) > pk_index and args[pk_index] is not _DEFERRED
+                )
+            except (ValueError, IndexError):
+                self._state.pk_explicitly_set = False
+        else:
+            self._state.pk_explicitly_set = False
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -513,6 +545,8 @@ class Model(metaclass=ModelBase):
         new = cls(*values)
         new._state.adding = False
         new._state.db = db
+        # Objects loaded from DB have their PK explicitly set (from the DB)
+        new._state.pk_explicitly_set = True
         return new
 
     def __repr__(self):
@@ -848,9 +882,12 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, if the user has explicitly set the primary key value, we should
+        # attempt an UPDATE first (for backward compatibility and to support fixtures).
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
