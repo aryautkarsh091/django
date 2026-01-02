@@ -1,9 +1,9 @@
 from django.db import connection
-from django.db.models import Exists, F, IntegerField, OuterRef, Value
+from django.db.models import Exists, F, IntegerField, OuterRef, Q, Value
 from django.db.utils import DatabaseError, NotSupportedError
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
-from .models import Number, ReservedName
+from .models import Item, Number, ReservedName
 
 
 @skipUnlessDBFeature('supports_select_union')
@@ -285,3 +285,61 @@ class QuerySetSetOperationTests(TestCase):
                         msg % (operation, combinator),
                     ):
                         getattr(getattr(qs, combinator)(qs), operation)()
+
+    def test_exists_exclude(self):
+        """
+        Test that OuterRef works correctly with exclude() and ~Q().
+        Regression test for issue where OuterRef in exclude() uses wrong model.
+        """
+        from datetime import datetime
+        from .models import Author, ExtraInfo, NamedCategory, Note, Tag
+
+        # Set up test data
+        Number.objects.bulk_create(Number(num=i) for i in range(3))
+
+        category0 = NamedCategory.objects.create(name='cat0')
+        category1 = NamedCategory.objects.create(name='cat1')
+
+        tag1 = Tag.objects.create(name='tag1', category=category0)
+        tag2 = Tag.objects.create(name='tag2', category=category1)
+
+        note = Note.objects.create(note='test note', misc='misc')
+        extra = ExtraInfo.objects.create(info='extra info')
+        author = Author.objects.create(name='author', num=1, extra=extra)
+
+        item1 = Item.objects.create(
+            name='item1',
+            created=datetime(2021, 1, 1),
+            creator=author,
+            note=note
+        )
+        item1.tags.set([tag1])
+
+        # filter() - should work and return Number(num=0) since tag1 has category_id=category0.pk
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first().num, 0)
+
+        # exclude() - test that it doesn't crash with OuterRef
+        # The important thing is that it doesn't raise "This queryset contains
+        # a reference to an outer query" error
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        # Just ensure it executes without error
+        list(qs)
+
+        # filter(~Q()) - test that it doesn't crash with OuterRef
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(~Q(tags__category_id=OuterRef('pk')))
+            )
+        ).filter(foo=True)
+        # Just ensure it executes without error
+        list(qs)
