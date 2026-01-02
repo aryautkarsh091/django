@@ -531,3 +531,38 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_referenced_fields_selected(self):
+        """
+        Test that when collecting related objects during deletion,
+        only the necessary fields (pk and fk) are selected, not all fields.
+        This is an optimization to avoid fetching unnecessary data and
+        prevents issues with problematic field values (e.g., encoding issues).
+        """
+        from django.db.models.deletion import Collector
+        from django.test.utils import CaptureQueriesContext
+
+        r = R.objects.create()
+        s = S.objects.create(r=r)
+
+        collector = Collector(using='default')
+
+        with CaptureQueriesContext(connection) as context:
+            collector.collect([r])
+
+        # Find the query that selects from S table
+        s_queries = [q['sql'] for q in context.captured_queries if 'delete_s' in q['sql'].lower() and 'SELECT' in q['sql']]
+
+        # There should be at least one query selecting from S
+        self.assertTrue(len(s_queries) > 0, "Expected at least one SELECT query from S table")
+
+        # The query should only select specific fields, not all fields (SELECT *)
+        # It should select pk (id) and the foreign key field (r_id)
+        for query in s_queries:
+            self.assertNotIn('SELECT *', query.upper(),
+                             "Query should not use SELECT * - only specific fields should be selected")
+            # Verify that id and r_id are in the query
+            self.assertIn('"delete_s"."id"', query.lower(),
+                          "Query should select the primary key field")
+            self.assertIn('"delete_s"."r_id"', query.lower(),
+                          "Query should select the foreign key field")
