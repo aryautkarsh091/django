@@ -403,6 +403,37 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_distinct_on_aggregate_functions(self):
+        # Test DISTINCT support for Avg
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0
+        avg_distinct = Book.objects.aggregate(Avg('rating', distinct=True))
+        avg_all = Book.objects.aggregate(Avg('rating'))
+        # avg_distinct should be (3.0 + 4.0 + 4.5 + 5.0) / 4 = 4.125
+        self.assertEqual(avg_distinct['rating__avg'], 4.125)
+        # avg_all should be (4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0) / 6 ≈ 4.083
+        self.assertAlmostEqual(avg_all['rating__avg'], Approximate(4.083, places=2))
+
+        # Test DISTINCT support for Sum
+        # Sum of all ratings: 4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0 = 24.5
+        # Sum of distinct ratings: 3.0 + 4.0 + 4.5 + 5.0 = 16.5
+        sum_distinct = Book.objects.aggregate(Sum('rating', distinct=True))
+        sum_all = Book.objects.aggregate(Sum('rating'))
+        self.assertEqual(sum_distinct['rating__sum'], 16.5)
+        self.assertEqual(sum_all['rating__sum'], 24.5)
+
+        # Test DISTINCT support for Min (should be same as without distinct)
+        min_distinct = Book.objects.aggregate(Min('rating', distinct=True))
+        min_all = Book.objects.aggregate(Min('rating'))
+        self.assertEqual(min_distinct['rating__min'], 3.0)
+        self.assertEqual(min_all['rating__min'], 3.0)
+
+        # Test DISTINCT support for Max (should be same as without distinct)
+        max_distinct = Book.objects.aggregate(Max('rating', distinct=True))
+        max_all = Book.objects.aggregate(Max('rating'))
+        self.assertEqual(max_distinct['rating__max'], 5.0)
+        self.assertEqual(max_all['rating__max'], 5.0)
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
