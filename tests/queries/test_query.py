@@ -113,3 +113,43 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        Test that resolve_lookup_value preserves list type.
+        Regression test for a bug where lists were coerced to tuples,
+        breaking exact value queries for fields like PickledField.
+        """
+        query = Query(Author)
+
+        # Test with a plain list (no expressions to resolve)
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=False, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, input_list)
+
+        # Test with a plain tuple (should remain tuple)
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=False, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, input_tuple)
+
+        # Test with list containing expressions
+        input_list_with_f = [F('id'), 1, 2]
+        result = query.resolve_lookup_value(
+            input_list_with_f, can_reuse=None, allow_joins=False, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+
+        # Test with tuple containing expressions
+        input_tuple_with_f = (F('id'), 1, 2)
+        result = query.resolve_lookup_value(
+            input_tuple_with_f, can_reuse=None, allow_joins=False, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
