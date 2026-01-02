@@ -2454,3 +2454,68 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_mti_inheritance_field_move_to_subclass(self):
+        """
+        Test that when a field is moved from a parent model to a subclass,
+        the operations are ordered correctly: RemoveField should come before
+        CreateModel to avoid FieldError about field name clashes.
+        """
+        # Before: Readable has title field
+        readable_with_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # After: Readable has no title, Book subclass has title
+        readable_without_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_title = ModelState('app', 'Book', [
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes(
+            [readable_with_title],
+            [readable_without_title, book_with_title]
+        )
+
+        # Should generate one migration
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Operations should be: RemoveField, CreateModel
+        # NOT CreateModel, RemoveField (which causes FieldError)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_mti_inheritance_multiple_fields_move_to_subclass(self):
+        """
+        Test that when multiple fields are moved from a parent model to a subclass,
+        all RemoveField operations come before CreateModel.
+        """
+        # Before: Readable has title and author fields
+        readable_with_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ])
+
+        # After: Readable has no extra fields, Book subclass has both fields
+        readable_without_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_fields = ModelState('app', 'Book', [
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes(
+            [readable_with_fields],
+            [readable_without_fields, book_with_fields]
+        )
+
+        # Should generate one migration
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Operations should be: RemoveField, RemoveField, CreateModel
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 2, name='Book')
