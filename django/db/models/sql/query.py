@@ -2059,6 +2059,17 @@ class Query(BaseExpression):
         else:
             field_names = [f.attname for f in self.model._meta.concrete_fields]
 
+        # For combined queries (UNION, INTERSECTION, DIFFERENCE), if we have
+        # an ORDER BY clause, ensure the ordering fields are included in the
+        # values_select to avoid "ORDER BY position X is not in select list" errors.
+        if self.combinator:
+            for order_field in self.order_by:
+                if isinstance(order_field, str):
+                    # Handle simple field names like 'field' or '-field'
+                    field_name = order_field.lstrip('-')
+                    if field_name and field_name not in field_names:
+                        field_names.append(field_name)
+
         self.values_select = tuple(field_names)
         self.add_fields(field_names, True)
 

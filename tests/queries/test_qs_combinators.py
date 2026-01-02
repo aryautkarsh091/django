@@ -115,6 +115,32 @@ class QuerySetSetOperationTests(TestCase):
         qs2 = Number.objects.filter(num__gte=2, num__lte=3)
         self.assertNumbersEqual(qs1.union(qs2).order_by(F('num').desc()), [3, 2, 1, 0])
 
+    def test_union_with_ordering_and_derived_queryset(self):
+        # Regression test for issue where union queryset with ordering breaks
+        # when values_list() is called on it. This happened because the ORDER BY
+        # field was not included in the select list after values_list() was applied.
+        # The fix ensures that ORDER BY fields are automatically added to the
+        # select list for combined queries when values() or values_list() is used.
+        reserved_names = []
+        for i in range(1, 5):
+            reserved_names.append(ReservedName.objects.create(name=f'name_{i}', order=i))
+
+        # Create union queryset with ordering on a field
+        qs1 = ReservedName.objects.filter(pk__in=[reserved_names[0].pk, reserved_names[1].pk])
+        qs2 = ReservedName.objects.filter(pk__in=[reserved_names[2].pk, reserved_names[3].pk])
+        qs = qs1.union(qs2).order_by('order')
+
+        # Create derived queryset with values_list() that restricts the select list.
+        # The ORDER BY field ('order') should still work even though only 'pk' is requested.
+        derived_qs = qs.values_list('pk', flat=True)
+
+        # This should work without raising "ORDER BY position X is not in select list"
+        pks = list(derived_qs)
+        self.assertEqual(len(pks), 4)
+        # Results should be ordered by 'order' field even though we're only selecting 'pk'
+        expected_pks = [r.pk for r in sorted(reserved_names, key=lambda x: x.order)]
+        self.assertEqual(pks, expected_pks)
+
     def test_union_with_values(self):
         ReservedName.objects.create(name='a', order=2)
         qs1 = ReservedName.objects.all()
