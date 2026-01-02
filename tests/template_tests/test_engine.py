@@ -21,6 +21,20 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': 'test & html'}),
+            'obj:test & html\n',
+        )
+
+    def test_autoescape_on(self):
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': 'test & html'}),
+            'obj:test &amp; html\n',
+        )
+
 
 class GetDefaultTests(SimpleTestCase):
 
