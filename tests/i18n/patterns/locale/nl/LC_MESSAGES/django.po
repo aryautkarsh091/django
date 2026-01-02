@@ -40,3 +40,11 @@ msgstr "^registreren/$"
 #: urls/namespace.py:12
 msgid "register-as-path/"
 msgstr "registreren-als-pad/"
+
+#: urls/namespace.py:14
+msgid "^articles/(?:(?P<year>\\d{4})/)?$"
+msgstr "^artikelen/(?:(?P<year>\\d{4})/)?$"
+
+#: urls/namespace.py:16
+msgid "^posts/(?:(?P<year>\\d{4})/)?(?:(?P<month>\\d{2})/)?$"
+msgstr "^berichten/(?:(?P<year>\\d{4})/)?(?:(?P<month>\\d{2})/)?$"
