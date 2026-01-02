@@ -108,3 +108,42 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithUniqueConstraint(models.Model):
+    """Model for testing in_bulk with UniqueConstraint instead of unique=True."""
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["slug"], name="lookup_articlewithuniqueconstraint_slug_unq")
+        ]
+
+
+class ArticleWithConditionalUniqueConstraint(models.Model):
+    """Model for testing that in_bulk rejects conditional UniqueConstraints."""
+    slug = models.CharField(max_length=255)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["slug"],
+                name="lookup_articlewithconditionaluniqueconstraint_slug_unq",
+                condition=models.Q(is_active=True)
+            )
+        ]
+
+
+class ArticleWithMultiFieldUniqueConstraint(models.Model):
+    """Model for testing that in_bulk rejects multi-field UniqueConstraints."""
+    slug = models.CharField(max_length=255)
+    author_id = models.IntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["slug", "author_id"],
+                name="lookup_articlewithmultiffielduniqueconstraint_slug_author_unq"
+            )
+        ]
