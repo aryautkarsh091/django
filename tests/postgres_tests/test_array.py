@@ -1130,3 +1130,20 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_inputs_checked_state(self):
+        """
+        Test that CheckboxInput widgets maintain correct checked state.
+        Regression test for bug where attrs dict was mutated by CheckboxInput
+        causing all subsequent widgets to be checked after the first True value.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('name', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify that only widgets with True values have 'checked' attribute
+        self.assertIs(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIs(subwidgets[2]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
