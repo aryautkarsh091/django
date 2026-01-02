@@ -118,3 +118,46 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test trim_docstring with docstrings where the first line is not empty.
+        This is a common pattern in Python docstrings.
+        """
+        # Test with single-line docstring
+        docstring = """test tests something."""
+        expected = "test tests something."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+        # Test with multi-line docstring starting on first line
+        docstring = """test tests something.
+
+        This is a longer description.
+        """
+        expected = "test tests something.\n\nThis is a longer description."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+        # Test with multi-line docstring with indented content
+        docstring = """First line summary.
+
+        Second paragraph with details.
+        More details on this line.
+        """
+        expected = "First line summary.\n\nSecond paragraph with details.\nMore details on this line."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_parse_rst_with_first_line_docstring(self):
+        """
+        Test that parse_rst works correctly with docstrings where
+        the first line is not empty, ensuring no docutils errors occur.
+        """
+        # This should not raise "Error in 'default-role' directive"
+        docstring = """test tests something.
+
+        This function does something important.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an exception
+        result = parse_rst(trimmed, 'view', 'test_view')
+        self.assertIn('test tests something', result)
+        self.assertIn('This function does something important', result)
