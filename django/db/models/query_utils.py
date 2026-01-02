@@ -138,6 +138,15 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value. For enum values, extract the underlying value.
+        """
+        # Extract enum values without full validation
+        if hasattr(value, 'value'):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

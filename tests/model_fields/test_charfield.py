@@ -43,6 +43,33 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_textchoices_enum_value_consistency(self):
+        """
+        TextChoices enum values should be consistent between creation and
+        retrieval from the database. Both should return the actual value,
+        not the enum name representation.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST = 'first', 'The first choice'
+            SECOND = 'second', 'The second choice'
+
+        # Test with freshly created instance
+        p1 = Post.objects.create(title=MyChoice.FIRST, body='test')
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(str(p1.title), 'first')
+        self.assertEqual(p1.title, 'first')
+        self.assertEqual(p1.title, MyChoice.FIRST)
+
+        # Test with instance retrieved from database
+        p2 = Post.objects.get(pk=p1.pk)
+        self.assertIsInstance(p2.title, str)
+        self.assertEqual(str(p2.title), 'first')
+        self.assertEqual(p2.title, 'first')
+        self.assertEqual(p2.title, MyChoice.FIRST)
+
+        # Ensure both instances have consistent string representation
+        self.assertEqual(str(p1.title), str(p2.title))
+
 
 class ValidationTests(SimpleTestCase):
 

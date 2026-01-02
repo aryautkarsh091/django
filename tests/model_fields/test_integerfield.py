@@ -154,6 +154,32 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_integerchoices_enum_value_consistency(self):
+        """
+        IntegerChoices enum values should be consistent between creation and
+        retrieval from the database. Both should return the actual integer value.
+        """
+        class MyChoice(models.IntegerChoices):
+            FIRST = 1, 'The first choice'
+            SECOND = 2, 'The second choice'
+
+        # Test with freshly created instance
+        p1 = self.model.objects.create(value=MyChoice.FIRST)
+        self.assertIsInstance(p1.value, int)
+        self.assertEqual(int(p1.value), 1)
+        self.assertEqual(p1.value, 1)
+        self.assertEqual(p1.value, MyChoice.FIRST)
+
+        # Test with instance retrieved from database
+        p2 = self.model.objects.get(pk=p1.pk)
+        self.assertIsInstance(p2.value, int)
+        self.assertEqual(int(p2.value), 1)
+        self.assertEqual(p2.value, 1)
+        self.assertEqual(p2.value, MyChoice.FIRST)
+
+        # Ensure both instances have consistent representation
+        self.assertEqual(p1.value, p2.value)
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel
