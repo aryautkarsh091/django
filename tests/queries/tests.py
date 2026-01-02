@@ -23,15 +23,15 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableField, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,67 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ModelWithFilterableFieldTests(TestCase):
+    """
+    Regression test for #31530 - model with field named 'filterable'.
+
+    The 'filterable' attribute is used internally by Django's Expression
+    classes to determine if an expression can be used in a WHERE clause.
+    Models with a field named 'filterable' should not cause issues when
+    used in filters.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        # Create test instances
+        cls.obj1 = ModelWithFilterableField.objects.create(
+            filterable=True,
+            name='Test 1'
+        )
+        cls.obj2 = ModelWithFilterableField.objects.create(
+            filterable=False,
+            name='Test 2'
+        )
+        cls.related1 = RelatedModelWithFilterableField.objects.create(
+            name='Related 1',
+            related=cls.obj1
+        )
+        cls.related2 = RelatedModelWithFilterableField.objects.create(
+            name='Related 2',
+            related=cls.obj2
+        )
+
+    def test_filter_with_model_instance_having_filterable_field(self):
+        """
+        Test that filtering with a model instance that has a 'filterable'
+        field works correctly and doesn't raise NotSupportedError.
+        """
+        # Filter using a model instance with a 'filterable' field
+        qs = RelatedModelWithFilterableField.objects.filter(related=self.obj1)
+        self.assertSequenceEqual(qs, [self.related1])
+
+        # Filter using another instance
+        qs = RelatedModelWithFilterableField.objects.filter(related=self.obj2)
+        self.assertSequenceEqual(qs, [self.related2])
+
+    def test_filter_by_filterable_field(self):
+        """
+        Test that the 'filterable' field itself can be used in filters.
+        """
+        qs = ModelWithFilterableField.objects.filter(filterable=True)
+        self.assertSequenceEqual(qs, [self.obj1])
+
+        qs = ModelWithFilterableField.objects.filter(filterable=False)
+        self.assertSequenceEqual(qs, [self.obj2])
+
+    def test_filter_with_related_filterable_field(self):
+        """
+        Test filtering through foreign key relationships.
+        """
+        qs = RelatedModelWithFilterableField.objects.filter(related__filterable=True)
+        self.assertSequenceEqual(qs, [self.related1])
+
+        qs = RelatedModelWithFilterableField.objects.filter(related__filterable=False)
+        self.assertSequenceEqual(qs, [self.related2])
