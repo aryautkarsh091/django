@@ -403,6 +403,31 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_name(self):
+        """
+        Regression test for non-ASCII DNS names in Message-ID header.
+        When DNS_NAME contains non-ASCII characters and email encoding is
+        non-unicode, the domain should be converted to punycode (IDNA).
+        """
+        from unittest.mock import patch
+        from django.core.mail import message
+
+        # Test with Chinese characters
+        with patch.object(message, 'DNS_NAME', '漢字'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            msg = email.message()
+            # The domain should be converted to punycode
+            self.assertIn('xn--p8s937b', msg['Message-ID'])
+
+        # Test with another non-ASCII domain
+        with patch.object(message, 'DNS_NAME', '正宗'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            msg = email.message()
+            # The domain should be converted to punycode
+            self.assertIn('xn--', msg['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
