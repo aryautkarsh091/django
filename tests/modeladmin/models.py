@@ -52,3 +52,25 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that uses a descriptor which raises an exception
+    when accessed on the model class rather than an instance.
+    This mimics the behavior of fields like PositionField.
+    """
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing from class, not instance - raise an exception
+            raise AttributeError("DescriptorField must be accessed via instance")
+        return super().__get__(instance, owner)
+
+
+class DescriptorModel(models.Model):
+    """Model with a descriptor field to test list_display validation."""
+    number = models.IntegerField(default=0)
+    order = DescriptorField(default=0)
