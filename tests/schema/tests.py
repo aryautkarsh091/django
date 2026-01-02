@@ -2246,6 +2246,63 @@ class SchemaTests(TransactionTestCase):
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
 
     @isolate_apps('schema')
+    def test_index_together_with_unique_together(self):
+        """
+        Test that removing index_together works when unique_together
+        exists on the same fields (bug #29765).
+        """
+        class TestModel(Model):
+            field1 = CharField(max_length=100)
+            field2 = CharField(max_length=100)
+
+            class Meta:
+                app_label = 'schema'
+                unique_together = [['field1', 'field2']]
+                index_together = [['field1', 'field2']]
+
+        self.isolated_local_models = [TestModel]
+        # Create the table with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(TestModel)
+
+        # Verify both constraints exist
+        constraints = self.get_constraints(TestModel._meta.db_table)
+        # Find the unique constraint
+        unique_constraint = None
+        index_constraint = None
+        for name, details in constraints.items():
+            if details['columns'] == ['field1', 'field2']:
+                if details['unique']:
+                    unique_constraint = name
+                elif details['index'] and not details['unique']:
+                    index_constraint = name
+
+        self.assertIsNotNone(unique_constraint, "unique_together constraint should exist")
+        self.assertIsNotNone(index_constraint, "index_together constraint should exist")
+
+        # Remove index_together (this should not crash)
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                TestModel,
+                old_index_together=[['field1', 'field2']],
+                new_index_together=[]
+            )
+
+        # Verify only unique constraint remains
+        constraints = self.get_constraints(TestModel._meta.db_table)
+        unique_constraint_after = None
+        index_constraint_after = None
+        for name, details in constraints.items():
+            if details['columns'] == ['field1', 'field2']:
+                if details['unique']:
+                    unique_constraint_after = name
+                elif details['index'] and not details['unique']:
+                    index_constraint_after = name
+
+        self.assertIsNotNone(unique_constraint_after, "unique_together constraint should still exist")
+        self.assertIsNone(index_constraint_after, "index_together constraint should be removed")
+
+    @isolate_apps('schema')
     def test_db_table(self):
         """
         Tests renaming of the table
