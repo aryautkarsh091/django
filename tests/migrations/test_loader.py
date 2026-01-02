@@ -194,8 +194,19 @@ class LoaderTests(TestCase):
             loader = MigrationLoader(connection)
             self.assertIn(
                 "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "App with empty migrations module not in unmigrated apps."
             )
+
+    @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_namespace_package"})
+    def test_load_namespace_package(self):
+        """
+        Migration directories without an __init__.py file are allowed and
+        should be loaded.
+        """
+        loader = MigrationLoader(connection)
+        self.assertIn("migrations", loader.migrated_apps)
+        self.assertNotIn("migrations", loader.unmigrated_apps)
+        self.assertIn(("migrations", "0001_initial"), loader.disk_migrations)
 
     @override_settings(
         INSTALLED_APPS=['migrations.migrations_test_apps.migrated_app'],
