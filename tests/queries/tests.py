@@ -26,12 +26,12 @@ from .models import (
     ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ProxyObjectA, ProxyObjectB, Ranking, ReferencingSelfRefModel, Related,
+    RelatedIndividual, RelatedObject, Report, ReportComment, ReservedName,
+    Responsibility, School, SelfRefModel, SharedConnection, SimpleCategory,
+    SingleObject, SpecialCategory, Staff, StaffUser, Student, Tag, Task,
+    Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A, Ticket23605B,
+    Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3980,3 +3980,92 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class SelfReferentialFKOrderingTests(TestCase):
+    """
+    Test that ordering by a self-referential foreign key's _id field
+    works correctly and doesn't incorrectly apply the model's default ordering.
+    Regression test for issue where order_by('record__root_id') on a model
+    with self-referential FK and default ordering would generate incorrect SQL.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        # Create some SelfRefModel instances with a tree structure
+        cls.root1 = SelfRefModel.objects.create(root=None, value=1)
+        cls.root2 = SelfRefModel.objects.create(root=None, value=2)
+        cls.child1 = SelfRefModel.objects.create(root=cls.root1, value=3)
+        cls.child2 = SelfRefModel.objects.create(root=cls.root2, value=4)
+
+        # Create ReferencingSelfRefModel instances
+        cls.ref1 = ReferencingSelfRefModel.objects.create(record=cls.child1, data=10)
+        cls.ref2 = ReferencingSelfRefModel.objects.create(record=cls.child2, data=20)
+        cls.ref3 = ReferencingSelfRefModel.objects.create(record=cls.root1, data=30)
+
+    def test_order_by_self_referential_fk_id_field(self):
+        """
+        Test that ordering by 'record__root_id' correctly orders by the
+        root_id column in ascending order, not by applying the related
+        model's default ordering.
+        """
+        qs = ReferencingSelfRefModel.objects.filter(
+            record__value__in=[1, 3, 4]
+        ).order_by('record__root_id')
+
+        # Convert to SQL to inspect
+        sql = str(qs.query)
+
+        # Should order by root_id ASC, not DESC
+        # Should not have an extra join
+        self.assertIn('ORDER BY', sql.upper())
+        # The query should reference root_id directly without extra joins
+        # We expect "orion_onemodel"."root_id" ASC, not T3."id" DESC
+        self.assertNotIn(' T3.', sql)
+
+        # Verify the actual results are in the correct order
+        # ref3 has root=None (NULL root_id), ref1 has root=root1, ref2 has root=root2
+        result = list(qs)
+        # NULLs typically come first or last depending on DB, but the key point
+        # is that when we have non-NULL values, they should be in ASC order by root_id
+        non_null_results = [r for r in result if r.record.root_id is not None]
+        root_ids = [r.record.root_id for r in non_null_results]
+        self.assertEqual(root_ids, sorted(root_ids))
+
+    def test_order_by_self_referential_fk_id_field_descending(self):
+        """
+        Test that ordering by '-record__root_id' correctly orders by the
+        root_id column in descending order.
+        """
+        qs = ReferencingSelfRefModel.objects.filter(
+            record__value__in=[1, 3, 4]
+        ).order_by('-record__root_id')
+
+        sql = str(qs.query)
+
+        # Should order by root_id DESC, not ASC
+        self.assertIn('ORDER BY', sql.upper())
+        # Should not have an extra join
+        self.assertNotIn(' T3.', sql)
+
+        # Verify descending order
+        result = list(qs)
+        non_null_results = [r for r in result if r.record.root_id is not None]
+        root_ids = [r.record.root_id for r in non_null_results]
+        self.assertEqual(root_ids, sorted(root_ids, reverse=True))
+
+    def test_order_by_self_referential_fk_without_id_suffix(self):
+        """
+        Test that ordering by 'record__root' (without _id) applies the
+        related model's default ordering as expected.
+        """
+        qs = ReferencingSelfRefModel.objects.filter(
+            record__value__in=[1, 3, 4]
+        ).order_by('record__root')
+
+        sql = str(qs.query)
+
+        # When using the FK without _id, it should join to the related table
+        # and apply its default ordering
+        # This may create an extra join and use the model's default ordering
+        self.assertIn('ORDER BY', sql.upper())

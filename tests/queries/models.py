@@ -746,3 +746,19 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Test models for self-referencing foreign key ordering bug
+class SelfRefModel(models.Model):
+    """Model with self-referencing foreign key and default ordering."""
+    class Meta:
+        ordering = ("-id",)
+
+    root = models.ForeignKey("self", on_delete=models.CASCADE, null=True)
+    value = models.IntegerField(null=True)
+
+
+class ReferencingSelfRefModel(models.Model):
+    """Model that references SelfRefModel."""
+    record = models.ForeignKey(SelfRefModel, on_delete=models.CASCADE)
+    data = models.IntegerField(null=True)
