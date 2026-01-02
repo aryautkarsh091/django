@@ -389,6 +389,27 @@ class AggregateTestCase(TestCase):
         vals = Book.objects.aggregate(Count("rating", distinct=True))
         self.assertEqual(vals, {"rating__count": 4})
 
+    def test_count_distinct_with_case(self):
+        """
+        Test that Count with both a Case expression and distinct=True
+        generates valid SQL with proper spacing (COUNT(DISTINCT CASE ...))
+        """
+        from django.db.models import Case, When, IntegerField
+        # Count distinct ratings >= 4.0
+        vals = Book.objects.aggregate(
+            count=Count(
+                Case(
+                    When(rating__gte=4.0, then='rating'),
+                    output_field=IntegerField(),
+                ),
+                distinct=True,
+            )
+        )
+        # There are ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Ratings >= 4.0: 4.5, 4.0, 4.0, 4.0, 5.0
+        # Distinct: 4.0, 4.5, 5.0 = 3 distinct values
+        self.assertEqual(vals, {"count": 3})
+
     def test_count_star(self):
         with self.assertNumQueries(1) as ctx:
             Book.objects.aggregate(n=Count("*"))
