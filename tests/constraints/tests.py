@@ -79,6 +79,112 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_operator(self):
+        """
+        Test that CheckConstraint with OR operator generates correct SQL
+        without table prefixes in the constraint definition.
+
+        This is a regression test for the issue where nested Q objects with
+        OR operators would generate incorrect SQL with table prefixes in some
+        parts of the constraint.
+        """
+        from django.db import models as db_models
+        from django.db.models.sql.query import Query
+        from django.db.models.base import ModelBase
+
+        # Create a temporary model similar to the issue description
+        TempModel = ModelBase(
+            '__TestCheckConstraintOrOperator__',
+            (db_models.Model,),
+            {
+                '__module__': 'constraints.tests',
+                'field_1': db_models.IntegerField(blank=True, null=True),
+                'flag': db_models.BooleanField(blank=False, null=False),
+                'Meta': type('Meta', (), {
+                    'app_label': 'constraints',
+                    'apps': Product._meta.apps,
+                })
+            }
+        )
+
+        # Create the constraint from the issue
+        # This uses a combination of AND (inside the first Q) and OR (between Qs)
+        constraint = db_models.CheckConstraint(
+            check=db_models.Q(flag__exact=True, field_1__isnull=False) |
+                  db_models.Q(flag__exact=False),
+            name='field_1_has_value_if_flag_set'
+        )
+
+        # Get the SQL for the constraint using build_where
+        query = Query(model=TempModel)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table name prefixes anywhere
+        # It should look like: (("field_1" IS NOT NULL AND "flag" = %s) OR "flag" = %s)
+        # Not like: (("table_name"."field_1" IS NOT NULL AND "table_name"."flag" = %s) OR "flag" = %s)
+
+        # Check that no part of the SQL contains table prefixes (table.field format)
+        # We check for the pattern "word"."field" which indicates a table prefix
+        import re
+        table_prefix_pattern = r'"[^"]+"\."field_1"|"[^"]+"\."flag"'
+        self.assertIsNone(re.search(table_prefix_pattern, sql),
+                         f"Found table prefix in SQL: {sql}")
+
+        # Verify the fields are referenced without table prefix
+        self.assertIn('"field_1"', sql)
+        self.assertIn('"flag"', sql)
+
+    def test_check_constraint_with_nested_q_objects(self):
+        """
+        Test that CheckConstraint with multiple levels of nested Q objects
+        generates correct SQL without table prefixes.
+        """
+        from django.db import models as db_models
+        from django.db.models.sql.query import Query
+        from django.db.models.base import ModelBase
+
+        TempModel = ModelBase(
+            '__TestCheckConstraintNestedQ__',
+            (db_models.Model,),
+            {
+                '__module__': 'constraints.tests',
+                'field_1': db_models.IntegerField(blank=True, null=True),
+                'field_2': db_models.IntegerField(blank=True, null=True),
+                'flag': db_models.BooleanField(blank=False, null=False),
+                'Meta': type('Meta', (), {
+                    'app_label': 'constraints',
+                    'apps': Product._meta.apps,
+                })
+            }
+        )
+
+        # Create a complex nested constraint: (A AND B) OR (C AND (D OR E))
+        constraint = db_models.CheckConstraint(
+            check=(
+                db_models.Q(flag=True, field_1__isnull=False) |
+                (db_models.Q(flag=False) & (db_models.Q(field_2__gt=0) | db_models.Q(field_2__lt=-10)))
+            ),
+            name='complex_nested_check'
+        )
+
+        query = Query(model=TempModel)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # Verify no table prefixes anywhere in the generated SQL
+        import re
+        table_prefix_pattern = r'"[^"]+"\."field_1"|"[^"]+"\."field_2"|"[^"]+"\."flag"'
+        self.assertIsNone(re.search(table_prefix_pattern, sql),
+                         f"Found table prefix in SQL: {sql}")
+
+        # Verify the fields are referenced correctly
+        self.assertIn('"field_1"', sql)
+        self.assertIn('"field_2"', sql)
+        self.assertIn('"flag"', sql)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
