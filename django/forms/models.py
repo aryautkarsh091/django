@@ -1185,8 +1185,26 @@ class ModelChoiceField(ChoiceField):
                  required=True, widget=None, label=None, initial=None,
                  help_text='', to_field_name=None, limit_choices_to=None,
                  **kwargs):
+        # Avoid importing at module level to prevent circular imports
+        from django.forms.widgets import RadioSelect, CheckboxSelectMultiple
+        import inspect
+
+        # Determine the widget type for empty_label logic
+        # Widget can be passed as either a class or an instance
+        if widget is not None:
+            if inspect.isclass(widget):
+                widget_class = widget
+            else:
+                widget_class = widget.__class__
+        else:
+            widget_class = None
+
         if required and (initial is not None):
             self.empty_label = None
+        elif widget_class and issubclass(widget_class, (RadioSelect, CheckboxSelectMultiple)):
+            # RadioSelect and CheckboxSelectMultiple have an inherent unfilled
+            # state and don't need a separate empty option when the field is required
+            self.empty_label = None if required else empty_label
         else:
             self.empty_label = empty_label
 

@@ -353,3 +353,69 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false(self):
+        """
+        RadioSelect widget should not present a blank option when the field is
+        required (blank=False). Unlike dropdown selects, radio buttons have an
+        inherent unfilled state that makes the blank option look like a valid
+        choice.
+        """
+        # Test with required field (no initial value)
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True
+        )
+        # RadioSelect with required=True should not have empty_label
+        self.assertIsNone(field.empty_label)
+        # Verify choices don't include a blank option
+        choices = list(field.choices)
+        self.assertEqual(len(choices), 3)  # Only the 3 categories, no blank
+        self.assertNotIn(('', '---------'), choices)
+
+        # Test with required field and initial value
+        field_with_initial = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=True,
+            initial=self.c1
+        )
+        self.assertIsNone(field_with_initial.empty_label)
+
+        # Test with non-required field - should still show empty label
+        field_optional = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.RadioSelect,
+            required=False
+        )
+        self.assertEqual(field_optional.empty_label, '---------')
+        choices_optional = list(field_optional.choices)
+        self.assertEqual(len(choices_optional), 4)  # 3 categories + blank
+        self.assertIn(('', '---------'), choices_optional)
+
+        # Test with regular Select widget - should still show empty label
+        field_select = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.Select,
+            required=True
+        )
+        self.assertEqual(field_select.empty_label, '---------')
+
+    def test_checkboxselectmultiple_blank_false(self):
+        """
+        CheckboxSelectMultiple widget for ModelChoiceField should not present
+        a blank option when the field is required, similar to RadioSelect.
+        """
+        # Note: CheckboxSelectMultiple is typically used with ModelMultipleChoiceField,
+        # but testing the logic for consistency
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            widget=forms.CheckboxSelectMultiple,
+            required=True
+        )
+        # CheckboxSelectMultiple with required=True should not have empty_label
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        self.assertEqual(len(choices), 3)  # Only the 3 categories, no blank
+        self.assertNotIn(('', '---------'), choices)

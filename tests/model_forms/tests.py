@@ -1614,6 +1614,48 @@ class ModelFormBasicTests(TestCase):
         obj.name = 'Alice'
         obj.full_clean()
 
+    def test_modelform_radioselect_blank_false(self):
+        """
+        RadioSelect widget in a ModelForm should not present a blank option
+        when the model field has blank=False (the default).
+        """
+        self.create_basic_data()
+
+        class ArticleFormWithRadioSelect(forms.ModelForm):
+            class Meta:
+                model = Article
+                fields = ['writer']
+                widgets = {'writer': forms.RadioSelect()}
+
+        # Test unbound form (no instance, no initial)
+        form = ArticleFormWithRadioSelect()
+        field = form.fields['writer']
+
+        # RadioSelect with required=True should not have empty_label
+        self.assertIsNone(field.empty_label)
+
+        # Verify choices don't include a blank option
+        choices = list(field.choices)
+        self.assertEqual(len(choices), 2)  # Only the 2 writers, no blank
+        self.assertNotIn(('', '---------'), choices)
+
+        # Render the form to check HTML output
+        html = str(form['writer'])
+        self.assertNotIn('value=""', html)
+        self.assertNotIn('---------', html)
+
+        # Test with instance (should still not have blank option)
+        article = Article.objects.create(
+            headline='Test article',
+            slug='test-article',
+            pub_date=datetime.date(1988, 1, 4),
+            writer=self.w_royko,
+            article='Hello.'
+        )
+        form_with_instance = ArticleFormWithRadioSelect(instance=article)
+        field_with_instance = form_with_instance.fields['writer']
+        self.assertIsNone(field_with_instance.empty_label)
+
 
 class ModelMultipleChoiceFieldTests(TestCase):
     @classmethod
