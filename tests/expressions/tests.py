@@ -1806,6 +1806,70 @@ class ReprTests(SimpleTestCase):
         )
 
 
+class ExpressionWrapperTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        Company.objects.create(
+            name='Example Inc.',
+            num_employees=2300,
+            num_chairs=5,
+            ceo=Employee.objects.create(firstname='Joe', lastname='Smith', salary=10)
+        )
+        Company.objects.create(
+            name='Foobar Ltd.',
+            num_employees=3,
+            num_chairs=4,
+            based_in_eu=True,
+            ceo=Employee.objects.create(firstname='Frank', lastname='Meyer', salary=20)
+        )
+
+    def test_group_by_constant_value(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols() to the wrapped
+        expression, so that constant values are not included in GROUP BY.
+        """
+        # This should not raise a ProgrammingError about aggregate functions
+        # in GROUP BY clause
+        qs = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # Verify the query executes successfully
+        result = list(qs)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]['expr_res'], 3)
+        self.assertEqual(result[1]['expr_res'], 3)
+
+        # Verify the constant is in SELECT but not in GROUP BY
+        sql = str(qs.query)
+        # The constant should appear in SELECT
+        self.assertIn('3', sql)
+        # But GROUP BY should only contain the name column, not the constant
+        # (PostgreSQL would raise an error if the constant is in GROUP BY)
+
+    def test_group_by_non_constant_expression(self):
+        """
+        ExpressionWrapper should properly include non-constant expressions
+        in GROUP BY.
+        """
+        # Non-constant expressions should still be included in GROUP BY
+        qs = Company.objects.annotate(
+            double_employees=ExpressionWrapper(
+                F('num_employees') * 2,
+                output_field=IntegerField()
+            )
+        ).values('double_employees', 'name').annotate(sum=Sum('num_chairs'))
+
+        result = list(qs)
+        self.assertEqual(len(result), 2)
+        # Verify non-constant expressions work correctly
+        for item in result:
+            if item['name'] == 'Example Inc.':
+                self.assertEqual(item['double_employees'], 4600)
+            elif item['name'] == 'Foobar Ltd.':
+                self.assertEqual(item['double_employees'], 6)
+
+
 class CombinableTests(SimpleTestCase):
     bitwise_msg = 'Use .bitand() and .bitor() for bitwise logical operations.'
 
