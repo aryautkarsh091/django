@@ -731,7 +731,7 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(string, "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)")
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +747,50 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Nested classes should be serialized with their qualified name.
+        """
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # The serialized field should reference the full qualified name
+        self.assertIn('migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.Outer.Inner', string)
+
+    def test_serialize_type_nested_class(self):
+        """
+        Test serialization of a nested class type.
+        """
+        class Outer:
+            class Inner:
+                pass
+
+        string, imports = MigrationWriter.serialize(Outer.Inner)
+        # The serialized class type should include the qualified name
+        self.assertIn('migrations.test_writer.WriterTests.test_serialize_type_nested_class.<locals>.Outer.Inner', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+    def test_serialize_nested_enum_class(self):
+        """
+        Test serialization of a nested enum (regression test for inner class path bug).
+        This tests the scenario where an Enum is defined as an inner class, similar to
+        how django-enumfields would be used.
+        """
+        class MyModel:
+            class MyEnum(enum.IntEnum):
+                A = 1
+                B = 2
+
+        # Serialize the enum class type
+        string, imports = MigrationWriter.serialize(MyModel.MyEnum)
+        self.assertIn('migrations.test_writer.WriterTests.test_serialize_nested_enum_class.<locals>.MyModel.MyEnum', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Serialize the enum value
+        string, imports = MigrationWriter.serialize(MyModel.MyEnum.A)
+        self.assertIn('migrations.test_writer.WriterTests.test_serialize_nested_enum_class.<locals>.MyModel.MyEnum', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})

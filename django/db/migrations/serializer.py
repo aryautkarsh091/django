@@ -95,6 +95,18 @@ class DeconstructableSerializer(BaseSerializer):
             imports = {"from django.db import models"}
             name = "models.%s" % name
         else:
+            # For nested classes, we need to import only the actual module,
+            # not the class path. We find the module by checking if each
+            # part of the path is a valid module.
+            import sys
+            parts = path.split(".")
+            # Start from the full path and work backwards to find the module
+            for i in range(len(parts), 0, -1):
+                potential_module = ".".join(parts[:i])
+                if potential_module in sys.modules:
+                    # Found the module boundary
+                    module = potential_module
+                    break
             imports = {"import %s" % module}
             name = path
         return name, imports
@@ -143,7 +155,7 @@ class FunctionTypeSerializer(BaseSerializer):
         if getattr(self.value, "__self__", None) and isinstance(self.value.__self__, type):
             klass = self.value.__self__
             module = klass.__module__
-            return "%s.%s.%s" % (module, klass.__name__, self.value.__name__), {"import %s" % module}
+            return "%s.%s.%s" % (module, klass.__qualname__, self.value.__name__), {"import %s" % module}
         # Further error checking
         if self.value.__name__ == '<lambda>':
             raise ValueError("Cannot serialize function: lambda")
@@ -269,7 +281,7 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                return "%s.%s" % (module, self.value.__qualname__), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):
