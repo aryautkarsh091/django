@@ -2916,3 +2916,148 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverridesDefaultsTests(TestCase):
+    """
+    Tests that cleaned_data can override field default values even when
+    the field is not in the POST data.
+    """
+    def test_cleaned_data_overrides_callable_default(self):
+        """
+        Test that cleaned_data can override a field with a callable default
+        even when the field is not in POST data.
+        """
+        class CustomPublicationForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'date_published')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override mode to 'de' (delayed) in cleaned_data, even though
+                # mode is not in the form fields
+                cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # Submit form without mode field in data (mode is not in form fields)
+        import datetime
+        today = datetime.date.today()
+        form = CustomPublicationForm({'title': 'Test Publication', 'date_published': today})
+        self.assertTrue(form.is_valid())
+
+        # Save the instance
+        instance = form.save()
+
+        # The mode should be 'de' (from cleaned_data), not 'di' (the default)
+        self.assertEqual(instance.mode, 'de')
+
+    def test_cleaned_data_overrides_simple_default(self):
+        """
+        Test that cleaned_data can override a field with a simple default value.
+        """
+        class CustomPublicationForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'date_published')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override active to False in cleaned_data, even though
+                # active is not in the form fields
+                cleaned_data['active'] = False
+                return cleaned_data
+
+        # Submit form without active field in data (active is not in form fields)
+        import datetime
+        today = datetime.date.today()
+        form = CustomPublicationForm({'title': 'Test Publication', 'date_published': today})
+        self.assertTrue(form.is_valid())
+
+        # Save the instance
+        instance = form.save()
+
+        # The active should be False (from cleaned_data), not True (the default)
+        self.assertEqual(instance.active, False)
+
+    def test_cleaned_data_overrides_integer_default(self):
+        """
+        Test that cleaned_data can override an integer field with a callable default.
+        """
+        class CustomPublicationForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'date_published')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override category to 1 (Games) in cleaned_data
+                # Default is 3 (Novel), even though category is not in form fields
+                cleaned_data['category'] = 1
+                return cleaned_data
+
+        # Submit form without category field in data (category is not in form fields)
+        import datetime
+        today = datetime.date.today()
+        form = CustomPublicationForm({'title': 'Test Publication', 'date_published': today})
+        self.assertTrue(form.is_valid())
+
+        # Save the instance
+        instance = form.save()
+
+        # The category should be 1 (from cleaned_data), not 3 (the default)
+        self.assertEqual(instance.category, 1)
+
+    def test_default_preserved_when_cleaned_data_matches(self):
+        """
+        Test that default is preserved when cleaned_data value equals the default.
+        """
+        class CustomPublicationForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'date_published')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Keep the default value 'di' in cleaned_data
+                cleaned_data['mode'] = 'di'
+                return cleaned_data
+
+        # Submit form without mode field in data (mode is not in form fields)
+        import datetime
+        today = datetime.date.today()
+        form = CustomPublicationForm({'title': 'Test Publication', 'date_published': today})
+        self.assertTrue(form.is_valid())
+
+        # Save the instance
+        instance = form.save()
+
+        # The mode should still be 'di' (the default)
+        self.assertEqual(instance.mode, 'di')
+
+    def test_field_in_post_data_takes_precedence(self):
+        """
+        Test that when a field is in POST data, it takes precedence over
+        both defaults and cleaned_data modifications.
+        """
+        class CustomPublicationForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Try to override mode in cleaned_data
+                if 'mode' in cleaned_data:
+                    cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # Submit form WITH mode field in data
+        form = CustomPublicationForm({'title': 'Test Publication', 'mode': 'di'})
+        self.assertTrue(form.is_valid())
+
+        # Save the instance
+        instance = form.save()
+
+        # The mode should be 'de' (from cleaned_data override)
+        self.assertEqual(instance.mode, 'de')

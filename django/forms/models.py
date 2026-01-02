@@ -39,18 +39,42 @@ def construct_instance(form, instance, fields=None, exclude=None):
     cleaned_data = form.cleaned_data
     file_field_list = []
     for f in opts.fields:
-        if not f.editable or isinstance(f, models.AutoField) \
-                or f.name not in cleaned_data:
+        if not f.editable or isinstance(f, models.AutoField):
             continue
+        if f.name not in cleaned_data:
+            continue
+        # Check if field should be excluded based on fields/exclude parameters
+        # But make an exception if the field is in cleaned_data and not in form fields
+        # (i.e., it was added in clean() method)
         if fields is not None and f.name not in fields:
-            continue
+            # If field is in cleaned_data but not in form fields, allow it to be set
+            # This enables cleaned_data to override defaults for excluded fields
+            if f.name not in form.fields and f.name in cleaned_data:
+                pass  # Allow this field to be processed
+            else:
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+        # Also, allow cleaned_data to override defaults by checking if the field
+        # is in cleaned_data and if it differs from the field's default value.
+        if f.name in form.fields:
+            # Field is on the form; check if it was omitted from POST data
+            form_field = form[f.name].field
+            if (f.has_default() and
+                    form_field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
+                # Field was omitted from POST data. Use default unless cleaned_data
+                # has a non-empty value that differs from the default.
+                cleaned_value = cleaned_data[f.name]
+                # If cleaned_data value is empty (form's empty value) or equals the default, skip
+                if cleaned_value in form_field.empty_values or cleaned_value == f.get_default():
+                    continue
+        else:
+            # Field is not on the form but is in cleaned_data (e.g., added in clean())
+            # Skip only if the cleaned_data value equals the default
+            if f.has_default() and cleaned_data[f.name] == f.get_default():
+                continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):
