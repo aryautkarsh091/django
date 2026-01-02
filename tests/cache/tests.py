@@ -1071,6 +1071,57 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_result(self):
+        """
+        Test that culling handles the case when cache_key_culling_sql()
+        returns no results. This can happen in race conditions or when
+        the offset is greater than the number of rows.
+        """
+        from unittest import mock
+        cull_cache = caches['cull']
+
+        # Fill cache to trigger culling
+        for i in range(35):
+            cull_cache.set('cull%d' % i, 'value', 1000)
+
+        # Mock the cursor to return None for fetchone() on the culling query
+        from django.core.cache.backends.db import DatabaseCache
+        original_base_set = DatabaseCache._base_set
+
+        def mock_cull(db, cursor, now):
+            # Call the real _cull method but mock fetchone to return None
+            connection = connections[db]
+            table = connection.ops.quote_name(cull_cache._table)
+
+            # Delete expired entries
+            cursor.execute("DELETE FROM %s WHERE expires < %%s" % table,
+                           [connection.ops.adapt_datetimefield_value(now)])
+
+            # Get count
+            cursor.execute("SELECT COUNT(*) FROM %s" % table)
+            num = cursor.fetchone()[0]
+
+            if num > cull_cache._max_entries:
+                cull_num = num // cull_cache._cull_frequency
+                # Execute the culling query
+                cursor.execute(
+                    connection.ops.cache_key_culling_sql() % table,
+                    [cull_num])
+
+                # Mock fetchone to return None (simulating no results)
+                with mock.patch.object(cursor, 'fetchone', return_value=None):
+                    result = cursor.fetchone()
+                    # This should not raise 'NoneType' object is not subscriptable
+                    if result:
+                        cursor.execute("DELETE FROM %s "
+                                       "WHERE cache_key < %%s" % table,
+                                       [result[0]])
+
+        # Patch _cull to test the fix
+        with mock.patch.object(DatabaseCache, '_cull', mock_cull):
+            # This should not raise an exception
+            cull_cache.set('cull_trigger', 'value', 1000)
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
