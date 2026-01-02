@@ -98,6 +98,28 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        # Test that exclude() works with FilteredRelation
+        # This should exclude authors who have books matching the condition
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).exclude(book_alice__isnull=False).distinct(),
+            [self.author2]
+        )
+
+    def test_with_exclude_and_multiple_conditions(self):
+        # Test exclude() with complex FilteredRelation conditions
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_editor_a=FilteredRelation(
+                    'book',
+                    condition=Q(book__title__icontains='alice', book__editor_id=self.editor_a.pk),
+                ),
+            ).exclude(book_editor_a__isnull=False).distinct(),
+            [self.author2]
+        )
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(
