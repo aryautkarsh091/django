@@ -917,6 +917,28 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_pointing_to_lookup_not_transform(self):
+        """
+        Ensure that ordering can use lookups (like __isnull) in addition
+        to transforms.
+        """
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        # Should not raise models.E015 for __isnull lookup
+        errors = Stock.check()
+        ordering_errors = [e for e in errors if e.id == 'models.E015']
+        self.assertEqual(ordering_errors, [])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
