@@ -606,6 +606,30 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_all(self):
+        """
+        Test that Model.objects.all().delete() does not use a subquery.
+        Regression test for #31624.
+        """
+        User.objects.create()
+        with self.assertNumQueries(1) as ctx:
+            User.objects.all().delete()
+        sql = ctx.captured_queries[0]['sql']
+        # No subqueries should be used when performing a full delete.
+        self.assertNotIn('SELECT', sql)
+
+    def test_fast_delete_simple_filter(self):
+        """
+        Test that simple single-table filters don't use subqueries.
+        """
+        u1 = User.objects.create()
+        User.objects.create()
+        with self.assertNumQueries(1) as ctx:
+            User.objects.filter(pk=u1.pk).delete()
+        sql = ctx.captured_queries[0]['sql']
+        # No subqueries should be used for simple filters on the main table.
+        self.assertNotIn('SELECT', sql)
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
