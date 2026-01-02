@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,74 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Tests for Choices in Django templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_choices_not_called_in_templates(self):
+        """
+        Choices classes should not be called in templates, allowing access
+        to enum members via attribute lookup.
+        """
+        context = Context({'YearInSchool': YearInSchool})
+
+        # Test that we can access enum members as attributes
+        template = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        # The enum member should render as its value due to __str__
+        self.assertEqual(template.render(context), 'FR')
+
+        # Test comparison with enum members in templates
+        template = self.engine.from_string(
+            '{% if YearInSchool.FRESHMAN == YearInSchool.FRESHMAN %}yes{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'yes')
+
+    def test_integer_choices_not_called_in_templates(self):
+        """IntegerChoices should work correctly in templates."""
+        context = Context({'Suit': Suit})
+
+        # Test that we can access enum members
+        template = self.engine.from_string('{{ Suit.DIAMOND }}')
+        self.assertEqual(template.render(context), '1')
+
+        # Test accessing the value attribute
+        template = self.engine.from_string('{{ Suit.DIAMOND.value }}')
+        self.assertEqual(template.render(context), '1')
+
+        # Test accessing the label attribute
+        template = self.engine.from_string('{{ Suit.DIAMOND.label }}')
+        self.assertEqual(template.render(context), 'Diamond')
+
+    def test_choices_comparison_in_templates(self):
+        """Test that enum members can be compared in template conditionals."""
+        context = Context({
+            'YearInSchool': YearInSchool,
+            'student_year': YearInSchool.FRESHMAN,
+        })
+
+        # Test comparison between stored value and enum member
+        template = self.engine.from_string(
+            '{% if student_year == YearInSchool.FRESHMAN %}freshman{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'freshman')
+
+        # Test negative comparison
+        template = self.engine.from_string(
+            '{% if student_year == YearInSchool.SENIOR %}senior{% else %}not senior{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'not senior')
+
+    def test_choices_has_do_not_call_attribute(self):
+        """Verify that Choices classes have the do_not_call_in_templates attribute."""
+        self.assertTrue(hasattr(YearInSchool, 'do_not_call_in_templates'))
+        self.assertTrue(YearInSchool.do_not_call_in_templates)
+        self.assertTrue(hasattr(Suit, 'do_not_call_in_templates'))
+        self.assertTrue(Suit.do_not_call_in_templates)
+        self.assertTrue(hasattr(Gender, 'do_not_call_in_templates'))
+        self.assertTrue(Gender.do_not_call_in_templates)
