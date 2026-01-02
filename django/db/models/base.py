@@ -804,9 +804,22 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            # If the parent's pk is None, we should treat it as a new
+            # instance, so also set the link field to None to force an INSERT.
+            if field:
+                parent_pk = getattr(self, parent._meta.pk.attname)
+                link_field_val = getattr(self, field.attname)
+                if parent_pk is None:
+                    # If parent pk is None, ensure link field is also None
+                    # to force INSERT for both parent and child.
+                    setattr(self, field.attname, None)
+                elif link_field_val is None:
+                    # If link field is None but parent pk is not, it shouldn't happen
+                    # in normal usage, but we preserve the original behavior.
+                    pass
+                elif parent_pk != link_field_val:
+                    # Sync parent_pk from link field if they differ
+                    setattr(self, parent._meta.pk.attname, link_field_val)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
