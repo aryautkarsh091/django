@@ -47,6 +47,9 @@ Minor features
 * Added support for the ``admin_order_field`` attribute on properties in
   :attr:`.ModelAdmin.list_display`.
 
+* Added :meth:`.ModelAdmin.get_inlines` hook to allow customizing which
+  inlines are displayed based on the request or the object being edited.
+
 :mod:`django.contrib.admindocs`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
