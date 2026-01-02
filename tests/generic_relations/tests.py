@@ -5,10 +5,10 @@ from django.db.models import Q
 from django.test import SimpleTestCase, TestCase
 
 from .models import (
-    AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
+    AllowsNullGFK, Animal, Author, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDTaggedItem, ValuableRock,
+    ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,82 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class GenericRelationsUUIDTests(TestCase):
+    """
+    Test that prefetch_related works correctly with GenericForeignKey when
+    the related model has a UUID primary key.
+    """
+
+    def test_prefetch_related_uuid(self):
+        """
+        Test that prefetch_related works with a GenericForeignKey pointing to
+        a model with a UUID primary key.
+        """
+        # Create an author with UUID primary key
+        author1 = Author.objects.create(name="Author 1")
+        author2 = Author.objects.create(name="Author 2")
+
+        # Create tags for the authors
+        tag1 = UUIDTaggedItem.objects.create(content_object=author1, tag="fiction")
+        tag2 = UUIDTaggedItem.objects.create(content_object=author1, tag="bestseller")
+        tag3 = UUIDTaggedItem.objects.create(content_object=author2, tag="nonfiction")
+
+        # Test that accessing content_object works without prefetch_related
+        self.assertEqual(tag1.content_object, author1)
+        self.assertEqual(tag2.content_object, author1)
+        self.assertEqual(tag3.content_object, author2)
+
+        # Test that prefetch_related works correctly
+        # Evaluate the queryset to trigger prefetching
+        tags = list(UUIDTaggedItem.objects.all().prefetch_related('content_object'))
+        self.assertEqual(len(tags), 3)
+
+        # Build a dictionary of tag -> expected author
+        expected_mapping = {
+            'fiction': author1,
+            'bestseller': author1,
+            'nonfiction': author2,
+        }
+
+        # With prefetch_related, accessing content_object should work
+        # and should not return None
+        with self.assertNumQueries(0):
+            # These should not trigger additional queries
+            for tag in tags:
+                self.assertEqual(tag.content_object, expected_mapping[tag.tag])
+
+        # Verify that the content_objects are not None
+        for tag in tags:
+            self.assertIsNotNone(tag.content_object)
+
+    def test_prefetch_related_uuid_reverse(self):
+        """
+        Test that prefetch_related works in reverse through GenericRelation.
+        """
+        # Create authors with UUID primary key
+        author1 = Author.objects.create(name="Author 1")
+        author2 = Author.objects.create(name="Author 2")
+
+        # Create tags for the authors
+        author1.tags.create(tag="fiction")
+        author1.tags.create(tag="bestseller")
+        author2.tags.create(tag="nonfiction")
+
+        # Test prefetch_related through the reverse GenericRelation
+        authors = list(Author.objects.all().prefetch_related('tags'))
+        self.assertEqual(len(authors), 2)
+
+        # Access tags should not trigger additional queries
+        with self.assertNumQueries(0):
+            author1_tags = list(authors[0].tags.all())
+            author2_tags = list(authors[1].tags.all())
+
+        # Check that we got the right number of tags
+        if authors[0] == author1:
+            self.assertEqual(len(author1_tags), 2)
+            self.assertEqual(len(author2_tags), 1)
+        else:
+            self.assertEqual(len(author1_tags), 1)
+            self.assertEqual(len(author2_tags), 2)
