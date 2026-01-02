@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.test import TestCase
 
@@ -669,3 +670,50 @@ class CustomManagersRegressTestCase(TestCase):
         qs_custom = Person.custom_init_queryset_manager.all()
         qs_default = Person.objects.all()
         self.assertQuerysetEqual(qs_custom, qs_default)
+
+    def test_foreignkey_validate_with_custom_default_manager(self):
+        """
+        ForeignKey.validate() should use _base_manager instead of
+        _default_manager to allow validation of objects filtered out by the
+        default manager.
+        """
+        # Create a RelatedModel instance
+        related_obj = RelatedModel.objects.create(name="Test Related")
+
+        # Create a RestrictedModel instance with is_public=False
+        # The default manager (RestrictedManager) filters out non-public objects
+        private_obj = RestrictedModel.plain_manager.create(
+            name="Private",
+            is_public=False,
+            related=related_obj
+        )
+
+        # Create a public RestrictedModel instance
+        public_obj = RestrictedModel.objects.create(
+            name="Public",
+            is_public=True,
+            related=related_obj
+        )
+
+        # Verify the default manager filters out the private object
+        self.assertFalse(RestrictedModel.objects.filter(pk=private_obj.pk).exists())
+        self.assertTrue(RestrictedModel.objects.filter(pk=public_obj.pk).exists())
+
+        # Verify the base manager includes both objects
+        self.assertTrue(RestrictedModel._base_manager.filter(pk=private_obj.pk).exists())
+        self.assertTrue(RestrictedModel._base_manager.filter(pk=public_obj.pk).exists())
+
+        # Get the ForeignKey field for validation testing
+        fk_field = RestrictedModel._meta.get_field('related')
+
+        # Validation should pass for the private object's related field
+        # (using _base_manager) even though it's filtered by the default manager
+        # This should NOT raise ValidationError
+        fk_field.validate(related_obj.pk, private_obj)
+
+        # Validation should also pass for the public object
+        fk_field.validate(related_obj.pk, public_obj)
+
+        # Validation should fail for non-existent related object
+        with self.assertRaises(ValidationError):
+            fk_field.validate(99999, public_obj)
