@@ -1015,6 +1015,39 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_parent_link_with_multiple_o2o_fields(self):
+        """
+        Test that parent_link=True is correctly identified when there are
+        multiple OneToOneFields to the same parent model, regardless of
+        field declaration order.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test case 1: parent_link field declared before other O2O field
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking1', on_delete=models.PROTECT
+            )
+
+        # Should succeed - parent link is explicitly marked
+        self.assertEqual(Picking1._meta.parents[Document].name, 'document_ptr')
+
+        # Test case 2: parent_link field declared after other O2O field
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking2', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+        # Should also succeed - order shouldn't matter
+        self.assertEqual(Picking2._meta.parents[Document].name, 'document_ptr')
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
