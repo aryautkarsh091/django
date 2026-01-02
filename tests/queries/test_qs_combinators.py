@@ -40,6 +40,18 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.intersection(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_values_list(self):
+        """
+        Calling values_list() multiple times on an intersection should work.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        result1 = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        result2 = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+
     @skipUnlessDBFeature('supports_select_difference')
     def test_simple_difference(self):
         qs1 = Number.objects.filter(num__lte=5)
@@ -87,6 +99,19 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.difference(qs2).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_values_list(self):
+        """
+        Calling values_list() multiple times on a difference should work.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        result1 = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        result2 = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result2, (2,))
+
     def test_union_with_empty_qs(self):
         qs1 = Number.objects.all()
         qs2 = Number.objects.none()
@@ -123,6 +148,40 @@ class QuerySetSetOperationTests(TestCase):
         self.assertEqual(reserved_name['order'], 2)
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
+
+    def test_union_multiple_values_list(self):
+        """
+        Calling values_list() multiple times on a union should work correctly
+        and return different columns each time.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two columns
+        result1 = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        # Second call with different column - should return different result
+        result2 = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+        # Third call with yet another column
+        result3 = qs1.union(qs1).values_list('name').get()
+        self.assertEqual(result3, ('a',))
+
+    def test_union_multiple_values(self):
+        """
+        Calling values() multiple times on a union should work correctly
+        and return different columns each time.
+        """
+        ReservedName.objects.create(name='b', order=3)
+        qs1 = ReservedName.objects.all()
+        # First call with two columns
+        result1 = qs1.union(qs1).values('name', 'order').get()
+        self.assertEqual(result1, {'name': 'b', 'order': 3})
+        # Second call with different column - should return different result
+        result2 = qs1.union(qs1).values('order').get()
+        self.assertEqual(result2, {'order': 3})
+        # Third call with yet another column
+        result3 = qs1.union(qs1).values('name').get()
+        self.assertEqual(result3, {'name': 'b'})
 
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
