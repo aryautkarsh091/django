@@ -186,6 +186,42 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
 
+    def test_overriding_FIELD_display(self):
+        """
+        get_FIELD_display() can be overridden in model classes.
+        """
+        class FooBar(models.Model):
+            foo_bar = models.IntegerField(choices=[(1, 'foo'), (2, 'bar')])
+
+            def get_foo_bar_display(self):
+                return 'something'
+
+            class Meta:
+                app_label = 'model_fields'
+
+        f = FooBar(foo_bar=1)
+        self.assertEqual(f.get_foo_bar_display(), 'something')
+
+    def test_overriding_get_next_previous_by_FIELD(self):
+        """
+        get_next_by_FIELD() and get_previous_by_FIELD() can be overridden.
+        """
+        class MyModel(models.Model):
+            created = models.DateField()
+
+            def get_next_by_created(self):
+                return 'overridden_next'
+
+            def get_previous_by_created(self):
+                return 'overridden_previous'
+
+            class Meta:
+                app_label = 'model_fields'
+
+        m = MyModel()
+        self.assertEqual(m.get_next_by_created(), 'overridden_next')
+        self.assertEqual(m.get_previous_by_created(), 'overridden_previous')
+
 
 class GetChoicesTests(SimpleTestCase):
 
