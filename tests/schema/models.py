@@ -226,6 +226,16 @@ class UniqueTest(models.Model):
         unique_together = ["year", "slug"]
 
 
+class AuthorWithUniqueAndIndexTogether(models.Model):
+    name = models.CharField(max_length=255)
+    birthday = models.DateField()
+
+    class Meta:
+        apps = new_apps
+        unique_together = [['name', 'birthday']]
+        index_together = [['name', 'birthday']]
+
+
 class Node(models.Model):
     node_id = models.AutoField(primary_key=True)
     parent = models.ForeignKey('self', models.CASCADE, null=True, blank=True)

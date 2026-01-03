@@ -1759,6 +1759,33 @@ class OperationTests(OperationTestBase):
         operation = migrations.AlterIndexTogether("Pony", None)
         self.assertEqual(operation.describe(), "Alter index_together for Pony (0 constraint(s))")
 
+    def test_alter_index_together_remove_with_unique_together(self):
+        """
+        Tests that removing index_together doesn't crash when there's a
+        unique_together on the same fields (#29042).
+        """
+        # Set up a model with both unique_together and index_together
+        project_state = self.set_up_test_model(
+            "test_alintounique",
+            unique_together=True,
+            index_together=True,
+        )
+        # Now remove index_together while keeping unique_together
+        operation = migrations.AlterIndexTogether("Pony", set())
+        new_state = project_state.clone()
+        operation.state_forwards("test_alintounique", new_state)
+        # This should not raise a ValueError
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_alintounique", editor, project_state, new_state)
+        # Unique constraint should still exist
+        with connection.cursor() as cursor:
+            constraints = connection.introspection.get_constraints(cursor, "test_alintounique_pony")
+            unique_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['pink', 'weight'] and details['unique']
+            ]
+            self.assertEqual(len(unique_constraints), 1)
+
     @skipUnlessDBFeature('supports_table_check_constraints')
     def test_add_constraint(self):
         project_state = self.set_up_test_model("test_addconstraint")

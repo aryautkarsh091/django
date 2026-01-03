@@ -29,10 +29,10 @@ from .models import (
     Author, AuthorCharFieldWithIndex, AuthorTextFieldWithIndex,
     AuthorWithDefaultHeight, AuthorWithEvenLongerName, AuthorWithIndexedName,
     AuthorWithIndexedNameAndBirthday, AuthorWithUniqueName,
-    AuthorWithUniqueNameAndBirthday, Book, BookForeignObj, BookWeak,
-    BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug, IntegerPK,
-    Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest, TagUniqueRename,
-    Thing, UniqueTest, new_apps,
+    AuthorWithUniqueAndIndexTogether, AuthorWithUniqueNameAndBirthday,
+    Book, BookForeignObj, BookWeak, BookWithLongName, BookWithO2O,
+    BookWithoutAuthor, BookWithSlug, IntegerPK, Node, Note, NoteRename,
+    Tag, TagIndexed, TagM2MTest, TagUniqueRename, Thing, UniqueTest, new_apps,
 )
 
 
@@ -49,9 +49,10 @@ class SchemaTests(TransactionTestCase):
 
     models = [
         Author, AuthorCharFieldWithIndex, AuthorTextFieldWithIndex,
-        AuthorWithDefaultHeight, AuthorWithEvenLongerName, Book, BookWeak,
-        BookWithLongName, BookWithO2O, BookWithSlug, IntegerPK, Node, Note,
-        Tag, TagIndexed, TagM2MTest, TagUniqueRename, Thing, UniqueTest,
+        AuthorWithDefaultHeight, AuthorWithEvenLongerName,
+        AuthorWithUniqueAndIndexTogether, Book, BookWeak, BookWithLongName,
+        BookWithO2O, BookWithSlug, IntegerPK, Node, Note, Tag, TagIndexed,
+        TagM2MTest, TagUniqueRename, Thing, UniqueTest,
     ]
 
     # Utility functions
@@ -2244,6 +2245,94 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
+
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Tests that removing index_together doesn't crash when there's a
+        unique_together on the same fields (#29042).
+        """
+        # Create the table with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUniqueAndIndexTogether)
+        # Ensure both constraints exist
+        constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+        # There should be a unique constraint
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # There should be at least one index (might be from unique constraint)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['index']
+        ]
+        self.assertGreaterEqual(len(index_constraints), 1)
+        # Remove index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithUniqueAndIndexTogether,
+                [['name', 'birthday']],
+                []
+            )
+        # Unique constraint should still exist
+        constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Re-add the index_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithUniqueAndIndexTogether,
+                [],
+                [['name', 'birthday']]
+            )
+        # Unique constraint should still exist
+        constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+
+    def test_remove_unique_together_with_index_together(self):
+        """
+        Tests that removing unique_together doesn't affect index_together
+        on the same fields.
+        """
+        # Create the table with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUniqueAndIndexTogether)
+        # Ensure both constraints exist
+        constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+        # There should be a unique constraint
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 1)
+        # Remove unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(
+                AuthorWithUniqueAndIndexTogether,
+                [['name', 'birthday']],
+                []
+            )
+        # Unique constraint should be removed
+        constraints = self.get_constraints(AuthorWithUniqueAndIndexTogether._meta.db_table)
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['unique']
+        ]
+        self.assertEqual(len(unique_constraints), 0)
+        # Index should still exist (from index_together)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday'] and details['index']
+        ]
+        self.assertEqual(len(index_constraints), 1)
 
     @isolate_apps('schema')
     def test_db_table(self):
