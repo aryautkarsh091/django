@@ -108,3 +108,42 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithUniqueConstraint(models.Model):
+    """Model with a UniqueConstraint instead of unique=True on field."""
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='lookup_articlewithuniqueconstraint_slug_unq'),
+        ]
+
+
+class ArticleWithUniqueConstraintAndCondition(models.Model):
+    """Model with a UniqueConstraint with a condition - should not allow in_bulk."""
+    slug = models.CharField(max_length=255)
+    published = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug'],
+                name='lookup_articlewithcondition_slug_unq',
+                condition=models.Q(published=True),
+            ),
+        ]
+
+
+class ArticleWithMultiFieldUniqueConstraint(models.Model):
+    """Model with a multi-field UniqueConstraint - should not allow in_bulk on individual fields."""
+    slug = models.CharField(max_length=255)
+    author = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['slug', 'author'],
+                name='lookup_articlemulti_slug_author_unq',
+            ),
+        ]
