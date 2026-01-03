@@ -43,14 +43,27 @@ def construct_instance(form, instance, fields=None, exclude=None):
                 or f.name not in cleaned_data:
             continue
         if fields is not None and f.name not in fields:
-            continue
+            # If the field is not in the form's fields list, but it's in
+            # cleaned_data, we should still set it (e.g., it was added
+            # programmatically in clean()). However, if it's not in form.fields,
+            # skip the field if it wasn't explicitly set in cleaned_data.
+            if f.name not in form.fields:
+                # Field not in form, so it was added to cleaned_data programmatically
+                pass
+            else:
+                # Field is in form.fields but not in the fields parameter - skip it
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+        # If the field is not present in the form but is in cleaned_data
+        # (e.g., set programmatically in clean()), allow it to override the
+        # default.
+        if f.name in form.fields:
+            if (f.has_default() and
+                    form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
+                continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):

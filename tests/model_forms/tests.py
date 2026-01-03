@@ -704,6 +704,44 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default_when_field_not_in_form(self):
+        """
+        Test that a value added to cleaned_data can override a field's default
+        value, even when the field is not included in the form.
+        Regression test for allowing cleaned_data to overwrite field defaults.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Derive mode from title - if title starts with 'Direct', use 'di', else use 'de'
+                title = cleaned_data.get('title', '')
+                if title.startswith('Direct'):
+                    cleaned_data['mode'] = 'di'
+                else:
+                    cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # Create a form with title 'Delayed Article' which should set mode to 'de'
+        form = PubForm({'title': 'Delayed Article'})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['mode'], 'de')
+
+        # Save the form and check that the instance has the correct value
+        instance = form.save(commit=False)
+        # This should be 'de' (from cleaned_data), not 'di' (the default)
+        self.assertEqual(instance.mode, 'de')
+
+        # Test with 'Direct' prefix - should still work
+        form2 = PubForm({'title': 'Direct Article'})
+        self.assertTrue(form2.is_valid())
+        self.assertEqual(form2.cleaned_data['mode'], 'di')
+        instance2 = form2.save(commit=False)
+        self.assertEqual(instance2.mode, 'di')
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
