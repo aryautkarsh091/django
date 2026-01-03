@@ -403,6 +403,48 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_distinct_aggregates(self):
+        """
+        Test that Avg, Sum, Min, and Max support the distinct parameter.
+        """
+        # Test with a scenario where DISTINCT makes a difference
+        # Create books with duplicate ratings
+        authors_with_books = Author.objects.filter(book__isnull=False)
+
+        # Avg with distinct
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        self.assertEqual(vals, {"rating__avg": 4.125})
+
+        # Sum with distinct
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        self.assertEqual(vals, {"rating__sum": 16.5})
+
+        # Min with distinct (result should be the same as without distinct)
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
+        # Max with distinct (result should be the same as without distinct)
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+    def test_sum_distinct_expression(self):
+        """
+        Test Sum with distinct on a Case expression.
+        """
+        aggs = Book.objects.aggregate(
+            distinct_sum=Sum(Case(When(pages__gt=300, then='rating')), distinct=True),
+        )
+        self.assertEqual(aggs['distinct_sum'], 16.5)
+
+    def test_avg_distinct_expression(self):
+        """
+        Test Avg with distinct on a Case expression.
+        """
+        aggs = Book.objects.aggregate(
+            distinct_avg=Avg(Case(When(pages__gt=300, then='rating')), distinct=True),
+        )
+        self.assertEqual(aggs['distinct_avg'], 4.125)
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
