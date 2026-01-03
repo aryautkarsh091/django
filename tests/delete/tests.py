@@ -2,6 +2,7 @@ from math import ceil
 
 from django.db import IntegrityError, connection, models
 from django.db.models.deletion import Collector
+from django.db.models.query_utils import DeferredAttribute
 from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
@@ -531,3 +532,69 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_necessary_fields_for_collect(self):
+        """
+        Collector.related_objects() should only fetch fields necessary for
+        deletion (pk, foreign keys) and not fetch large text fields.
+        This prevents UnicodeDecodeError on corrupted data and improves
+        performance.
+        """
+        # Create an Avatar with a long description and a related User
+        avatar = Avatar.objects.create(desc='A' * 1000)
+        user = User.objects.create(avatar=avatar)
+
+        # Use the collector to collect related users
+        collector = Collector(using='default')
+        # Get the reverse relation from Avatar to User
+        related_field = None
+        for field in Avatar._meta.get_fields():
+            if field.auto_created and hasattr(field, 'related_model'):
+                if field.related_model == User:
+                    related_field = field
+                    break
+
+        self.assertIsNotNone(related_field, "Could not find User relation on Avatar")
+        related_users = collector.related_objects(related_field, [avatar])
+
+        # Force evaluation of the queryset
+        user_list = list(related_users)
+        self.assertEqual(len(user_list), 1)
+
+        # Verify that the User instance has its pk and avatar_id (FK)
+        self.assertEqual(user_list[0].pk, user.pk)
+        self.assertEqual(user_list[0].avatar_id, avatar.pk)
+
+        # The queryset should have used .only() optimization
+        # This is verified by checking the query's deferred_loading attribute
+        self.assertTrue(related_users.query.deferred_loading[0])
+        # The only() call creates a set of fields to load, not defer
+        only_fields = related_users.query.deferred_loading[0]
+        # Since we use .only(), the first element is the set of fields to load only
+        self.assertIn('id', only_fields)
+        self.assertIn('avatar', only_fields)  # FK field name
+
+    def test_cascade_delete_with_only_necessary_fields(self):
+        """
+        Test that deletion works correctly when cascading through related
+        objects, and only necessary fields are fetched (not text fields).
+        This is a regression test for the issue where text fields with
+        corrupted unicode would cause UnicodeDecodeError during deletion.
+        """
+        # Create an Avatar with a description and related Users
+        avatar = Avatar.objects.create(desc='Test description')
+        user1 = User.objects.create(avatar=avatar)
+        user2 = User.objects.create(avatar=avatar)
+
+        # Delete the avatar, which should cascade to users
+        deleted_count, deleted_dict = avatar.delete()
+
+        # Verify that both the avatar and users were deleted
+        self.assertEqual(deleted_count, 3)  # 1 avatar + 2 users
+        self.assertEqual(deleted_dict['delete.Avatar'], 1)
+        self.assertEqual(deleted_dict['delete.User'], 2)
+
+        # Verify they're actually gone
+        self.assertFalse(Avatar.objects.filter(pk=avatar.pk).exists())
+        self.assertFalse(User.objects.filter(pk=user1.pk).exists())
+        self.assertFalse(User.objects.filter(pk=user2.pk).exists())

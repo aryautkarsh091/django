@@ -232,9 +232,24 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        qs = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+        # Optimization: only fetch fields that are actually needed for deletion.
+        # This prevents fetching potentially corrupted text fields that may cause
+        # UnicodeDecodeError and improves performance. We need to fetch:
+        # 1. The primary key (for identification)
+        # 2. Parent link fields (for model inheritance)
+        # 3. Foreign key fields (for signals and relationship traversal)
+        model = related.related_model
+        # Start with the primary key
+        only_fields = [model._meta.pk.name]
+        # Add all concrete fields that are either parent links or foreign keys
+        for field in model._meta.concrete_fields:
+            if field.many_to_one or field.one_to_one:
+                # Foreign keys and OneToOne fields
+                only_fields.append(field.name)
+        return qs.only(*only_fields)
 
     def instances_with_model(self):
         for model, instances in self.data.items():
