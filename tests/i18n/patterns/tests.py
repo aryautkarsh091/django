@@ -163,6 +163,62 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_with_optional_named_groups(self):
+        """
+        Test that translate_url works correctly with optional named groups.
+
+        When a regex pattern contains optional named groups (e.g., (?P<name>...)?),
+        and the group doesn't match, Python's regex.groupdict() returns None for
+        that group. translate_url should filter out these None values before
+        passing kwargs to reverse().
+        """
+        with translation.override('en'):
+            # URL without optional year parameter
+            self.assertEqual(
+                translate_url('/en/account/articles/', 'nl'),
+                '/nl/profiel/artikelen/'
+            )
+            # URL with optional year parameter
+            self.assertEqual(
+                translate_url('/en/account/articles/2023/', 'nl'),
+                '/nl/profiel/artikelen/2023/'
+            )
+
+        # Test the reverse direction (nl to en)
+        with translation.override('nl'):
+            self.assertEqual(
+                translate_url('/nl/profiel/artikelen/', 'en'),
+                '/en/account/articles/'
+            )
+            self.assertEqual(
+                translate_url('/nl/profiel/artikelen/2023/', 'en'),
+                '/en/account/articles/2023/'
+            )
+
+    def test_translate_url_with_multiple_optional_named_groups(self):
+        """
+        Test translate_url with multiple optional named groups.
+
+        This tests the edge case where a URL pattern has multiple optional
+        groups, and some or all of them may be None.
+        """
+        with translation.override('en'):
+            # No optional params
+            self.assertEqual(
+                translate_url('/en/account/posts/', 'nl'),
+                '/nl/profiel/berichten/'
+            )
+            # Only year provided
+            self.assertEqual(
+                translate_url('/en/account/posts/2023/', 'nl'),
+                '/nl/profiel/berichten/2023/'
+            )
+            # Both year and month provided
+            self.assertEqual(
+                translate_url('/en/account/posts/2023/12/', 'nl'),
+                '/nl/profiel/berichten/2023/12/'
+            )
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
