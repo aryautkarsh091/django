@@ -276,6 +276,15 @@ class UserCreationFormTest(TestDataMixin, TestCase):
             with self.subTest(field_name=field_name, autocomplete=autocomplete):
                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
 
+    def test_username_field_maxlength_attribute_rendered(self):
+        """Test that the username field renders with maxlength HTML attribute."""
+        form = UserCreationForm()
+        # The default User model has a max_length of 150 for username
+        self.assertEqual(form.fields['username'].max_length, 150)
+        # Check that the maxlength attribute is present in the widget's HTML output
+        html = form['username'].as_widget()
+        self.assertIn('maxlength="150"', html)
+
 
 # To verify that the login form rejects inactive users, use an authentication
 # backend that allows them.
@@ -457,6 +466,31 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
     def test_username_field_autocapitalize_none(self):
         form = AuthenticationForm()
         self.assertEqual(form.fields['username'].widget.attrs.get('autocapitalize'), 'none')
+
+    def test_username_field_maxlength_attribute_rendered(self):
+        """Test that the username field renders with maxlength HTML attribute."""
+        form = AuthenticationForm()
+        # The default User model has a max_length of 150 for username
+        self.assertEqual(form.fields['username'].max_length, 150)
+        # Check that the maxlength attribute is present in the widget's HTML output
+        html = form['username'].as_widget()
+        self.assertIn('maxlength="150"', html)
+
+    @override_settings(AUTH_USER_MODEL='auth_tests.CustomEmailField')
+    def test_username_field_maxlength_attribute_custom_user(self):
+        """Test that maxlength attribute respects the custom user model."""
+        from .models.with_custom_email_field import CustomEmailField
+        self.assertEqual(CustomEmailField._meta.get_field('username').max_length, 255)
+        data = {
+            'username': 'u' * 255,
+            'password': 'pwd',
+            'email': 'test@example.com',
+        }
+        CustomEmailField.objects.create_user(**data)
+        form = AuthenticationForm(None, data)
+        self.assertEqual(form.fields['username'].max_length, 255)
+        html = form['username'].as_widget()
+        self.assertIn('maxlength="255"', html)
 
     def test_username_field_label_empty_string(self):
 
