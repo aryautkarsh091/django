@@ -5,7 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
+    Article, ArticleModel, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
     ModelToValidate,
 )
 
@@ -194,3 +195,69 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyValidationWithCustomManagerTests(ValidationAssertions, TestCase):
+    """
+    Tests for ForeignKey validation with custom managers.
+
+    Test that ForeignKey.validate() uses the base manager instead of the
+    default manager to allow validation against all model instances,
+    not just those returned by the custom default manager.
+    """
+
+    def test_foreignkey_validation_uses_base_manager(self):
+        """
+        ForeignKey validation should use the base manager, not the default manager.
+
+        This allows validation to succeed even when the referenced instance
+        would be filtered out by a custom default manager.
+        """
+        # Create an archived article
+        archived_article = ArticleModel.objects.create(title="Archived Article", archived=False)
+        archived_article.archived = True
+        archived_article.save()
+
+        # Verify the archived article is not in the default manager's queryset
+        self.assertFalse(ArticleModel.objects.filter(pk=archived_article.pk).exists())
+
+        # Verify the archived article is in the base manager's queryset
+        self.assertTrue(ArticleModel._base_manager.filter(pk=archived_article.pk).exists())
+
+        # Create a FavoriteArticle instance referencing the archived article
+        fav = FavoriteArticle(article_id=archived_article.pk)
+
+        # Validation should succeed because ForeignKey.validate() should use
+        # the base manager, not the default manager
+        self.assertIsNone(fav.full_clean())
+
+    def test_foreignkey_validation_with_custom_form_queryset(self):
+        """
+        Test validation when a form uses a custom queryset with base manager.
+
+        This simulates the use case where a form explicitly sets the queryset
+        to include instances filtered out by the default manager.
+        """
+        # Create an archived article
+        archived_article = ArticleModel.objects.create(title="Old Article", archived=False)
+        archived_article.archived = True
+        archived_article.save()
+
+        # Simulate a form that allows selecting archived articles
+        class FavoriteArticleForm(forms.ModelForm):
+            class Meta:
+                model = FavoriteArticle
+                fields = '__all__'
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Use base manager to include archived articles
+                self.fields['article'].queryset = ArticleModel._base_manager.all()
+
+        # Form should validate successfully with the archived article
+        form = FavoriteArticleForm(data={'article': archived_article.pk})
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+
+        # Save should work
+        fav = form.save()
+        self.assertEqual(fav.article_id, archived_article.pk)
