@@ -2251,6 +2251,66 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book")
         self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        Changing a field to a ForeignKey should add a dependency on the
+        related app.
+        """
+        before = [
+            ModelState("testapp", "Author", [
+                ("id", models.AutoField(primary_key=True)),
+                ("book_id", models.IntegerField(null=True)),
+            ]),
+            ModelState("otherapp", "Book", [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState("testapp", "Author", [
+                ("id", models.AutoField(primary_key=True)),
+                ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True)),
+            ]),
+            ModelState("otherapp", "Book", [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_other_app_uuid(self):
+        """
+        Changing a UUIDField to a ForeignKey should add a dependency on the
+        related app. Regression test for #31384.
+        """
+        before = [
+            ModelState("testapp", "Author", [
+                ("id", models.UUIDField(primary_key=True)),
+                ("book_id", models.UUIDField(null=True)),
+            ]),
+            ModelState("otherapp", "Book", [
+                ("id", models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState("testapp", "Author", [
+                ("id", models.UUIDField(primary_key=True)),
+                ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True)),
+            ]),
+            ModelState("otherapp", "Book", [
+                ("id", models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
     def test_circular_dependency_mixed_addcreate(self):
         """
         #23315 - The dependency resolver knows to put all CreateModel
