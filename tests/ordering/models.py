@@ -59,3 +59,16 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Multi-table inheritance with expressions in parent's Meta.ordering
+class BaseItem(models.Model):
+    name = models.CharField(max_length=100)
+    priority = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = (models.F('priority').desc(), '-name')
+
+
+class ChildItem(BaseItem):
+    description = models.CharField(max_length=200)

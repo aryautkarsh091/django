@@ -9,7 +9,7 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import Article, Author, BaseItem, ChildItem, OrderedByFArticle, Reference
 
 
 class OrderingTests(TestCase):
@@ -471,3 +471,34 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_multi_table_inheritance_with_meta_ordering_expressions(self):
+        """
+        Test that ordering on a child model works when the parent model
+        has expressions in Meta.ordering (regression test for bug where
+        get_order_dir() would fail when processing expressions).
+        """
+        # Create some test data
+        item1 = ChildItem.objects.create(name="Item A", priority=1, description="First")
+        item2 = ChildItem.objects.create(name="Item B", priority=2, description="Second")
+        item3 = ChildItem.objects.create(name="Item C", priority=1, description="Third")
+
+        # This should not crash - it should use the parent's ordering
+        queryset = ChildItem.objects.all()
+        # Force evaluation to trigger SQL generation
+        list(queryset)
+
+        # Verify ordering works correctly (priority desc, then name desc)
+        self.assertQuerysetEqual(
+            queryset,
+            [item2, item3, item1],
+            transform=lambda x: x
+        )
+
+        # Also verify that filtering still works with expressions in ordering
+        filtered_qs = ChildItem.objects.filter(priority=1)
+        self.assertQuerysetEqual(
+            filtered_qs,
+            [item3, item1],
+            transform=lambda x: x
+        )
