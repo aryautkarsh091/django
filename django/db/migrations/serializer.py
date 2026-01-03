@@ -90,13 +90,37 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
-        if module == "django.db.models":
-            imports = {"from django.db import models"}
-            name = "models.%s" % name
+        # For paths with nested classes (e.g., module.Outer.Inner),
+        # we need to find where the module ends and the class path begins.
+        # We do this by trying to import progressively larger portions of the path.
+        parts = path.split(".")
+        module = None
+        module_path = None
+
+        # Try to find the actual module by attempting imports
+        for i in range(len(parts), 0, -1):
+            potential_module_path = ".".join(parts[:i])
+            try:
+                # Attempt to import - if it works, this is a module
+                __import__(potential_module_path)
+                module_path = potential_module_path
+                break
+            except ImportError:
+                continue
+
+        if module_path is None:
+            # Fallback to old behavior if we can't find a module
+            module_path, name = path.rsplit(".", 1)
         else:
-            imports = {"import %s" % module}
             name = path
+
+        if module_path == "django.db.models":
+            imports = {"from django.db import models"}
+            # Replace module path with 'models' prefix
+            name = "models.%s" % path[len("django.db.models") + 1:]
+        else:
+            imports = {"import %s" % module_path}
+
         return name, imports
 
     def serialize(self):
@@ -269,7 +293,9 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                # Use __qualname__ to properly handle nested classes
+                qualname = getattr(self.value, '__qualname__', self.value.__name__)
+                return "%s.%s" % (module, qualname), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):

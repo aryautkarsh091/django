@@ -61,6 +61,16 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    """Test outer class with an inner field and inner enum."""
+    class InnerCharField(models.CharField):
+        pass
+
+    class InnerEnum(enum.Enum):
+        A = 'a-value'
+        B = 'b-value'
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -726,12 +736,9 @@ class WriterTests(SimpleTestCase):
         # Yes, it doesn't make sense to use a class as a default for a
         # CharField. It does make sense for custom fields though, for example
         # an enumfield that takes the enum class as an argument.
-        class DeconstructibleInstances:
-            def deconstruct(self):
-                return ('DeconstructibleInstances', [], {})
-
-        string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # Use a module-level class instead of a local class to avoid <locals> in the path
+        string = MigrationWriter.serialize(models.CharField(default=TestModel1))[0]
+        self.assertEqual(string, "models.CharField(default=migrations.test_writer.TestModel1)")
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +754,34 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Nested classes should be serialized with their qualified name
+        (e.g., module.Outer.Inner) instead of just module.Inner.
+        """
+        # Test TypeSerializer for nested classes
+        string, imports = MigrationWriter.serialize(OuterClass.InnerEnum)
+        self.assertEqual(string, "migrations.test_writer.OuterClass.InnerEnum")
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_serialize_inner_enum(self):
+        """
+        Inner enum classes should be serialized correctly.
+        """
+        # Test that an enum value from a nested enum is serialized correctly
+        string, imports = MigrationWriter.serialize(OuterClass.InnerEnum.A)
+        self.assertEqual(string, "migrations.test_writer.OuterClass.InnerEnum['A']")
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_serialize_inner_model_field(self):
+        """
+        Inner classes that are model fields should be serialized correctly.
+        """
+        field = OuterClass.InnerCharField(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # The field's deconstruct() uses __qualname__, so it should include the full path
+        self.assertIn("OuterClass.InnerCharField", string)
+        self.assertIn("max_length=20", string)
+        # The import should be for the module, not for OuterClass
+        self.assertIn("import migrations.test_writer", imports)
