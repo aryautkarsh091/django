@@ -773,6 +773,35 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
 
+    def test_unicode_dns_non_unicode_email(self):
+        """
+        Test that non-ASCII DNS names are properly encoded in punycode
+        when email encoding is non-unicode (e.g., iso-8859-1).
+        Regression test for messages crashing on non-ASCII domain names.
+        """
+        from unittest.mock import patch
+        import socket
+
+        # Test with Chinese characters by patching socket.getfqdn
+        with patch.object(socket, 'getfqdn', return_value='漢字'):
+            # Import DNS_NAME fresh to trigger the lazy initialization with our patched getfqdn
+            from django.core.mail import utils
+
+            # Clear the cached value to force re-initialization
+            if hasattr(utils.DNS_NAME, '_fqdn'):
+                delattr(utils.DNS_NAME, '_fqdn')
+
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The punycode for 漢字 is xn--p8s937b
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Clear the cached value after the test
+        from django.core.mail import utils
+        if hasattr(utils.DNS_NAME, '_fqdn'):
+            delattr(utils.DNS_NAME, '_fqdn')
+
 
 @requires_tz_support
 class MailTimeZoneTests(SimpleTestCase):
