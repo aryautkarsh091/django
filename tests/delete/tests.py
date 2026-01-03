@@ -6,8 +6,8 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
+    MR, A, Account, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
+    M2MTo, MRNull, Origin, Parent, Person, Post, R, RChild, RChildChild, Referrer, S, T,
     User, create_a, get_default_r,
 )
 
@@ -331,15 +331,10 @@ class DeletionTests(TestCase):
         TEST_SIZE = 2000
         objs = [Avatar() for i in range(0, TEST_SIZE)]
         Avatar.objects.bulk_create(objs)
-        # Calculate the number of queries needed.
-        batch_size = connection.ops.bulk_batch_size(['pk'], objs)
-        # The related fetches are done in batches.
-        batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
-        # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
-        queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
+        # One query for Avatar.objects.all()
+        # + 1 combined fast delete for related User instances (previously N batches, now combined)
+        # + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE (delete Avatar objects in batches)
+        queries = 1 + 1 + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
         self.assertFalse(Avatar.objects.exists())
 
@@ -349,14 +344,11 @@ class DeletionTests(TestCase):
         for i in range(TEST_SIZE):
             T.objects.create(s=s)
 
-        batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
-
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
-        # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
-        # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        # 1 query to SELECT related T instances
+        # + 1 combined fast delete for related U instances (previously N batches, now combined)
+        # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete T instances in batches)
+        # + 1 (delete s)
+        expected_num_queries = 1 + 1 + ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 1
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +574,81 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class CombinedFastDeleteTests(TestCase):
+    """
+    Test that fast delete queries are combined when multiple FKs point to the
+    same model or when a self-referential M2M exists.
+    """
+
+    def test_combined_delete_m2m_self_referential(self):
+        """
+        Test that deleting an object with a self-referential M2M combines
+        the fast delete queries for both sides of the relationship.
+        """
+        person = Person.objects.create()
+        friend1 = Person.objects.create()
+        friend2 = Person.objects.create()
+
+        person.friends.add(friend1, friend2)
+        friend1.friends.add(person)
+
+        # Deleting person should result in:
+        # 1 query to fast-delete from person_friends (combined from_person_id OR to_person_id)
+        # 1 query to delete the person
+        # Instead of 3 queries (2 separate deletes for person_friends + 1 for person)
+        with self.assertNumQueries(2):
+            person.delete()
+
+        # Verify person is deleted
+        self.assertFalse(Person.objects.filter(pk=person.pk).exists())
+
+        # Verify the through table entries are deleted
+        through = Person._meta.get_field('friends').remote_field.through
+        self.assertFalse(through.objects.filter(from_person_id=person.pk).exists())
+        self.assertFalse(through.objects.filter(to_person_id=person.pk).exists())
+
+    def test_combined_delete_multiple_fks(self):
+        """
+        Test that deleting an object with multiple FKs pointing to the same model
+        combines the fast delete queries.
+        """
+        account = Account.objects.create()
+        post1 = Post.objects.create(created_by=account, updated_by=account)
+        post2 = Post.objects.create(created_by=account, updated_by=account)
+
+        # Deleting account should result in:
+        # 1 query to fast-delete from post (combined created_by_id OR updated_by_id)
+        # 1 query to delete the account
+        # Instead of 3 queries (2 separate deletes for posts + 1 for account)
+        with self.assertNumQueries(2):
+            account.delete()
+
+        # Verify account and posts are deleted
+        self.assertFalse(Account.objects.filter(pk=account.pk).exists())
+        self.assertFalse(Post.objects.filter(pk=post1.pk).exists())
+        self.assertFalse(Post.objects.filter(pk=post2.pk).exists())
+
+    def test_combined_delete_count_correct(self):
+        """
+        Test that the deletion counter returns correct counts when combining queries.
+        """
+        person = Person.objects.create()
+        friend1 = Person.objects.create()
+        friend2 = Person.objects.create()
+
+        person.friends.add(friend1, friend2)
+
+        # For a symmetrical M2M, adding person.friends.add(friend1, friend2)
+        # creates 4 entries: (person, friend1), (friend1, person), (person, friend2), (friend2, person)
+        # Deleting person should delete all 4 entries plus the person itself = 5 total
+        deleted, deleted_objs = person.delete()
+
+        # Total deleted should be 5 (4 from through table + 1 person)
+        self.assertEqual(deleted, 5)
+
+        # Check the breakdown
+        through_label = Person._meta.get_field('friends').remote_field.through._meta.label
+        self.assertEqual(deleted_objs[through_label], 4)
+        self.assertEqual(deleted_objs[Person._meta.label], 1)
