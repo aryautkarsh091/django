@@ -399,6 +399,10 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Track whether the primary key was explicitly provided in the constructor.
+    # This is used to determine whether to force an INSERT or attempt an UPDATE
+    # when the PK field has a default value.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -414,6 +418,26 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+
+        # Check if the primary key was explicitly provided in kwargs or args.
+        # This is used to determine whether to force an INSERT or attempt an UPDATE
+        # when the PK field has a default value.
+        if opts.pk:
+            pk_name = opts.pk.name
+            pk_attname = opts.pk.attname
+            # Check if PK is in kwargs (including the 'pk' alias)
+            if 'pk' in kwargs or pk_name in kwargs or pk_attname in kwargs:
+                self._state.pk_explicitly_set = True
+            # Check if PK was provided as positional argument
+            elif args:
+                # Determine which fields list to use based on kwargs presence
+                fields_list = list(opts.fields if kwargs else opts.concrete_fields)
+                try:
+                    pk_index = fields_list.index(opts.pk)
+                    if pk_index < len(args) and args[pk_index] is not _DEFERRED:
+                        self._state.pk_explicitly_set = True
+                except (ValueError, IndexError):
+                    pass
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -848,11 +872,14 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, if the user explicitly set the primary key value, we should
+        # attempt an UPDATE first (for backward compatibility and to support fixtures).
         if (
             not force_insert and
             self._state.adding and
             self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            self._meta.pk.default is not NOT_PROVIDED and
+            not self._state.pk_explicitly_set
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
