@@ -40,6 +40,17 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.intersection(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_values_list(self):
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # Test that composed queries can change the list of columns
+        # when values_list() is evaluated multiple times
+        result = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        result = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
+
     @skipUnlessDBFeature('supports_select_difference')
     def test_simple_difference(self):
         qs1 = Number.objects.filter(num__lte=5)
@@ -87,6 +98,18 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.difference(qs2).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_values_list(self):
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        # Test that composed queries can change the list of columns
+        # when values_list() is evaluated multiple times
+        result = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        result = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result, (2,))
+
     def test_union_with_empty_qs(self):
         qs1 = Number.objects.all()
         qs2 = Number.objects.none()
@@ -123,6 +146,16 @@ class QuerySetSetOperationTests(TestCase):
         self.assertEqual(reserved_name['order'], 2)
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
+
+    def test_union_multiple_values_list(self):
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # Test that composed queries can change the list of columns
+        # when values_list() is evaluated multiple times
+        result = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        result = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
 
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(
