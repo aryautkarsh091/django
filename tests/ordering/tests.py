@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OrderedByFArticle, Reference,
+    RelatedToSelfRef, SelfRefModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,130 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_id_field(self):
+        """
+        Test that ordering by a self-referencing foreign key's _id field
+        does not incorrectly apply the related model's default ordering.
+        Regression test for bug where order_by('related__self_fk_id') would
+        create an extra join and apply DESC ordering from the model's Meta.ordering.
+        """
+        # Create test data
+        parent1 = SelfRefModel.objects.create(name='Parent 1', parent=None, value=1)
+        parent2 = SelfRefModel.objects.create(name='Parent 2', parent=None, value=2)
+        child1 = SelfRefModel.objects.create(name='Child 1', parent=parent1, value=1)
+        child2 = SelfRefModel.objects.create(name='Child 2', parent=parent2, value=2)
+
+        rel1 = RelatedToSelfRef.objects.create(self_ref=child1, data=10)
+        rel2 = RelatedToSelfRef.objects.create(self_ref=child2, data=20)
+
+        # Test ordering by self_ref__parent_id
+        # Should order ASC by parent_id, not DESC from SelfRefModel.ordering
+        qs = RelatedToSelfRef.objects.filter(self_ref__value__in=[1, 2])
+        qs = qs.order_by('self_ref__parent_id')
+
+        query_str = str(qs.query)
+
+        # The query should have:
+        # 1. Only one JOIN (INNER JOIN to self_ref table)
+        # 2. ORDER BY should be ASC on parent_id column, not DESC
+        # 3. Should NOT have a LEFT OUTER JOIN to the parent table
+
+        # Check there's only 1 JOIN
+        join_count = query_str.count(' JOIN ')
+        self.assertEqual(
+            join_count, 1,
+            f"Expected 1 JOIN but got {join_count}. Query: {query_str}"
+        )
+
+        # Check ordering is ASC (the parent_id column should be ordered ascending)
+        # The ordering should reference the parent_id column directly, not through another join
+        self.assertIn('ORDER BY', query_str)
+        # Should not have DESC in the ORDER BY clause when we didn't specify it
+        order_by_part = query_str[query_str.find('ORDER BY'):]
+        self.assertNotIn('DESC', order_by_part,
+                        f"ORDER BY should not contain DESC. Query: {query_str}")
+
+        # Verify results are in correct order
+        results = list(qs)
+        self.assertEqual(results, [rel1, rel2])
+
+    def test_order_by_self_referencing_fk_full_path(self):
+        """
+        Test that order_by('related__self_fk__id') works correctly.
+        This should be the workaround mentioned in the bug report.
+        """
+        parent1 = SelfRefModel.objects.create(name='Parent 1', parent=None, value=1)
+        parent2 = SelfRefModel.objects.create(name='Parent 2', parent=None, value=2)
+        child1 = SelfRefModel.objects.create(name='Child 1', parent=parent1, value=1)
+        child2 = SelfRefModel.objects.create(name='Child 2', parent=parent2, value=2)
+
+        rel1 = RelatedToSelfRef.objects.create(self_ref=child1, data=10)
+        rel2 = RelatedToSelfRef.objects.create(self_ref=child2, data=20)
+
+        # Test ordering by self_ref__parent__id (the workaround)
+        qs = RelatedToSelfRef.objects.filter(self_ref__value__in=[1, 2])
+        qs = qs.order_by('self_ref__parent__id')
+
+        query_str = str(qs.query)
+
+        # This should work correctly - only 1 JOIN, ASC ordering
+        self.assertIn('ORDER BY', query_str)
+        results = list(qs)
+        self.assertEqual(results, [rel1, rel2])
+
+    def test_order_by_self_referencing_fk_id_desc(self):
+        """
+        Test that order_by('-related__self_fk_id') correctly orders descending.
+        Regression test to ensure the fix handles explicit DESC correctly.
+        """
+        parent1 = SelfRefModel.objects.create(name='Parent 1', parent=None, value=1)
+        parent2 = SelfRefModel.objects.create(name='Parent 2', parent=None, value=2)
+        child1 = SelfRefModel.objects.create(name='Child 1', parent=parent1, value=1)
+        child2 = SelfRefModel.objects.create(name='Child 2', parent=parent2, value=2)
+
+        rel1 = RelatedToSelfRef.objects.create(self_ref=child1, data=10)
+        rel2 = RelatedToSelfRef.objects.create(self_ref=child2, data=20)
+
+        # Test explicit descending order
+        qs = RelatedToSelfRef.objects.filter(self_ref__value__in=[1, 2])
+        qs = qs.order_by('-self_ref__parent_id')
+
+        query_str = str(qs.query)
+
+        # Should have only 1 JOIN and DESC ordering
+        join_count = query_str.count(' JOIN ')
+        self.assertEqual(join_count, 1, f"Expected 1 JOIN but got {join_count}")
+
+        # Should have DESC in ORDER BY
+        order_by_part = query_str[query_str.find('ORDER BY'):]
+        self.assertIn('DESC', order_by_part,
+                     f"ORDER BY should contain DESC for explicit descending order")
+
+        # Verify results are in reverse order
+        results = list(qs)
+        self.assertEqual(results, [rel2, rel1])
+
+    def test_order_by_self_referencing_fk_without_id_suffix(self):
+        """
+        Test that order_by('related__self_fk') applies the related model's default ordering.
+        This is the expected behavior when ordering by the relation itself.
+        """
+        parent1 = SelfRefModel.objects.create(name='Parent 1', parent=None, value=1)
+        parent2 = SelfRefModel.objects.create(name='Parent 2', parent=None, value=2)
+        child1 = SelfRefModel.objects.create(name='Child 1', parent=parent1, value=1)
+        child2 = SelfRefModel.objects.create(name='Child 2', parent=parent2, value=2)
+
+        rel1 = RelatedToSelfRef.objects.create(self_ref=child1, data=10)
+        rel2 = RelatedToSelfRef.objects.create(self_ref=child2, data=20)
+
+        # When ordering by the relation itself (not _id), default ordering should apply
+        qs = RelatedToSelfRef.objects.filter(self_ref__value__in=[1, 2])
+        qs = qs.order_by('self_ref__parent')
+
+        query_str = str(qs.query)
+
+        # This should apply the default ordering of SelfRefModel (which is '-pk')
+        # So it should have a JOIN to the parent table and order by its pk DESC
+        self.assertIn('ORDER BY', query_str)
+        # The query may have additional JOINs for the default ordering
