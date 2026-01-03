@@ -226,6 +226,50 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_with_none_username(self):
+        """
+        authenticate() returns None when username is None and doesn't query
+        the database or run the password hasher.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password='test'))
+
+    def test_authenticate_with_none_password(self):
+        """
+        authenticate() returns None when password is None and doesn't query
+        the database or run the password hasher.
+        """
+        username = getattr(self.user, self.UserModel.USERNAME_FIELD)
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=username, password=None))
+
+    def test_authenticate_with_both_none(self):
+        """
+        authenticate() returns None when both username and password are None
+        and doesn't query the database or run the password hasher.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_with_none_credentials_doesnt_hash(self):
+        """
+        authenticate() doesn't run the password hasher when username or
+        password is None.
+        """
+        # Re-set the password, because this tests overrides PASSWORD_HASHERS
+        self.user.set_password('test')
+        self.user.save()
+
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        username = getattr(self.user, self.UserModel.USERNAME_FIELD)
+        authenticate(username=username, password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
