@@ -116,6 +116,11 @@ class DurationParseTests(unittest.TestCase):
             ('-15:30', timedelta(minutes=-15, seconds=30)),
             ('-1:15:30', timedelta(hours=-1, minutes=15, seconds=30)),
             ('-30.1', timedelta(seconds=-30, milliseconds=-100)),
+            # Test all negative components (hours:minutes:seconds)
+            ('-1:-15:-30', timedelta(hours=-1, minutes=-15, seconds=-30)),
+            ('-10:-20:-30', timedelta(hours=-10, minutes=-20, seconds=-30)),
+            # Test with days and all negative time components
+            ('-4 -10:-15:-30', timedelta(days=-4, hours=-10, minutes=-15, seconds=-30)),
         )
         for source, expected in test_values:
             with self.subTest(source=source):
