@@ -22,7 +22,12 @@ class WidgetTest(SimpleTestCase):
         if self.jinja2_renderer:
             output = widget.render(name, value, attrs=attrs, renderer=self.jinja2_renderer, **kwargs)
             # Django escapes quotes with '&quot;' while Jinja2 uses '&#34;'.
-            assertEqual(output.replace('&#34;', '&quot;'), html)
+            # Django escapes apostrophes with '&#x27;' while Jinja2 uses '&#39;'.
+            output = output.replace('&#34;', '&quot;').replace('&#x27;', '&#39;')
+            assertEqual(output, html)
 
         output = widget.render(name, value, attrs=attrs, renderer=self.django_renderer, **kwargs)
+        # Django now uses Python's html.escape() which produces '&#x27;' for apostrophes.
+        # Normalize for comparison with expected HTML that uses '&#39;'.
+        output = output.replace('&#x27;', '&#39;')
         assertEqual(output, html)
