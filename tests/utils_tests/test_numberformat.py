@@ -94,7 +94,9 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # When decimal_pos is specified and the value rounds to zero,
+            # return '0.000' instead of exponential notation
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
@@ -111,3 +113,33 @@ class TestNumberFormat(SimpleTestCase):
 
         price = EuroDecimal('1.23')
         self.assertEqual(nformat(price, ','), '€ 1,23')
+
+    def test_extremely_small_decimals(self):
+        """
+        Test that extremely small decimal numbers are formatted as zeros
+        instead of exponential notation when decimal_pos is specified.
+        """
+        # Test cases from the bug report
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+
+        # Additional test cases for extremely small numbers
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=5), '0.00000')
+        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=0), '0')
+        self.assertEqual(nformat(Decimal('1e-1000'), '.', decimal_pos=3), '0.000')
+
+        # Numbers smaller than decimal_pos but still small
+        self.assertEqual(nformat(Decimal('1e-10'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-10'), '.', decimal_pos=12), '0.000000000100')
+
+        # Edge cases at the boundary
+        self.assertEqual(nformat(Decimal('1e-8'), '.', decimal_pos=8), '0.00000001')
+        self.assertEqual(nformat(Decimal('1e-9'), '.', decimal_pos=8), '0.00000000')
+
+        # Test with different decimal separators
+        self.assertEqual(nformat(Decimal('1e-300'), ',', decimal_pos=3), '0,000')
+
+        # Extremely small negative numbers
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('-1e-300'), '.', decimal_pos=5), '-0.00000')
