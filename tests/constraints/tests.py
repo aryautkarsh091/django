@@ -79,6 +79,66 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_operator(self):
+        """
+        CheckConstraint should generate SQL without table names when using OR operator.
+        Regression test for #31335.
+        """
+        check = models.Q(price__isnull=False, discounted_price__isnull=False) | models.Q(price__isnull=True)
+        constraint = models.CheckConstraint(check=check, name='price_check')
+        from django.db import connection
+        from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+        editor = BaseDatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(Product, editor)
+        # The SQL should not contain table-qualified column names
+        # It should not have "table_name"."column_name" format
+        self.assertNotIn(Product._meta.db_table + '"."', sql)
+        # For SQLite, it should not contain "new__" prefix either
+        self.assertNotIn('new__', sql)
+
+    def test_check_constraint_with_or_and_complex(self):
+        """
+        CheckConstraint should generate SQL without table names for complex Q objects.
+        Tests the exact scenario from ticket #31335 with both AND and OR clauses.
+        """
+        # Create a Q object like: Q(field_1__isnull=False, flag__exact=True) | Q(flag__exact=False)
+        check = models.Q(discounted_price__isnull=False, price__isnull=False) | models.Q(price__isnull=True)
+        constraint = models.CheckConstraint(check=check, name='complex_check')
+        from django.db import connection
+        from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+        editor = BaseDatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(Product, editor)
+        # The SQL should not contain table-qualified column names
+        self.assertNotIn(Product._meta.db_table + '"."', sql)
+        # All column references should be unqualified
+        # The SQL should contain column names but not prefixed with table name
+        self.assertIn('"discounted_price"', sql)
+        self.assertIn('"price"', sql)
+        # Ensure both conditions from the OR are present
+        self.assertIn('IS NOT NULL', sql)
+        self.assertIn('IS NULL', sql)
+
+    def test_check_constraint_with_nested_or_conditions(self):
+        """
+        CheckConstraint with nested OR conditions should not use table names.
+        Tests deeper nesting scenarios with multiple OR branches.
+        """
+        check = (
+            models.Q(price__isnull=False, discounted_price__isnull=False) |
+            models.Q(price__isnull=True) |
+            models.Q(discounted_price__isnull=True)
+        )
+        constraint = models.CheckConstraint(check=check, name='nested_check')
+        from django.db import connection
+        from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+        editor = BaseDatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(Product, editor)
+        # The SQL should not contain table-qualified column names
+        self.assertNotIn(Product._meta.db_table + '"."', sql)
+        # Verify the constraint includes all the expected conditions
+        self.assertIn('"price"', sql)
+        self.assertIn('"discounted_price"', sql)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
