@@ -804,9 +804,20 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            parent_pk_val = getattr(self, parent._meta.pk.attname)
+            if field:
+                link_field_val = getattr(self, field.attname)
+                if parent_pk_val is None:
+                    # If the parent's PK is None, ensure the link field is also None.
+                    # This handles the case where a user explicitly sets the parent PK
+                    # to None to create a new record (cloning). Without this, the old
+                    # link field value would be copied back to the parent PK, causing
+                    # an UPDATE instead of an INSERT.
+                    setattr(self, field.attname, None)
+                elif link_field_val is not None:
+                    # If parent PK is set but doesn't match the link field, sync them.
+                    setattr(self, parent._meta.pk.attname, link_field_val)
+
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

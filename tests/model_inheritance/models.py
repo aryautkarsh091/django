@@ -194,3 +194,13 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Test models for primary key reset bug
+class Item(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+
+class Derived(Item):
+    pass
