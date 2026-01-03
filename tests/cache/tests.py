@@ -1040,6 +1040,71 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cache(self):
+        """
+        Test that culling doesn't crash when the cache becomes empty after
+        deleting expired entries. Regression test for the bug where
+        cursor.fetchone() returns None and causes 'NoneType' object is not
+        subscriptable error.
+        """
+        # Use the 'cull' cache which has MAX_ENTRIES set
+        cull_cache = caches['cull']
+        # Set entries that will expire immediately
+        for i in range(35):  # More than MAX_ENTRIES (30)
+            cull_cache.set('cull%d' % i, 'value', 0.001)
+        # Wait for them to expire
+        time.sleep(0.01)
+        # Now try to add a new entry, which should trigger culling
+        # The _cull method should handle the case where all entries are expired
+        # and the culling query returns None
+        cull_cache.set('newkey', 'newvalue', 1000)
+        # If we get here without an exception, the fix works
+        self.assertEqual(cull_cache.get('newkey'), 'newvalue')
+
+    def test_cull_with_no_keys_to_delete(self):
+        """
+        Test that culling handles the edge case where cache_key_culling_sql
+        returns None because there are no rows at the requested offset.
+        This can happen in a race condition where entries are deleted between
+        the COUNT query and the culling query.
+        """
+        from unittest import mock
+        from django.core.cache.backends.db import DatabaseCache
+
+        # Use the 'cull' cache which has MAX_ENTRIES set
+        cull_cache = caches['cull']
+
+        # Mock the cursor to simulate the race condition
+        original_execute = None
+        execute_count = [0]
+
+        def mock_execute(self, sql, params=()):
+            execute_count[0] += 1
+            # On the cache_key_culling_sql call (which happens after DELETE and COUNT),
+            # return a result that will make fetchone() return None
+            if 'ORDER BY cache_key LIMIT 1 OFFSET' in str(sql):
+                # Simulate the race condition: the culling query returns no rows
+                # This happens when all entries matching the criteria were deleted
+                # between the COUNT and this query
+                original_execute(self, 'SELECT cache_key FROM %s WHERE 1=0' %
+                               sql.split('FROM')[1].split('ORDER')[0].strip(), [])
+                return
+            return original_execute(self, sql, params)
+
+        # Populate cache to trigger culling
+        for i in range(35):  # More than MAX_ENTRIES (30)
+            cull_cache.set('key%d' % i, 'value%d' % i, 1000)
+
+        # Now mock the cursor to simulate the race condition on the next set
+        with connection.cursor() as cursor:
+            original_execute = cursor.execute.__func__
+            with mock.patch.object(type(cursor), 'execute', mock_execute):
+                # This should not crash even though fetchone() returns None
+                cull_cache.set('newkey', 'newvalue', 1000)
+
+        # Verify the operation completed successfully
+        self.assertEqual(cull_cache.get('newkey'), 'newvalue')
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
