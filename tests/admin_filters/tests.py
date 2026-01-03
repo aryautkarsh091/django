@@ -1185,13 +1185,14 @@ class ListFiltersTests(TestCase):
         self.assertIs(choices[0]['selected'], True)
         self.assertEqual(choices[0]['query_string'], '?')
 
-        self.assertEqual(choices[1]['display'], 'Development')
+        # Department now has Meta.ordering = ('description',) so Design comes before Development
+        self.assertEqual(choices[1]['display'], 'Design')
         self.assertIs(choices[1]['selected'], False)
-        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DEV')
+        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DSN')
 
-        self.assertEqual(choices[2]['display'], 'Design')
+        self.assertEqual(choices[2]['display'], 'Development')
         self.assertIs(choices[2]['selected'], False)
-        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DSN')
+        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DEV')
 
         # Filter by Department=='Development' --------------------------------
 
@@ -1211,13 +1212,14 @@ class ListFiltersTests(TestCase):
         self.assertIs(choices[0]['selected'], False)
         self.assertEqual(choices[0]['query_string'], '?')
 
-        self.assertEqual(choices[1]['display'], 'Development')
-        self.assertIs(choices[1]['selected'], True)
-        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DEV')
+        # Department now has Meta.ordering = ('description',) so Design comes before Development
+        self.assertEqual(choices[1]['display'], 'Design')
+        self.assertIs(choices[1]['selected'], False)
+        self.assertEqual(choices[1]['query_string'], '?department__code__exact=DSN')
 
-        self.assertEqual(choices[2]['display'], 'Design')
-        self.assertIs(choices[2]['selected'], False)
-        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DSN')
+        self.assertEqual(choices[2]['display'], 'Development')
+        self.assertIs(choices[2]['selected'], True)
+        self.assertEqual(choices[2]['query_string'], '?department__code__exact=DEV')
 
     def test_lookup_with_dynamic_value(self):
         """
@@ -1253,3 +1255,67 @@ class ListFiltersTests(TestCase):
         changelist = modeladmin.get_changelist_instance(request)
         changelist.get_results(request)
         self.assertEqual(changelist.full_result_count, 4)
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_fallback_to_model_meta(self):
+        """
+        RelatedFieldListFilter ordering falls back to model's Meta.ordering
+        when no ModelAdmin ordering is defined.
+        """
+        class EmployeeAdmin(ModelAdmin):
+            list_filter = ('department',)
+
+        # Department has Meta.ordering = ('description',)
+        # and no DepartmentAdmin is registered
+        modeladmin = EmployeeAdmin(Employee, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Design should come before Development alphabetically
+        expected = [(self.design.code, str(self.design)), (self.dev.code, str(self.dev))]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_fallback_to_model_meta(self):
+        """
+        RelatedOnlyFieldListFilter ordering falls back to model's Meta.ordering
+        when no ModelAdmin ordering is defined.
+        """
+        class EmployeeAdminRelatedOnly(ModelAdmin):
+            list_filter = (('department', RelatedOnlyFieldListFilter),)
+
+        # Department has Meta.ordering = ('description',)
+        # and no DepartmentAdmin is registered
+        modeladmin = EmployeeAdminRelatedOnly(Employee, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Design should come before Development alphabetically
+        expected = [(self.design.code, str(self.design)), (self.dev.code, str(self.dev))]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_respects_modeladmin(self):
+        """
+        RelatedOnlyFieldListFilter ordering respects ModelAdmin.ordering
+        when it is defined.
+        """
+        class DepartmentAdminWithOrdering(ModelAdmin):
+            ordering = ('-description',)
+
+        class EmployeeAdminRelatedOnly(ModelAdmin):
+            list_filter = (('department', RelatedOnlyFieldListFilter),)
+
+        site.register(Department, DepartmentAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(Department))
+
+        modeladmin = EmployeeAdminRelatedOnly(Employee, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Development should come before Design with reverse ordering
+        expected = [(self.dev.code, str(self.dev)), (self.design.code, str(self.design))]
+        self.assertEqual(filterspec.lookup_choices, expected)
