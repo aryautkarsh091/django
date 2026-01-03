@@ -885,6 +885,40 @@ class GenericRelationTests(TestCase):
             qs = Comment.objects.prefetch_related('content_object')
             [c.content_object for c in qs]
 
+    def test_prefetch_GFK_uuid_pk(self):
+        """
+        Test that prefetch_related works with GenericForeignKey when the
+        related model uses a UUID primary key.
+        """
+        from .models import Pet, VetAppointment
+        from datetime import date
+
+        pet1 = Pet.objects.create(name="Fluffy")
+        pet2 = Pet.objects.create(name="Spot")
+        appointment1 = VetAppointment.objects.create(
+            appointment_date=date.today(),
+            pet=pet1
+        )
+        appointment2 = VetAppointment.objects.create(
+            appointment_date=date.today(),
+            pet=pet2
+        )
+
+        # Without prefetch_related, accessing the GFK should work
+        appointment_no_prefetch = VetAppointment.objects.get(pk=appointment1.pk)
+        self.assertEqual(appointment_no_prefetch.pet, pet1)
+
+        # With prefetch_related, the GFK should also work correctly
+        # 1 for VetAppointment table, 1 for Pet table
+        with self.assertNumQueries(2):
+            qs = VetAppointment.objects.prefetch_related('pet')
+            appointments = list(qs)
+            # This assertion will fail if the bug exists (pet will be None)
+            self.assertEqual(appointments[0].pet, pet1)
+            self.assertEqual(appointments[1].pet, pet2)
+            self.assertIsNotNone(appointments[0].pet)
+            self.assertIsNotNone(appointments[1].pet)
+
     def test_traverse_GFK(self):
         """
         A 'content_object' can be traversed with prefetch_related() and

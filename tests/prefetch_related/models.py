@@ -295,3 +295,16 @@ class Flea(models.Model):
     current_room = models.ForeignKey(Room, models.SET_NULL, related_name='fleas', null=True)
     pets_visited = models.ManyToManyField(Pet, related_name='fleas_hosted')
     people_visited = models.ManyToManyField(Person, related_name='fleas_hosted')
+
+
+# Model for testing GFK with UUID pk:
+
+class VetAppointment(models.Model):
+    """A vet appointment for a pet (which has UUID pk)."""
+    appointment_date = models.DateField()
+    content_type = models.ForeignKey(ContentType, models.CASCADE)
+    object_id = models.CharField(max_length=255)
+    pet = GenericForeignKey('content_type', 'object_id')
+
+    class Meta:
+        ordering = ['id']
