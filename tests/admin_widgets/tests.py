@@ -117,6 +117,58 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         self.assertFormfield(Band, 'members', widgets.FilteredSelectMultiple,
                              filter_vertical=['members'])
 
+    def test_formfield_for_manytomany_override_widget(self):
+        """
+        The widget parameter in formfield_for_manytomany() can be overridden.
+        """
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget if it's wrapped in RelatedFieldWidgetWrapper
+        widget = ff.widget.widget if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper) else ff.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_override_widget_with_filter_vertical(self):
+        """
+        The widget parameter overrides filter_vertical in formfield_for_manytomany().
+        """
+        class BandAdmin(admin.ModelAdmin):
+            filter_vertical = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget if it's wrapped in RelatedFieldWidgetWrapper
+        widget = ff.widget.widget if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper) else ff.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_override_widget_with_raw_id_fields(self):
+        """
+        The widget parameter overrides raw_id_fields in formfield_for_manytomany().
+        """
+        class BandAdmin(admin.ModelAdmin):
+            raw_id_fields = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget if it's wrapped in RelatedFieldWidgetWrapper
+        widget = ff.widget.widget if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper) else ff.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
     def test_formfield_overrides(self):
         self.assertFormfield(Event, 'start_date', forms.TextInput,
                              formfield_overrides={DateField: {'widget': forms.TextInput}})
