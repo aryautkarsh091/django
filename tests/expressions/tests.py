@@ -1081,6 +1081,17 @@ class SimpleExpressionTests(SimpleTestCase):
             hash(Expression(TestModel._meta.get_field('other_field'))),
         )
 
+    def test_expression_wrapper_get_group_by_cols(self):
+        # ExpressionWrapper should delegate get_group_by_cols to its wrapped expression
+        value_expr = Value(3, output_field=IntegerField())
+        wrapped_value = ExpressionWrapper(value_expr, output_field=IntegerField())
+
+        # Value returns empty list (constants shouldn't be in GROUP BY)
+        self.assertEqual(value_expr.get_group_by_cols(), [])
+
+        # ExpressionWrapper should also return empty list when wrapping a Value
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
 
 class ExpressionsNumericTests(TestCase):
 

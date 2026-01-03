@@ -1,4 +1,4 @@
-from django.db.models import F, Sum
+from django.db.models import ExpressionWrapper, F, IntegerField, Sum, Value
 from django.test import TestCase
 
 from .models import Company, Employee
@@ -59,3 +59,35 @@ class ValuesExpressionsTests(TestCase):
     def test_values_list_expression_flat(self):
         companies = Company.objects.values_list(F('ceo__salary'), flat=True)
         self.assertSequenceEqual(companies, (10, 20, 30))
+
+    def test_expression_wrapper_with_constant_value_group_by(self):
+        """
+        ExpressionWrapper around a constant Value should not be included in
+        GROUP BY clause, just like a direct Value.
+        """
+        # Test with ExpressionWrapper around Value
+        result_wrapped = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # Test with direct Value (for comparison)
+        result_direct = Company.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # Both should produce the same results
+        self.assertSequenceEqual(
+            sorted(result_wrapped, key=lambda x: x['name']),
+            sorted(result_direct, key=lambda x: x['name']),
+        )
+
+        # Verify the expected data
+        expected = [
+            {'expr_res': 3, 'name': 'Example Inc.', 'sum': 5},
+            {'expr_res': 3, 'name': 'Foobar Ltd.', 'sum': 4},
+            {'expr_res': 3, 'name': 'Test GmbH', 'sum': 1},
+        ]
+        self.assertSequenceEqual(
+            sorted(result_wrapped, key=lambda x: x['name']),
+            expected,
+        )
