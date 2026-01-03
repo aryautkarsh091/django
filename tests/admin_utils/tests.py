@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from decimal import Decimal
 
@@ -387,3 +388,38 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            (['foo', 'bar'], '["foo", "bar"]'),
+            ('foo', '"foo"'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            (None, self.empty_value),
+            (True, 'true'),
+            (False, 'false'),
+            (123, '123'),
+            (45.67, '45.67'),
+        ]
+        for value, display_value in tests:
+            with self.subTest(value=value):
+                result = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(result, display_value)
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder is used for display.
+        """
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, Decimal):
+                    return float(obj)
+                return super().default(obj)
+
+        field = models.JSONField(encoder=CustomEncoder)
+        value = {'price': Decimal('19.99')}
+        result = display_for_field(value, field, self.empty_value)
+        self.assertEqual(result, '{"price": 19.99}')
