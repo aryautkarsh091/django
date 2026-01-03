@@ -209,6 +209,54 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_mutually_exclusive_group_options(self):
+        """
+        call_command() should work when passing arguments of a required
+        mutually exclusive group as keyword arguments.
+        """
+        out = StringIO()
+        # Test with shop_id
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_string_options(self):
+        """
+        call_command() should also work when passing arguments of a required
+        mutually exclusive group as string arguments.
+        """
+        out = StringIO()
+        # Test with --shop-id
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with --shop
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_required_error(self):
+        """
+        call_command() should raise an error when none of the arguments from
+        a required mutually exclusive group are provided.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', stdout=StringIO())
+
+    def test_call_command_with_mutually_exclusive_group_conflict_error(self):
+        """
+        call_command() should raise an error when multiple arguments from
+        a mutually exclusive group are provided.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='my_shop', stdout=StringIO())
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)
