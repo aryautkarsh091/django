@@ -977,3 +977,146 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestInlinePermissions(TestCase):
+    """
+    Test permissions for auto-created ManyToMany intermediate models.
+    Regression test for #31395.
+    """
+    factory = RequestFactory()
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            username='super', email='super@example.com', password='secret'
+        )
+        # Create a user with only view permission on Book
+        cls.view_user = User.objects.create_user(
+            username='viewuser', email='view@example.com', password='secret'
+        )
+        book_ct = ContentType.objects.get_for_model(Book)
+        view_perm = Permission.objects.get(content_type=book_ct, codename='view_book')
+        cls.view_user.user_permissions.add(view_perm)
+
+        # Create a user with view and change permission on Book
+        cls.change_user = User.objects.create_user(
+            username='changeuser', email='change@example.com', password='secret'
+        )
+        change_perm = Permission.objects.get(content_type=book_ct, codename='change_book')
+        cls.change_user.user_permissions.add(view_perm, change_perm)
+
+        # Create author and book
+        cls.author = Author.objects.create(name='Test Author')
+        cls.book = Book.objects.create(name='Test Book')
+
+    def test_inline_view_only_permission(self):
+        """
+        User with only view permission on the target model should not be able
+        to add, change, or delete entries in the auto-created ManyToMany inline.
+        """
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        # User should have view permission
+        self.assertTrue(inline.has_view_permission(request))
+
+        # But should NOT have add, change, or delete permissions
+        self.assertFalse(inline.has_add_permission(request, self.author))
+        self.assertFalse(inline.has_change_permission(request, self.author))
+        self.assertFalse(inline.has_delete_permission(request, self.author))
+
+    def test_inline_change_permission(self):
+        """
+        User with change permission on the target model should be able to add,
+        change, and delete entries in the auto-created ManyToMany inline.
+        """
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+        request = self.factory.get('/')
+        request.user = self.change_user
+
+        # User should have all permissions
+        self.assertTrue(inline.has_view_permission(request))
+        self.assertTrue(inline.has_add_permission(request, self.author))
+        self.assertTrue(inline.has_change_permission(request, self.author))
+        self.assertTrue(inline.has_delete_permission(request, self.author))
+
+    def test_view_only_user_cannot_edit_m2m_inline(self):
+        """
+        Integration test: User with only view permission should see a read-only
+        inline for ManyToMany relationships and should not be able to edit.
+        """
+        # Give view_user permission to view and change Author (but only view Book)
+        author_ct = ContentType.objects.get_for_model(Author)
+        view_author_perm = Permission.objects.get(content_type=author_ct, codename='view_author')
+        change_author_perm = Permission.objects.get(content_type=author_ct, codename='change_author')
+
+        # Also need add and delete permission to access the change form
+        add_author_perm = Permission.objects.get(content_type=author_ct, codename='add_author')
+        delete_author_perm = Permission.objects.get(content_type=author_ct, codename='delete_author')
+        self.view_user.user_permissions.add(view_author_perm, change_author_perm, add_author_perm, delete_author_perm)
+
+        # Make staff to access admin
+        self.view_user.is_staff = True
+        self.view_user.save()
+
+        self.client.force_login(self.view_user)
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(self.author.id,))
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset has the correct permissions
+        inline_formsets = response.context['inline_admin_formsets']
+        book_inline = None
+        for inline_formset in inline_formsets:
+            if inline_formset.opts.model == Author.books.through:
+                book_inline = inline_formset
+                break
+
+        self.assertIsNotNone(book_inline)
+        # With only view permission, user should not be able to add or delete
+        self.assertFalse(book_inline.has_add_permission)
+        self.assertFalse(book_inline.has_change_permission)
+        self.assertFalse(book_inline.has_delete_permission)
+
+    def test_change_user_can_edit_m2m_inline(self):
+        """
+        Integration test: User with change permission should see an editable
+        inline for ManyToMany relationships.
+        """
+        # Give change_user permission to view, add, change, and delete Author
+        author_ct = ContentType.objects.get_for_model(Author)
+        view_author_perm = Permission.objects.get(content_type=author_ct, codename='view_author')
+        change_author_perm = Permission.objects.get(content_type=author_ct, codename='change_author')
+        add_author_perm = Permission.objects.get(content_type=author_ct, codename='add_author')
+        delete_author_perm = Permission.objects.get(content_type=author_ct, codename='delete_author')
+        self.change_user.user_permissions.add(view_author_perm, change_author_perm, add_author_perm, delete_author_perm)
+
+        # Make staff to access admin
+        self.change_user.is_staff = True
+        self.change_user.save()
+
+        self.client.force_login(self.change_user)
+        response = self.client.get(
+            reverse('admin:admin_inlines_author_change', args=(self.author.id,))
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset has the correct permissions
+        inline_formsets = response.context['inline_admin_formsets']
+        book_inline = None
+        for inline_formset in inline_formsets:
+            if inline_formset.opts.model == Author.books.through:
+                book_inline = inline_formset
+                break
+
+        self.assertIsNotNone(book_inline)
+        # With change permission, user should be able to add, change, and delete
+        self.assertTrue(book_inline.has_add_permission)
+        self.assertTrue(book_inline.has_change_permission)
+        self.assertTrue(book_inline.has_delete_permission)
