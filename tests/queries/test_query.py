@@ -113,3 +113,39 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        resolve_lookup_value() should preserve the input iterable type
+        (list or tuple) instead of always coercing to tuple.
+        Regression test for #30971.
+        """
+        query = Query(Item)
+
+        # Test with list - should preserve list type
+        test_list = ['a', 'b', 'c']
+        resolved = query.resolve_lookup_value(
+            test_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, test_list)
+
+        # Test with tuple - should preserve tuple type
+        test_tuple = ('x', 'y', 'z')
+        resolved = query.resolve_lookup_value(
+            test_tuple, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, test_tuple)
+
+        # Test with list containing F() expressions
+        test_list_with_f = ['a', F('name'), 'b']
+        resolved = query.resolve_lookup_value(
+            test_list_with_f, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(len(resolved), 3)
+        self.assertEqual(resolved[0], 'a')
+        # F('name') should be resolved to a Col object
+        self.assertTrue(hasattr(resolved[1], 'resolve_expression'))
+        self.assertEqual(resolved[2], 'b')
