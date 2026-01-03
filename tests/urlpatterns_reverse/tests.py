@@ -17,8 +17,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import override_script_prefix
 from django.urls import (
     NoReverseMatch, Resolver404, ResolverMatch, URLPattern, URLResolver,
-    get_callable, get_resolver, get_urlconf, include, path, re_path, resolve,
-    reverse, reverse_lazy,
+    clear_url_caches, get_callable, get_resolver, get_urlconf, include, path,
+    re_path, resolve, reverse, reverse_lazy, set_urlconf,
 )
 from django.urls.resolvers import RegexPattern
 
@@ -1302,3 +1302,87 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+class ResolverCacheTests(SimpleTestCase):
+    """
+    Tests for the URLResolver caching optimization that ensures
+    get_resolver() returns the same cached instance regardless of whether
+    it's called with None or settings.ROOT_URLCONF.
+    """
+    def setUp(self):
+        # Clear caches before each test
+        clear_url_caches()
+        # Clear any thread-local urlconf
+        set_urlconf(None)
+
+    def tearDown(self):
+        # Clean up after tests
+        clear_url_caches()
+        set_urlconf(None)
+
+    @override_settings(ROOT_URLCONF='urlpatterns_reverse.namespace_urls')
+    def test_resolver_cache_with_none_and_root_urlconf(self):
+        """
+        Test that get_resolver(None) and get_resolver(settings.ROOT_URLCONF)
+        return the same cached URLResolver instance.
+        """
+        # Get resolver with None (before any urlconf is set)
+        resolver_with_none = get_resolver(None)
+
+        # Get resolver with explicit ROOT_URLCONF
+        resolver_with_urlconf = get_resolver(settings.ROOT_URLCONF)
+
+        # They should be the exact same object (same identity)
+        self.assertIs(resolver_with_none, resolver_with_urlconf)
+
+    @override_settings(ROOT_URLCONF='urlpatterns_reverse.namespace_urls')
+    def test_resolver_cache_consistency_with_set_urlconf(self):
+        """
+        Test that get_resolver() returns the same cached instance before and
+        after set_urlconf() is called, simulating the request handling flow.
+        """
+        # Simulate pre-request scenario: get_resolver called with get_urlconf()
+        # which returns None initially
+        initial_urlconf = get_urlconf()
+        self.assertIsNone(initial_urlconf)
+        resolver_before = get_resolver(initial_urlconf)
+
+        # Simulate request handling: set_urlconf is called
+        set_urlconf(settings.ROOT_URLCONF)
+
+        # Simulate post-request scenario: get_resolver called with get_urlconf()
+        # which now returns settings.ROOT_URLCONF
+        urlconf_after = get_urlconf()
+        self.assertEqual(urlconf_after, settings.ROOT_URLCONF)
+        resolver_after = get_resolver(urlconf_after)
+
+        # They should be the same cached instance
+        self.assertIs(resolver_before, resolver_after)
+
+    @override_settings(ROOT_URLCONF='urlpatterns_reverse.namespace_urls')
+    def test_resolver_reverse_works_with_cache_optimization(self):
+        """
+        Test that URL reversing works correctly with the cache optimization,
+        ensuring the same resolver is used regardless of how it's obtained.
+        """
+        # Get resolver before setting urlconf
+        resolver_before = get_resolver(None)
+
+        # Reverse a URL using the resolver obtained with None
+        url_before = reverse('normal-view', args=[42, 37])
+        self.assertEqual(url_before, '/normal/42/37/')
+
+        # Set urlconf (simulating request handling)
+        set_urlconf(settings.ROOT_URLCONF)
+
+        # Get resolver after setting urlconf
+        resolver_after = get_resolver(get_urlconf())
+
+        # Reverse the same URL
+        url_after = reverse('normal-view', args=[42, 37])
+        self.assertEqual(url_after, '/normal/42/37/')
+
+        # Verify both URLs are the same and resolvers are the same instance
+        self.assertEqual(url_before, url_after)
+        self.assertIs(resolver_before, resolver_after)
