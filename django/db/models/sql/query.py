@@ -1022,7 +1022,7 @@ class Query(BaseExpression):
                 not self.distinct_fields and
                 not self.select_for_update):
             clone.clear_ordering(True)
-        clone.where.resolve_expression(query, *args, **kwargs)
+        clone.where = clone.where.resolve_expression(query, *args, **kwargs)
         for key, value in clone.annotations.items():
             resolved = value.resolve_expression(query, *args, **kwargs)
             if hasattr(resolved, 'external_aliases'):
