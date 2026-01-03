@@ -1008,7 +1008,13 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # If value is an enum member, extract its value
+        import enum
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
@@ -1769,6 +1775,10 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # If value is an enum member, extract its value
+        import enum
+        if isinstance(value, enum.Enum):
+            return int(value.value)
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -2023,7 +2033,13 @@ class TextField(Field):
         return "TextField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # If value is an enum member, extract its value
+        import enum
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
