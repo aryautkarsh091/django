@@ -223,6 +223,16 @@ class SecurityMiddlewareTest(SimpleTestCase):
         ret = self.process_request("get", "/some/url")
         self.assertIsNone(ret)
 
+    def test_referrer_policy_default(self):
+        """
+        With no override, SECURE_REFERRER_POLICY defaults to 'same-origin'
+        and the middleware adds a "Referrer-Policy: same-origin" header.
+        """
+        self.assertEqual(
+            self.process_response()['Referrer-Policy'],
+            'same-origin',
+        )
+
     @override_settings(SECURE_REFERRER_POLICY=None)
     def test_referrer_policy_off(self):
         """
@@ -237,6 +247,7 @@ class SecurityMiddlewareTest(SimpleTestCase):
         "Referrer-Policy" header to the response.
         """
         tests = (
+            ('same-origin', 'same-origin'),
             ('strict-origin', 'strict-origin'),
             ('strict-origin,origin', 'strict-origin,origin'),
             ('strict-origin, origin', 'strict-origin,origin'),
