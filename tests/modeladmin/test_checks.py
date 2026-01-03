@@ -9,7 +9,9 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorReturningNoneModel, ManyToManyDescriptorModel,
+    PositionFieldModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +510,62 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_field_accessible_via_instance(self):
+        """
+        Field accessible only via instance (e.g., django-positions
+        PositionField) should not raise admin.E108 if it's a valid field.
+        Regression test for #28490.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'order')
+
+        # Verify the field raises AttributeError when accessed on the model class
+        # (simulating the behavior of django-positions PositionField)
+        with self.assertRaises(AttributeError):
+            getattr(PositionFieldModel, 'order')
+
+        # But the field should exist in _meta
+        field = PositionFieldModel._meta.get_field('order')
+        self.assertIsNotNone(field)
+
+        # And the admin validation should pass
+        self.assertIsValid(TestModelAdmin, PositionFieldModel)
+
+    def test_descriptor_returning_none(self):
+        """
+        Descriptor that returns None should trigger admin.E108.
+        Regression test for #28490.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'none_field')
+
+        # Verify the descriptor returns None
+        self.assertIsNone(getattr(DescriptorReturningNoneModel, 'none_field'))
+
+        # This should still raise E108 because none_field is not a real field
+        self.assertIsInvalid(
+            TestModelAdmin, DescriptorReturningNoneModel,
+            "The value of 'list_display[1]' refers to 'none_field', which is not a "
+            "callable, an attribute of 'TestModelAdmin', or an attribute or method on "
+            "'modeladmin.DescriptorReturningNoneModel'.",
+            'admin.E108'
+        )
+
+    def test_many_to_many_field_still_triggers_e109(self):
+        """
+        ManyToManyFields found via _meta should still trigger admin.E109
+        even if they're not accessible via getattr on the model class.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'users')
+
+        # This should raise E109 for M2M field
+        self.assertIsInvalid(
+            TestModelAdmin, ManyToManyDescriptorModel,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):
