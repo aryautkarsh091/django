@@ -157,12 +157,14 @@ Now is a good time to check your backup strategy for these files.
 :setting:`FILE_UPLOAD_PERMISSIONS`
 ----------------------------------
 
-With the default file upload settings, files smaller than
-:setting:`FILE_UPLOAD_MAX_MEMORY_SIZE` may be stored with a different mode
-than larger files as described in :setting:`FILE_UPLOAD_PERMISSIONS`.
+The default :setting:`FILE_UPLOAD_PERMISSIONS` is ``0o644``, which ensures
+that all uploaded files receive consistent permissions regardless of their size.
 
-Setting :setting:`FILE_UPLOAD_PERMISSIONS` ensures all files are uploaded with
-the same permissions.
+You may want to override :setting:`FILE_UPLOAD_PERMISSIONS` if you need
+different permissions for uploaded files. Setting it to ``None`` will use
+operating-system dependent behavior, where files may have different permissions
+depending on whether they're smaller or larger than
+:setting:`FILE_UPLOAD_MAX_MEMORY_SIZE`.
 
 HTTPS
 =====
