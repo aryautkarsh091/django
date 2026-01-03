@@ -584,7 +584,10 @@ class ForeignObject(RelatedField):
         if isinstance(self.remote_field.model, str):
             kwargs['to'] = self.remote_field.model.lower()
         else:
-            kwargs['to'] = self.remote_field.model._meta.label_lower
+            kwargs['to'] = '%s.%s' % (
+                self.remote_field.model._meta.app_label.lower(),
+                self.remote_field.model._meta.model_name,
+            )
         # If swappable is True, then see if we're actually pointing to the target
         # of a swap.
         swappable_setting = self.swappable_setting

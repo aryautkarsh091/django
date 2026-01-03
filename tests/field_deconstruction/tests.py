@@ -1,7 +1,7 @@
 from django.apps import apps
 from django.db import models
 from django.test import SimpleTestCase, override_settings
-from django.test.utils import isolate_lru_cache
+from django.test.utils import isolate_apps, isolate_lru_cache
 
 
 class FieldDeconstructionTests(SimpleTestCase):
@@ -525,3 +525,39 @@ class FieldDeconstructionTests(SimpleTestCase):
         name, path, args, kwargs = field.deconstruct()
         self.assertEqual(args, [])
         self.assertEqual(kwargs, {'editable': True})
+
+    @isolate_apps('field_deconstruction')
+    def test_foreign_key_mixed_case_app_label(self):
+        """
+        Test that ForeignKey deconstruction preserves app_label case consistency.
+        When the remote_field.model is a class, it should use the same format as
+        when it's a string (both should lowercase the entire reference).
+        Regression test for #31735.
+        """
+        # Simulate a model from an app with mixed-case label
+        # (like 'DJ_RegLogin' from the bug report)
+        class SomeModel(models.Model):
+            class Meta:
+                app_label = 'MixedCase_App'
+
+        class OtherModel(models.Model):
+            fk = models.ForeignKey(SomeModel, models.CASCADE)
+
+            class Meta:
+                app_label = 'field_deconstruction'
+
+        # Test with a model class that has a mixed-case app label
+        field = OtherModel._meta.get_field('fk')
+        name, path, args, kwargs = field.deconstruct()
+        # Ensure the 'to' parameter is fully lowercased (app_label should be lowercased)
+        # This is the key: when the model is a class, label_lower uses app_label as-is
+        # but when it's a string we call .lower() on the entire string
+        # Expected: both should produce 'mixedcase_app.somemodel' (fully lowercased)
+        # Current bug: model class produces 'MixedCase_App.somemodel'
+        self.assertEqual(kwargs['to'], 'mixedcase_app.somemodel')
+
+        # Test with string reference - this correctly lowercases everything
+        field = models.ForeignKey("MixedCase_App.SomeModel", models.CASCADE)
+        name, path, args, kwargs = field.deconstruct()
+        # String references should also be fully lowercased
+        self.assertEqual(kwargs['to'], 'mixedcase_app.somemodel')
