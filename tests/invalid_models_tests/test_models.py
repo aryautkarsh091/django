@@ -893,6 +893,55 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_with_isnull_lookup(self):
+        """Test that ordering by __isnull lookup is allowed."""
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_desc_isnull_lookup(self):
+        """Test that ordering by -__isnull lookup is allowed."""
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('-supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_invalid_lookup(self):
+        """Test that ordering by an invalid lookup still fails."""
+        class Model(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                ordering = ('name__invalid_lookup',)
+
+        self.assertEqual(Model.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'name__invalid_lookup'.",
+                obj=Model,
+                id='models.E015',
+            ),
+        ])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
