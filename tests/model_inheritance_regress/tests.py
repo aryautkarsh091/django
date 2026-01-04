@@ -558,3 +558,38 @@ class ModelInheritanceTest(TestCase):
         italian_restaurant.restaurant_ptr = None
         self.assertIsNone(italian_restaurant.pk)
         self.assertIsNone(italian_restaurant.id)
+
+    def test_pk_reset_creates_new_instance(self):
+        """
+        Resetting a primary key on a child model to None should create a new
+        instance on save(), not update the existing one.
+        """
+        # Create a restaurant with a specific attribute value
+        restaurant = Restaurant.objects.create(
+            name="Original Restaurant",
+            address="123 Main St",
+            serves_hot_dogs=True,
+            serves_pizza=False
+        )
+        original_pk = restaurant.pk
+
+        # Reset the primary key to None and change an attribute
+        restaurant.pk = None
+        restaurant.serves_hot_dogs = False
+
+        # Save should create a NEW restaurant, not update the existing one
+        restaurant.save()
+        new_pk = restaurant.pk
+
+        # We should now have 2 restaurants
+        self.assertEqual(Restaurant.objects.count(), 2)
+        # The new restaurant should have a different PK
+        self.assertNotEqual(original_pk, new_pk)
+
+        # The original restaurant should still exist with its original values
+        original = Restaurant.objects.get(pk=original_pk)
+        self.assertTrue(original.serves_hot_dogs, "Original should still serve hot dogs")
+
+        # The new restaurant should have the updated values
+        new_restaurant = Restaurant.objects.get(pk=new_pk)
+        self.assertFalse(new_restaurant.serves_hot_dogs, "New should not serve hot dogs")
