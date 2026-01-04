@@ -66,3 +66,10 @@ class FoodManager(BaseFoodManager.from_queryset(FoodQuerySet)):
 
 class NoMigrationFoodManager(BaseFoodManager.from_queryset(FoodQuerySet)):
     pass
+
+
+class OuterClass:
+    """Test class with inner field for testing serialization of nested classes."""
+    class InnerCharField(models.CharField):
+        """Custom CharField subclass defined as inner class."""
+        pass

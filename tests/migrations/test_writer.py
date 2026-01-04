@@ -23,7 +23,7 @@ from django.utils.functional import SimpleLazyObject
 from django.utils.timezone import get_default_timezone, get_fixed_timezone, utc
 from django.utils.translation import gettext_lazy as _
 
-from .models import FoodManager, FoodQuerySet
+from .models import FoodManager, FoodQuerySet, OuterClass
 
 
 class Money(decimal.Decimal):
@@ -731,7 +731,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +750,76 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_inner_class_type(self):
+        """
+        Test serialization of inner/nested classes.
+        Regression test for ticket that reported incorrect paths for inner classes.
+        """
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        # Test serializing the type itself
+        inner_type = Outer.Inner
+        string, imports = MigrationWriter.serialize(inner_type)
+        # Should use __qualname__ which includes the outer class name
+        self.assertIn('Outer.Inner', string)
+        # The full qualname includes the test method name as well
+        self.assertEqual(
+            string,
+            'migrations.test_writer.WriterTests.test_serialize_inner_class_type.<locals>.Outer.Inner'
+        )
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Test serializing a field instance of the inner class
+        field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        self.assertIn('Outer.Inner', string)
+        self.assertEqual(
+            string,
+            'migrations.test_writer.WriterTests.test_serialize_inner_class_type.<locals>.Outer.Inner(max_length=20)'
+        )
+
+    def test_serialize_module_level_inner_class_type(self):
+        """
+        Test serialization of module-level inner/nested classes.
+        This is a common pattern when defining custom field types or enum fields.
+        """
+        # Test serializing the type itself
+        inner_type = OuterClass.InnerCharField
+        string, imports = MigrationWriter.serialize(inner_type)
+        # Should use __qualname__ which includes the outer class name
+        self.assertIn('OuterClass.InnerCharField', string)
+        self.assertEqual(string, 'migrations.models.OuterClass.InnerCharField')
+        self.assertEqual(imports, {'import migrations.models'})
+
+        # Test serializing a field instance of the inner class
+        field = OuterClass.InnerCharField(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        self.assertIn('OuterClass.InnerCharField', string)
+        self.assertEqual(
+            string,
+            'migrations.models.OuterClass.InnerCharField(max_length=20)'
+        )
+
+    def test_serialize_inner_class_method(self):
+        """
+        Test serialization of class methods from inner classes.
+        """
+        class Outer:
+            class Inner:
+                @classmethod
+                def method(cls):
+                    pass
+
+        # Test serializing a classmethod from an inner class
+        method = Outer.Inner.method
+        string, imports = MigrationWriter.serialize(method)
+        # Should include the full qualified class name
+        self.assertIn('Outer.Inner', string)
+        self.assertEqual(
+            string,
+            'migrations.test_writer.WriterTests.test_serialize_inner_class_method.<locals>.Outer.Inner.method'
+        )
+        self.assertEqual(imports, {'import migrations.test_writer'})
