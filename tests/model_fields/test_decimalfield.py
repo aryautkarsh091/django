@@ -87,3 +87,39 @@ class DecimalFieldTests(TestCase):
         obj = Foo.objects.create(a='bar', d=Decimal('8.320'))
         obj.refresh_from_db()
         self.assertEqual(obj.d.compare_total(Decimal('8.320')), Decimal('0'))
+
+    def test_to_python_with_dict(self):
+        """
+        DecimalField.to_python() should raise ValidationError, not TypeError,
+        when passed a dictionary.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'key': 'value'})
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({})
+
+    def test_to_python_with_list(self):
+        """
+        DecimalField.to_python() should raise ValidationError, not ValueError,
+        when passed a list.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python(['a', 'b'])
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python([])
+
+    def test_to_python_with_tuple(self):
+        """
+        DecimalField.to_python() should raise ValidationError, not ValueError,
+        when passed a tuple with invalid format.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python(('a', 'b'))
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python(())
