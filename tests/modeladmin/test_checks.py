@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,35 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_descriptor_field(self):
+        """
+        Regression test for #30426. Fields that are only accessible via
+        instances (not the model class) should still be valid in list_display.
+        This mimics the behavior of django-positions' PositionField.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_field')
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
+
+    def test_descriptor_field_with_many_to_many(self):
+        """
+        Regression test for #30426. Ensure ManyToMany fields are still
+        properly detected and raise E109 even when hasattr(model, item)
+        returns False.
+        """
+        # Create a test to ensure ManyToManyField checking still works correctly
+        # even with our fix. Note: This test uses the standard 'users' field
+        # which is a ManyToManyField and should be caught properly.
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('users',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

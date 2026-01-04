@@ -2,6 +2,36 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class FieldDescriptor:
+    """
+    A descriptor that mimics the behavior of django-positions' PositionField.
+    When accessed on the model class (not instance), it raises AttributeError,
+    which causes hasattr(model, field_name) to return False.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # When accessed on the model class (not instance), raise an exception
+            # This mimics the behavior of PositionField
+            raise AttributeError("This descriptor only works on instances")
+        return instance.__dict__.get(self.field.name, self.field.default)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A field that uses a descriptor which raises AttributeError when accessed
+    on the model class, mimicking django-positions' PositionField behavior.
+    """
+    def contribute_to_class(self, cls, name, private_only=False):
+        super().contribute_to_class(cls, name, private_only)
+        setattr(cls, name, FieldDescriptor(self))
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -52,3 +82,13 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorModel(models.Model):
+    """
+    A model with a descriptor field to test the fix for ticket #30426.
+    The descriptor_field raises AttributeError when accessed on the class,
+    which mimics the behavior of django-positions' PositionField.
+    """
+    name = models.CharField(max_length=100)
+    descriptor_field = DescriptorField(default=0)
