@@ -32,6 +32,26 @@ class BaseConstraintTests(SimpleTestCase):
 
 
 class CheckConstraintTests(TestCase):
+    def test_check_constraint_q_object_simple_col(self):
+        """
+        Test that CheckConstraint with OR/AND combinations uses SimpleCol
+        for all columns (regression test for #31331).
+        """
+        from django.db.models.sql.query import Query
+        check = models.Q(price__isnull=False, color__isnull=False) | models.Q(price__isnull=True)
+        # Test that build_where returns a WhereNode without fully qualified table names
+        query = Query(model=Product)
+        where = query.build_where(check)
+        # Get the SQL representation - we'll mock a simple compiler
+        from django.db import connection
+        from django.db.models.sql.compiler import SQLCompiler
+        compiler = SQLCompiler(query, connection, using=None)
+        sql, params = where.as_sql(compiler, connection)
+        # The SQL should not contain fully qualified table names like "table"."column"
+        # It should use SimpleCol which doesn't include table names
+        self.assertNotIn('constraints_product', sql.lower())
+        self.assertNotIn('__', sql)  # No table aliases in check constraints
+
     def test_eq(self):
         check1 = models.Q(price__gt=models.F('discounted_price'))
         check2 = models.Q(price__lt=models.F('discounted_price'))
