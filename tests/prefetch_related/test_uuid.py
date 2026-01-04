@@ -1,6 +1,7 @@
+from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase
 
-from .models import Flea, House, Person, Pet, Room
+from .models import Flea, House, Person, Pet, Room, UUIDTaggedItem
 
 
 class UUIDPrefetchRelated(TestCase):
@@ -102,3 +103,62 @@ class UUIDPrefetchRelatedLookups(TestCase):
             redwood = House.objects.prefetch_related('rooms__fleas__pets_visited').get(name='Redwood')
         with self.assertNumQueries(0):
             self.assertEqual('Spooky', redwood.rooms.all()[0].fleas.all()[0].pets_visited.all()[0].name)
+
+
+class GenericForeignKeyWithUUID(TestCase):
+    """Test that GenericForeignKey works with UUID primary keys when using prefetch_related."""
+
+    def test_prefetch_gfk_with_uuid_primary_key(self):
+        # Create a Pet with UUID primary key
+        pet = Pet.objects.create(name='Fido')
+
+        # Create UUIDTaggedItem pointing to the Pet
+        tag1 = UUIDTaggedItem.objects.create(
+            tag='cute',
+            content_type=ContentType.objects.get_for_model(Pet),
+            object_id=str(pet.id)  # UUID stored as string in CharField
+        )
+        tag2 = UUIDTaggedItem.objects.create(
+            tag='playful',
+            content_type=ContentType.objects.get_for_model(Pet),
+            object_id=str(pet.id)
+        )
+
+        # Test that prefetch_related works correctly
+        with self.assertNumQueries(2):
+            tags = list(UUIDTaggedItem.objects.prefetch_related('content_object'))
+
+        # The content_object should be correctly resolved
+        with self.assertNumQueries(0):
+            self.assertEqual(tags[0].content_object.id, pet.id)
+            self.assertEqual(tags[0].content_object.name, 'Fido')
+            self.assertEqual(tags[1].content_object.id, pet.id)
+            self.assertEqual(tags[1].content_object.name, 'Fido')
+
+    def test_prefetch_gfk_with_uuid_and_integer_primary_keys(self):
+        # Test with both UUID and integer primary keys
+        pet = Pet.objects.create(name='Rex')
+        person = Person.objects.create(name='Alice')
+
+        tag_pet = UUIDTaggedItem.objects.create(
+            tag='animal',
+            content_type=ContentType.objects.get_for_model(Pet),
+            object_id=str(pet.id)
+        )
+        tag_person = UUIDTaggedItem.objects.create(
+            tag='human',
+            content_type=ContentType.objects.get_for_model(Person),
+            object_id=str(person.id)
+        )
+
+        # Prefetch both types
+        with self.assertNumQueries(3):  # 1 for tags, 1 for Pet, 1 for Person
+            tags = list(UUIDTaggedItem.objects.prefetch_related('content_object'))
+
+        with self.assertNumQueries(0):
+            # Check Pet with UUID primary key
+            self.assertEqual(tags[0].content_object.name, 'Rex')
+            self.assertIsInstance(tags[0].content_object, Pet)
+            # Check Person with integer primary key
+            self.assertEqual(tags[1].content_object.name, 'Alice')
+            self.assertIsInstance(tags[1].content_object, Person)
