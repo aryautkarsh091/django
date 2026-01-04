@@ -353,3 +353,62 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_no_empty_option_when_required(self):
+        """
+        RadioSelect widget for a required ModelChoiceField should not
+        include a blank option since radio buttons have an inherent
+        unfilled state.
+        """
+        # Test with RadioSelect instance
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            required=True,
+            widget=forms.RadioSelect()
+        )
+        # Should not have empty label
+        self.assertIsNone(field.empty_label)
+        # Choices should not include a blank option
+        choices = list(field.choices)
+        self.assertFalse(any(choice[0] == '' for choice in choices))
+
+        # Test with RadioSelect class
+        field2 = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            required=True,
+            widget=forms.RadioSelect
+        )
+        self.assertIsNone(field2.empty_label)
+        choices2 = list(field2.choices)
+        self.assertFalse(any(choice[0] == '' for choice in choices2))
+
+    def test_radioselect_empty_option_when_not_required(self):
+        """
+        RadioSelect widget for a non-required ModelChoiceField should
+        include a blank option.
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            required=False,
+            widget=forms.RadioSelect()
+        )
+        # Should have empty label
+        self.assertEqual(field.empty_label, '---------')
+        # Choices should include a blank option
+        choices = list(field.choices)
+        self.assertTrue(any(choice[0] == '' for choice in choices))
+
+    def test_select_widget_has_empty_option_when_required(self):
+        """
+        Select widget for a required ModelChoiceField should still
+        include a blank option for HTML validation purposes (existing behavior).
+        """
+        field = forms.ModelChoiceField(
+            queryset=Category.objects.all(),
+            required=True
+        )
+        # Should have empty label for Select widget
+        self.assertEqual(field.empty_label, '---------')
+        # Choices should include a blank option
+        choices = list(field.choices)
+        self.assertTrue(any(choice[0] == '' for choice in choices))
