@@ -899,6 +899,42 @@ class FileStoragePermissions(unittest.TestCase):
         mode = os.stat(self.storage.path(fname))[0] & 0o777
         self.assertEqual(mode, 0o666 & ~self.umask)
 
+    def test_file_upload_default_permissions_with_new_default(self):
+        """
+        Test that the default FILE_UPLOAD_PERMISSIONS is 0o644.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    def test_file_upload_permissions_consistency(self):
+        """
+        Test that TemporaryUploadedFile and InMemoryUploadedFile result in
+        the same file permissions when using the default FILE_UPLOAD_PERMISSIONS.
+        This addresses the issue where temporary files created by
+        tempfile.NamedTemporaryFile() have 0o600 permissions, and os.rename()
+        preserves those permissions.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+
+        # Test with TemporaryUploadedFile (simulated via a file with temporary_file_path)
+        temp_file = TemporaryUploadedFile('test.txt', 'text/plain', 100, 'utf8')
+        temp_file.write(b'temporary file content')
+        temp_file.seek(0)
+        temp_name = self.storage.save('temp_uploaded_file.txt', temp_file)
+        temp_file.close()
+        temp_mode = os.stat(self.storage.path(temp_name))[0] & 0o777
+
+        # Test with InMemoryUploadedFile (simulated via ContentFile which doesn't have temporary_file_path)
+        memory_name = self.storage.save('memory_uploaded_file.txt', ContentFile(b'memory file content'))
+        memory_mode = os.stat(self.storage.path(memory_name))[0] & 0o777
+
+        # Both should have the same permissions (0o644)
+        self.assertEqual(temp_mode, 0o644)
+        self.assertEqual(memory_mode, 0o644)
+        self.assertEqual(temp_mode, memory_mode)
+
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
