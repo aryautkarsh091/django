@@ -1468,6 +1468,27 @@ class FTimeDeltaTests(TestCase):
         ))
         self.assertIsNone(queryset.first().shifted)
 
+    def test_duration_expressions(self):
+        # Test for duration-only expressions (annotating with F('estimated_time') + timedelta).
+        # This tests the fix for the issue where SQLite and MySQL were returning string
+        # values from duration expressions that couldn't be converted by the base converter.
+        delta = datetime.timedelta(days=1)
+
+        # Test annotating with a duration-only expression
+        queryset = Experiment.objects.annotate(
+            adjusted_time=F('estimated_time') + delta
+        )
+
+        # Verify we can iterate through the results without errors
+        for experiment in queryset:
+            # The adjusted_time should be a timedelta object
+            self.assertIsInstance(experiment.adjusted_time, datetime.timedelta)
+            # It should be the original estimated_time plus the delta
+            self.assertEqual(
+                experiment.adjusted_time,
+                experiment.estimated_time + delta
+            )
+
     @skipUnlessDBFeature('supports_temporal_subtraction')
     def test_date_subtraction(self):
         queryset = Experiment.objects.annotate(
