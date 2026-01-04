@@ -17,6 +17,7 @@ class Article(models.Model):
     title = models.CharField(max_length=100)
     hist = models.CharField(max_length=100, verbose_name=_("History"))
     created = models.DateTimeField(null=True)
+    data = models.JSONField(null=True, blank=True)
 
     def __str__(self):
         return self.title
