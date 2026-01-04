@@ -917,6 +917,46 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_with_lookups_through_related_fields(self):
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_direct_field_lookup(self):
+        class Model(models.Model):
+            field = models.IntegerField(null=True)
+
+            class Meta:
+                ordering = ('field__isnull',)
+
+        self.assertEqual(Model.check(), [])
+
+    def test_ordering_with_invalid_lookup(self):
+        class Model(models.Model):
+            field = models.IntegerField()
+
+            class Meta:
+                ordering = ('field__nonexistent_lookup',)
+
+        self.assertEqual(Model.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'field__nonexistent_lookup'.",
+                obj=Model,
+                id='models.E015',
+            )
+        ])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
