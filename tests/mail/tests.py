@@ -382,6 +382,38 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             ('To', 'other@example.com')})
         self.assertEqual(message.get_payload(), 'Firstname S=FCrname is a great guy.')
 
+    def test_unicode_dns_non_unicode_email(self):
+        """
+        Regression test for handling non-ASCII DNS names with non-unicode
+        email encodings. The DNS name should be converted to punycode to
+        avoid encoding errors when generating the Message-ID header.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+        import socket
+
+        # Test 1: Verify that CachedDnsName converts unicode domains to punycode
+        with patch('socket.getfqdn', return_value='漢字'):
+            dns_name = CachedDnsName()
+            # The get_fqdn() should return the punycode version
+            self.assertEqual(dns_name.get_fqdn(), 'xn--p8s937b')
+
+        # Test 2: Verify that emails with non-unicode encoding work with the punycode domain
+        unicode_dns = CachedDnsName()
+        with patch('socket.getfqdn', return_value='漢字'):
+            with patch('django.core.mail.message.DNS_NAME', unicode_dns):
+                email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                message = email.message()
+                # The Message-ID should be present and properly encoded with punycode
+                self.assertIn('Message-ID', message)
+                self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test 3: ASCII domains should be left unchanged
+        with patch('socket.getfqdn', return_value='example.com'):
+            dns_name = CachedDnsName()
+            self.assertEqual(dns_name.get_fqdn(), 'example.com')
+
         # Make sure MIME attachments also works correctly with other encodings than utf-8
         text_content = 'Firstname Sürname is a great guy.'
         html_content = '<p>Firstname Sürname is a <strong>great</strong> guy.</p>'
