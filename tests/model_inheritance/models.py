@@ -194,3 +194,21 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+#
+# Models for testing Meta.ordering with expressions in multi-table inheritance
+#
+from django.db.models import F
+from django.db.models.expressions import OrderBy
+
+
+class ProfileBase(models.Model):
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = [F('name').desc()]
+
+
+class UserProfile(ProfileBase):
+    email = models.EmailField()

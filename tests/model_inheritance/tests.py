@@ -7,8 +7,8 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixinModel, ParkingLot, Place, Post, ProfileBase, Restaurant, Student,
+    SubBase, Supplier, Title, UserProfile, Worker,
 )
 
 
@@ -522,3 +522,50 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritanceOrderingWithExpressionsTests(TestCase):
+    """
+    Test that Meta.ordering with expressions (OrderBy, F) works correctly
+    with multi-table inheritance.
+
+    This is a regression test for a bug where order_by() would crash when
+    a parent model's Meta.ordering contains expressions during multi-table
+    inheritance.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        # Create test data
+        ProfileBase.objects.create(name='Alice')
+        ProfileBase.objects.create(name='Bob')
+        UserProfile.objects.create(name='Charlie', email='charlie@example.com')
+        UserProfile.objects.create(name='Diana', email='diana@example.com')
+
+    def test_ordering_with_expression_in_parent_meta(self):
+        """
+        Test that querying a child model with an expression in the parent's
+        Meta.ordering doesn't crash.
+        """
+        # This should not crash even though ProfileBase.Meta.ordering
+        # contains OrderBy(F('name').desc())
+        profiles = list(UserProfile.objects.all())
+
+        # Verify we got the expected results
+        self.assertEqual(len(profiles), 2)
+
+        # Should be ordered by name descending (from parent's Meta.ordering)
+        names = [p.name for p in profiles]
+        self.assertEqual(names, ['Diana', 'Charlie'])
+
+    def test_ordering_queryset_with_expression_in_parent(self):
+        """
+        Test that applying order_by() on a child model with expression
+        in parent's Meta.ordering works correctly.
+        """
+        # Apply additional ordering
+        profiles = list(UserProfile.objects.order_by('email'))
+
+        # Should be ordered by email (overriding parent's ordering)
+        emails = [p.email for p in profiles]
+        self.assertEqual(emails, ['charlie@example.com', 'diana@example.com'])
