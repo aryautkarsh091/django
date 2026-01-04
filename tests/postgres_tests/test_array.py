@@ -1130,3 +1130,68 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_attrs_not_shared(self):
+        """
+        Test that CheckboxInput widgets in SplitArrayWidget don't share attrs.
+        When a CheckboxInput is checked, it should not affect subsequent checkboxes.
+        Regression test for a bug where attrs dict was mutated and shared across widgets.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('field', [True, False, True], attrs={'id': 'id_field'})
+        subwidgets = context['widget']['subwidgets']
+
+        # First checkbox should be checked
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+
+        # Second checkbox should NOT be checked (the bug would cause this to fail)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+
+        # Third checkbox should be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])
+
+
+class TestSplitArrayWidgetWithCheckboxInput(unittest.TestCase):
+    """
+    Test SplitArrayWidget with CheckboxInput without requiring PostgreSQL.
+    This is a standalone unit test for the widget behavior.
+    """
+
+    def test_checkbox_attrs_not_mutated(self):
+        """
+        Test that CheckboxInput doesn't mutate the attrs dict shared across widgets.
+        When CheckboxInput.get_context() sets attrs['checked'] = True, it should not
+        affect subsequent widgets in the array.
+        """
+        try:
+            from django.contrib.postgres.forms import SplitArrayWidget
+        except ImportError:
+            self.skipTest("PostgreSQL contrib app not available")
+
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        # Test pattern: False, True, False, True
+        context = widget.get_context('field', [False, True, False, True], attrs={'id': 'id_field'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Check the 'checked' attribute for each widget
+        self.assertEqual(len(subwidgets), 4)
+
+        # Widget 0: False - should NOT be checked
+        self.assertNotIn('checked', subwidgets[0]['attrs'],
+                         "Widget 0 (False) should not have 'checked' attribute")
+
+        # Widget 1: True - should be checked
+        self.assertIn('checked', subwidgets[1]['attrs'],
+                      "Widget 1 (True) should have 'checked' attribute")
+        self.assertTrue(subwidgets[1]['attrs']['checked'])
+
+        # Widget 2: False - should NOT be checked (bug would cause this to fail)
+        self.assertNotIn('checked', subwidgets[2]['attrs'],
+                         "Widget 2 (False) should not have 'checked' attribute (this is where the bug manifests)")
+
+        # Widget 3: True - should be checked
+        self.assertIn('checked', subwidgets[3]['attrs'],
+                      "Widget 3 (True) should have 'checked' attribute")
+        self.assertTrue(subwidgets[3]['attrs']['checked'])
