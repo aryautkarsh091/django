@@ -6,7 +6,7 @@ from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
     Avg, Count, DecimalField, DurationField, F, FloatField, Func, IntegerField,
-    Max, Min, Sum, Value,
+    Max, Min, Q, Sum, Value,
 )
 from django.db.models.expressions import Case, Exists, OuterRef, Subquery, When
 from django.test import TestCase
@@ -402,6 +402,42 @@ class AggregateTestCase(TestCase):
             distinct_ratings=Count(Case(When(pages__gt=300, then='rating')), distinct=True),
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
+
+    def test_distinct_aggregates(self):
+        """
+        Test that Avg, Sum, Min, and Max support the distinct parameter.
+        """
+        # Book ratings: [4.5, 3.0, 4.0, 4.0, 4.0, 5.0]
+        # Distinct ratings: [3.0, 4.0, 4.5, 5.0]
+
+        # Test Avg with distinct
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        # Average of distinct ratings: (3.0 + 4.0 + 4.5 + 5.0) / 4 = 4.125
+        self.assertEqual(vals, {"rating__avg": 4.125})
+
+        # Test Sum with distinct
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        # Sum of distinct ratings: 3.0 + 4.0 + 4.5 + 5.0 = 16.5
+        self.assertEqual(vals, {"rating__sum": 16.5})
+
+        # Test Min with distinct (same result as without distinct)
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
+        # Test Max with distinct (same result as without distinct)
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+    def test_distinct_aggregate_with_filter(self):
+        """
+        Test that distinct works correctly with filter parameter.
+        """
+        # Test Sum with distinct and filter
+        vals = Book.objects.aggregate(
+            total=Sum("rating", distinct=True, filter=Q(rating__gte=4.0))
+        )
+        # Distinct ratings >= 4.0: [4.0, 4.5, 5.0] => sum = 13.5
+        self.assertEqual(vals, {"total": 13.5})
 
     def test_non_grouped_annotation_not_in_group_by(self):
         """
