@@ -2400,3 +2400,81 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #25866 - Changing a field from a non-ForeignKey to a ForeignKey
+        should add appropriate dependencies to the migration.
+        """
+        # Model with UUIDField
+        app1_with_uuid = ModelState('testapp1', 'App1', [
+            ('id', models.UUIDField(primary_key=True)),
+            ('another_app', models.UUIDField(null=True, blank=True)),
+        ])
+        # Model that will be referenced
+        app2 = ModelState('testapp2', 'App2', [
+            ('id', models.UUIDField(primary_key=True)),
+        ])
+        # Model with ForeignKey
+        app1_with_fk = ModelState('testapp1', 'App1', [
+            ('id', models.UUIDField(primary_key=True)),
+            ('another_app', models.ForeignKey('testapp2.App2', on_delete=models.SET_NULL, null=True, blank=True)),
+        ])
+        # Both models exist, alter the field from UUID to FK
+        changes = self.get_changes([app1_with_uuid, app2], [app1_with_fk, app2])
+        # Should have a migration for testapp1
+        self.assertNumberMigrations(changes, 'testapp1', 1)
+        self.assertOperationTypes(changes, 'testapp1', 0, ['AlterField'])
+        # The AlterField migration should depend on testapp2
+        self.assertMigrationDependencies(changes, 'testapp1', 0, [('testapp2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #25866 - Changing a field from a non-ForeignKey to a ForeignKey within
+        the same app should not create a self-dependency.
+        """
+        # Models in the same app
+        author_with_uuid = ModelState('testapp', 'Author', [
+            ('id', models.AutoField(primary_key=True)),
+            ('publisher_id', models.UUIDField(null=True)),
+        ])
+        publisher = ModelState('testapp', 'Publisher', [
+            ('id', models.UUIDField(primary_key=True)),
+        ])
+        # Alter field to FK
+        author_with_fk = ModelState('testapp', 'Author', [
+            ('id', models.AutoField(primary_key=True)),
+            ('publisher_id', models.ForeignKey('testapp.Publisher', on_delete=models.SET_NULL, null=True)),
+        ])
+        # Both models exist, alter the field from UUID to FK
+        changes = self.get_changes([author_with_uuid, publisher], [author_with_fk, publisher])
+        # Should have a migration for testapp
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        # Should not have self-dependency (same app FK doesn't need dependency)
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
+
+    def test_alter_field_to_m2m_dependency(self):
+        """
+        Changing a field type to an M2M should add dependencies to the migration
+        (using RemoveField/AddField operations).
+        """
+        author_with_text = ModelState('testapp', 'Author', [
+            ('id', models.AutoField(primary_key=True)),
+            ('publishers', models.TextField()),
+        ])
+        publisher = ModelState('otherapp', 'Publisher', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        author_with_m2m = ModelState('testapp', 'Author', [
+            ('id', models.AutoField(primary_key=True)),
+            ('publishers', models.ManyToManyField('otherapp.Publisher')),
+        ])
+        # Both models exist, alter the field from text to M2M
+        changes = self.get_changes([author_with_text, publisher], [author_with_m2m, publisher])
+        # Should have migrations
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        # TextField to M2M requires RemoveField/AddField, not AlterField
+        self.assertOperationTypes(changes, 'testapp', 0, ['RemoveField', 'AddField'])
+        # The AddField operation should depend on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', '__first__')])
