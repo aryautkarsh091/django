@@ -181,8 +181,50 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_manytomany_with_custom_widget(self):
+        """
+        The widget parameter passed to formfield_for_manytomany() should
+        override the default widget.
+        """
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        field = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget wrapper
+        if isinstance(field.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = field.widget.widget
+        else:
+            widget = field.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_with_custom_widget_overrides_filter_vertical(self):
+        """
+        The widget parameter passed to formfield_for_manytomany() should
+        override even when filter_vertical is set.
+        """
+        class SchoolAdmin(admin.ModelAdmin):
+            filter_vertical = ['students']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'students':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SchoolAdmin(School, admin.site)
+        field = ma.formfield_for_dbfield(School._meta.get_field('students'), request=None)
+        # Unwrap the widget wrapper
+        if isinstance(field.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = field.widget.widget
+        else:
+            widget = field.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
