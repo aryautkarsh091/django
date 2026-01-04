@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -67,9 +67,10 @@ class Collector:
         # Initially, {model: {instances}}, later values become lists.
         self.data = {}
         self.field_updates = {}  # {model: {(field, value): {instances}}}
-        # fast_deletes is a list of queryset-likes that can be deleted without
-        # fetching the objects into memory.
-        self.fast_deletes = []
+        # fast_deletes is a dict mapping model to a list of querysets that
+        # can be combined. This allows combining multiple DELETE queries on
+        # the same table with different WHERE conditions using OR.
+        self.fast_deletes = defaultdict(list)
 
         # Tracks deletion-order dependency for databases without transactions
         # or ability to defer constraint checks. Only concrete model classes
@@ -191,7 +192,8 @@ class Collector:
         If 'keep_parents' is True, data of parent model's will be not deleted.
         """
         if self.can_fast_delete(objs):
-            self.fast_deletes.append(objs)
+            model = objs.model
+            self.fast_deletes[model].append(objs)
             return
         new_objs = self.add(objs, source, nullable,
                             reverse_dependency=reverse_dependency)
@@ -225,7 +227,8 @@ class Collector:
                 for batch in batches:
                     sub_objs = self.related_objects(related, batch)
                     if self.can_fast_delete(sub_objs, from_field=field):
-                        self.fast_deletes.append(sub_objs)
+                        model = sub_objs.model
+                        self.fast_deletes[model].append(sub_objs)
                     else:
                         related_model = related.related_model
                         # Non-referenced fields can be deferred if no signal
@@ -310,9 +313,22 @@ class Collector:
                     )
 
             # fast deletes
-            for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+            # Combine queries for the same table using OR conditions
+            for model, querysets in self.fast_deletes.items():
+                if len(querysets) == 1:
+                    # Single query, execute as-is
+                    qs = querysets[0]
+                    count = qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple queries on same table, combine with OR
+                    # Build combined WHERE clause by OR-ing the querysets
+                    combined_qs = querysets[0]
+                    for qs in querysets[1:]:
+                        combined_qs = combined_qs | qs
+
+                    count = combined_qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():

@@ -335,11 +335,13 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
+        # One query for Avatar.objects.all() and then one combined fast delete query
+        # (batches are now combined with OR into a single query).
         fetches_to_mem = 1 + batches
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
-        queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
+        # With the optimization, fast deletes are combined, reducing queries by (batches - 1)
+        combined_fast_deletes = 1  # All batches combined into one query
+        queries = 1 + combined_fast_deletes + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
         self.assertFalse(Avatar.objects.exists())
 
@@ -349,14 +351,16 @@ class DeletionTests(TestCase):
         for i in range(TEST_SIZE):
             T.objects.create(s=s)
 
-        batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
-
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # With optimization, batches of fast deletes for U are combined using OR
+        # In practice, all 2000 T IDs fit in a single SELECT query
+        # 1 (select all related `T` instances)
+        # + 1 (combined fast delete for all `U` instances with OR - was 4 queries, now 1)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1  # SELECT for T
+        expected_num_queries += 1  # combined fast delete for U (batches combined with OR)
+        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE)  # T deletes
+        expected_num_queries += 1  # S delete
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
