@@ -704,6 +704,56 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        If a field with a model default is not in the form data,
+        cleaned_data should still be able to override the default.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                # Simulate deriving a value for 'mode' from another field
+                # or setting it based on business logic
+                cleaned_data = super().clean()
+                cleaned_data['mode'] = 'de'  # Override the default 'di'
+                return cleaned_data
+
+        # mode is not in the form data, but clean() sets it to 'de'
+        mf = PubForm({'title': 'Test Publication'})
+        self.assertTrue(mf.is_valid(), msg=f"Form errors: {mf.errors}")
+        m = mf.save(commit=False)
+        # The cleaned_data value should override the model default
+        self.assertEqual(m.mode, 'de')
+
+    def test_cleaned_data_overrides_default_with_callable(self):
+        """
+        If a field with a callable model default is not in the form data,
+        cleaned_data should still be able to override the default.
+        """
+        class PubForm(forms.ModelForm):
+            category = forms.IntegerField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'category')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override the callable default (which returns 3) with 1
+                cleaned_data['category'] = 1
+                return cleaned_data
+
+        mf = PubForm({'title': 'Test Publication'})
+        self.assertTrue(mf.is_valid(), msg=f"Form errors: {mf.errors}")
+        m = mf.save(commit=False)
+        # The cleaned_data value should override the model default
+        self.assertEqual(m.category, 1)
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
