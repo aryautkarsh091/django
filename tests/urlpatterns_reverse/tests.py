@@ -507,6 +507,41 @@ class ResolverTests(SimpleTestCase):
         thread.join()
         self.assertNotEqual(resolver._reverse_dict, {})
 
+    @override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+    def test_get_resolver_cache_optimization(self):
+        """
+        get_resolver should cache URLResolvers efficiently, avoiding
+        multiple instances for the same urlconf when called with None
+        vs settings.ROOT_URLCONF.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.resolvers import _get_cached_resolver
+
+        # Clear caches to start fresh
+        clear_url_caches()
+
+        # Get cache info before any calls
+        initial_cache_info = _get_cached_resolver.cache_info()
+
+        # Call get_resolver with None (simulates early import-time calls)
+        resolver1 = get_resolver(None)
+        cache_info_after_none = _get_cached_resolver.cache_info()
+
+        # Call get_resolver with settings.ROOT_URLCONF (simulates post-request calls)
+        resolver2 = get_resolver(settings.ROOT_URLCONF)
+        cache_info_after_root = _get_cached_resolver.cache_info()
+
+        # Both should return the same cached instance
+        self.assertIs(resolver1, resolver2)
+
+        # Verify caching behavior: first call is a miss, second is a hit
+        self.assertEqual(cache_info_after_none.misses, initial_cache_info.misses + 1)
+        self.assertEqual(cache_info_after_none.hits, initial_cache_info.hits)
+
+        # Second call should be a cache hit
+        self.assertEqual(cache_info_after_root.misses, cache_info_after_none.misses)
+        self.assertEqual(cache_info_after_root.hits, cache_info_after_none.hits + 1)
+
 
 @override_settings(ROOT_URLCONF='urlpatterns_reverse.reverse_lazy_urls')
 class ReverseLazyTest(TestCase):
