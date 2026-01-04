@@ -619,3 +619,67 @@ class NonAggregateAnnotationTestCase(TestCase):
             total_books=Subquery(long_books_qs, output_field=IntegerField()),
         ).values('name')
         self.assertCountEqual(publisher_books_qs, [{'name': 'Sams'}, {'name': 'Morgan Kaufmann'}])
+
+    def test_subquery_filter_by_lazy_object(self):
+        """
+        Filtering against a SimpleLazyObject wrapped primary key in a nested
+        subquery annotation should work correctly. Regression test for #31235.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create test data
+        author = Author.objects.create(name='Test Author', age=30)
+        publisher = Publisher.objects.create(name='Test Publisher', num_awards=5)
+        book = Book.objects.create(
+            isbn='123456789',
+            name='Test Book',
+            pages=300,
+            rating=4.5,
+            price=29.99,
+            contact=author,
+            publisher=publisher,
+            pubdate='2020-01-01'
+        )
+
+        # Create a nested subquery similar to the issue description
+        # The inner subquery returns an author_id
+        owner_author = (
+            Book.objects.filter(publisher=OuterRef("pk"))
+            .annotate(owner_author=Subquery(Author.objects.filter(pk=OuterRef('contact')).values("pk")))
+            .values("owner_author")
+        )
+
+        # Create a SimpleLazyObject wrapping the author (simulating request.user)
+        lazy_author_pk = SimpleLazyObject(lambda: author.pk)
+
+        # This should not raise a TypeError
+        publisher_qs = Publisher.objects.annotate(
+            owner_author=Subquery(owner_author, output_field=IntegerField())
+        ).filter(owner_author=lazy_author_pk)
+
+        # Force evaluation to ensure the query can execute
+        result = list(publisher_qs)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0], publisher)
+
+    def test_subquery_filter_by_lazy_object_with_value(self):
+        """
+        Test SimpleLazyObject wrapping other types like User model instances.
+        Regression test for #31235.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create test data
+        author = Author.objects.create(name='Test Author', age=30)
+
+        # Create a SimpleLazyObject wrapping the full author object
+        lazy_author = SimpleLazyObject(lambda: author)
+
+        # Should be able to compare against the pk
+        result = Author.objects.filter(pk=lazy_author.pk).first()
+        self.assertEqual(result, author)
+
+        # The lazy object's pk should work in filters
+        lazy_pk = SimpleLazyObject(lambda: author).pk
+        result = Author.objects.filter(pk=lazy_pk).first()
+        self.assertEqual(result, author)
