@@ -139,6 +139,67 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk_update(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        when the pk field has a default results in an UPDATE when
+        the object already exists.
+        Regression test for ticket #31677.
+        """
+        # Create an object first
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        obj1_pk = obj1.pk
+
+        # Create a new instance with the same pk
+        obj2 = PrimaryKeyWithDefault(uuid=obj1_pk)
+        # This should attempt UPDATE first, then since the row exists, it should update
+        with self.assertNumQueries(1):
+            obj2.save()
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, obj1_pk)
+
+    def test_save_primary_with_default_and_explicit_pk_insert(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        when the pk field has a default results in an UPDATE attempt
+        followed by an INSERT when the object doesn't exist.
+        Regression test for ticket #31677.
+        """
+        import uuid
+        # Create a new UUID that doesn't exist in the database
+        new_uuid = uuid.uuid4()
+
+        # Create an instance with an explicit pk that doesn't exist
+        obj = PrimaryKeyWithDefault(uuid=new_uuid)
+        # This should attempt UPDATE first (which returns 0 rows), then INSERT
+        with self.assertNumQueries(2):
+            obj.save()
+
+        # Verify the object was created with the specified UUID
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, new_uuid)
+
+    def test_save_primary_with_default_and_pk_none(self):
+        """
+        Test that passing pk=None is treated the same as not providing pk,
+        i.e., the default is used during save and UPDATE is skipped.
+        """
+        # Create an instance with explicit pk=None
+        obj = PrimaryKeyWithDefault(uuid=None)
+        # The pk should be None until save() is called
+        self.assertIsNone(obj.pk)
+        # This should skip UPDATE and go straight to INSERT (1 query)
+        # The default will be evaluated during save
+        with self.assertNumQueries(1):
+            obj.save()
+
+        # After save, pk should be set
+        self.assertIsNotNone(obj.pk)
+        # Verify the object was created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

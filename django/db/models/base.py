@@ -399,6 +399,8 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If True, the primary key value was explicitly provided during instantiation.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -433,6 +435,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key and val is not None:
+                    self._state.pk_explicitly_set = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -440,6 +444,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key and val is not None:
+                    self._state.pk_explicitly_set = True
                 kwargs.pop(field.name, None)
 
         # Now we're left with the unprocessed fields that *must* come from
@@ -460,11 +466,15 @@ class Model(metaclass=ModelBase):
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            if field.primary_key and val is not None:
+                                self._state.pk_explicitly_set = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        if field.primary_key and val is not None:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -851,6 +861,7 @@ class Model(metaclass=ModelBase):
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
