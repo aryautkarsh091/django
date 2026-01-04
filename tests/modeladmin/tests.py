@@ -793,6 +793,110 @@ class ModelAdminPermissionTests(SimpleTestCase):
         self.assertEqual(len(inline_instances), 1)
         self.assertIsInstance(inline_instances[0], ConcertInline)
 
+    def test_get_inlines(self):
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj and obj.name == 'Special Band':
+                    return [ConcertInline]
+                return self.inlines
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        # Test default inlines
+        inlines = ma.get_inlines(request)
+        self.assertEqual(len(inlines), 2)
+        self.assertEqual(inlines, [ConcertInline, SongInline])
+
+        # Test with regular band
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        inlines = ma.get_inlines(request, band)
+        self.assertEqual(len(inlines), 2)
+
+        # Test with special band (should only return ConcertInline)
+        special_band = Band(name='Special Band', bio='', sign_date=date(1965, 1, 1))
+        inlines = ma.get_inlines(request, special_band)
+        self.assertEqual(len(inlines), 1)
+        self.assertEqual(inlines[0], ConcertInline)
+
+        # Test that get_inline_instances uses get_inlines
+        inline_instances = ma.get_inline_instances(request, special_band)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], ConcertInline)
+
+    def test_get_inlines_with_request(self):
+        """Test that get_inlines can filter based on request properties."""
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show SongInline if request has a specific attribute
+                if hasattr(request, 'show_songs') and request.show_songs:
+                    return self.inlines
+                return [ConcertInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        # Test without show_songs attribute
+        inlines = ma.get_inlines(request)
+        self.assertEqual(len(inlines), 1)
+        self.assertEqual(inlines[0], ConcertInline)
+
+        # Test with show_songs=True
+        request.show_songs = True
+        inlines = ma.get_inlines(request)
+        self.assertEqual(len(inlines), 2)
+        self.assertEqual(inlines, [ConcertInline, SongInline])
+
+        # Test with show_songs=False
+        request.show_songs = False
+        inlines = ma.get_inlines(request)
+        self.assertEqual(len(inlines), 1)
+        self.assertEqual(inlines[0], ConcertInline)
+
+    def test_get_inlines_default_behavior(self):
+        """Test that default behavior returns self.inlines."""
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        # Test that default implementation returns self.inlines
+        inlines = ma.get_inlines(request)
+        self.assertEqual(inlines, [ConcertInline, SongInline])
+        self.assertIs(inlines, ma.inlines)
+
+        # Test with obj as well
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        inlines = ma.get_inlines(request, band)
+        self.assertEqual(inlines, [ConcertInline, SongInline])
+        self.assertIs(inlines, ma.inlines)
+
     def test_has_change_permission(self):
         """
         has_change_permission returns True for users who can edit objects and
