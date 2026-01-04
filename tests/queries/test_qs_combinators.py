@@ -228,3 +228,27 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_values_list(self):
+        """
+        Test that a union queryset with ordering can be re-evaluated after
+        creating a derived queryset with values_list().
+        Regression test for #XXXXX where ORDER BY position X is not in select list.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        ReservedName.objects.create(name='b', order=1)
+        ReservedName.objects.create(name='c', order=3)
+        ReservedName.objects.create(name='d', order=4)
+
+        qs = (
+            ReservedName.objects.filter(pk__in=[1, 2])
+            .union(ReservedName.objects.filter(pk__in=[3, 4]))
+            .order_by('order')
+        )
+        # Create a derived queryset that changes the select clause
+        # This modifies the query's select clause
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # Re-evaluate the original queryset - this should not fail with
+        # "ORDER BY position X is not in select list"
+        list(qs)
