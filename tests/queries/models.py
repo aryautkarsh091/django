@@ -745,3 +745,27 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+class ReservedNameModel(models.Model):
+    """
+    Model with a field name that conflicts with expression attribute names.
+    Regression test for #31665.
+    """
+    name = models.CharField(max_length=255)
+    filterable = models.BooleanField(default=False)
+
+    class Meta:
+        app_label = 'queries'
+
+
+class RelatedReservedNameModel(models.Model):
+    """
+    Model that references a model with reserved name fields.
+    """
+    name = models.CharField(max_length=255)
+    reserved_fk = models.ForeignKey(
+        ReservedNameModel,
+        on_delete=models.CASCADE,
+        null=True,
+    )

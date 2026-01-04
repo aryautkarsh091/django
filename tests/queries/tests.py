@@ -27,11 +27,11 @@ from .models import (
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
     ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    RelatedObject, RelatedReservedNameModel, Report, ReportComment,
+    ReservedName, ReservedNameModel, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,69 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ReservedNameTests(TestCase):
+    """
+    Tests for models with field names that conflict with expression attribute
+    names (e.g., 'filterable').
+    Regression test for #31665.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.reserved1 = ReservedNameModel.objects.create(
+            name='reserved1',
+            filterable=False
+        )
+        cls.reserved2 = ReservedNameModel.objects.create(
+            name='reserved2',
+            filterable=True
+        )
+        cls.related1 = RelatedReservedNameModel.objects.create(
+            name='related1',
+            reserved_fk=cls.reserved1
+        )
+        cls.related2 = RelatedReservedNameModel.objects.create(
+            name='related2',
+            reserved_fk=cls.reserved2
+        )
+
+    def test_filter_by_model_instance_with_filterable_field(self):
+        """
+        A model instance with a 'filterable' field can be used in a filter
+        without raising NotSupportedError.
+        """
+        # Should not raise NotSupportedError
+        qs = RelatedReservedNameModel.objects.filter(
+            reserved_fk=self.reserved1
+        )
+        self.assertSequenceEqual(qs, [self.related1])
+
+    def test_filter_by_model_instance_with_filterable_false(self):
+        """
+        A model instance where filterable=False can be used in a filter
+        without raising NotSupportedError.
+        """
+        # Should not raise NotSupportedError even though filterable=False
+        qs = RelatedReservedNameModel.objects.filter(
+            reserved_fk=self.reserved1
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first().reserved_fk.filterable, False)
+
+    def test_filter_by_pk_with_filterable_field(self):
+        """
+        Filtering by pk with a model that has a 'filterable' field works.
+        """
+        qs = ReservedNameModel.objects.filter(pk=self.reserved1.pk)
+        self.assertSequenceEqual(qs, [self.reserved1])
+
+    def test_filter_multiple_with_filterable_field(self):
+        """
+        Multiple filters involving models with 'filterable' field work.
+        """
+        qs = RelatedReservedNameModel.objects.filter(
+            name='related1',
+            reserved_fk=self.reserved1
+        )
+        self.assertSequenceEqual(qs, [self.related1])
