@@ -137,6 +137,40 @@ class IntegerFieldTests(TestCase):
         instance = self.model.objects.get(value='10')
         self.assertEqual(instance.value, 10)
 
+    def test_integerchoices_consistent_value_type(self):
+        """
+        Test that IntegerChoices enum values are consistently converted to int
+        both before and after saving to the database.
+        Regression test for ticket where enum values should be converted to
+        their underlying type.
+        """
+        class Status(models.IntegerChoices):
+            DRAFT = 1, 'Draft'
+            PUBLISHED = 2, 'Published'
+
+        # Test before save - value should be plain int, not enum
+        instance = self.model(value=Status.DRAFT)
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        # Should be comparable to both the enum and the raw value
+        self.assertEqual(instance.value, Status.DRAFT)
+        self.assertEqual(instance.value, 1)
+
+        # Test after save - value should still be plain int
+        instance.save()
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        self.assertEqual(instance.value, Status.DRAFT)
+
+        # Test after retrieval from database - value should be plain int
+        retrieved = self.model.objects.get(pk=instance.pk)
+        self.assertIsInstance(retrieved.value, int)
+        self.assertEqual(retrieved.value, 1)
+        self.assertEqual(retrieved.value, Status.DRAFT)
+
+        # Both objects should have identical values
+        self.assertEqual(instance.value, retrieved.value)
+
     def test_invalid_value(self):
         tests = [
             (TypeError, ()),

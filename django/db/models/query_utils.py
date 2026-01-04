@@ -138,6 +138,16 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value. For enum types (e.g., TextChoices, IntegerChoices),
+        extract the underlying value to ensure type consistency.
+        """
+        # Extract value from enums (check for both .value and ._name_ attributes)
+        if hasattr(value, 'value') and hasattr(value, '_name_'):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

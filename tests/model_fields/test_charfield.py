@@ -43,6 +43,43 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_textchoices_consistent_value_type(self):
+        """
+        Test that TextChoices enum values are consistently converted to str
+        both before and after saving to the database.
+        Regression test for ticket where str(enum) returned 'EnumClass.VALUE'
+        instead of the actual value.
+        """
+        class Priority(models.TextChoices):
+            LOW = 'low', 'Low Priority'
+            HIGH = 'high', 'High Priority'
+
+        # Test before save - value should be plain string, not enum
+        p1 = Post(title=Priority.LOW, body='test')
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(p1.title, 'low')
+        self.assertEqual(str(p1.title), 'low')
+        # Should be comparable to both the enum and the raw value
+        self.assertEqual(p1.title, Priority.LOW)
+        self.assertEqual(p1.title, 'low')
+
+        # Test after save - value should still be plain string
+        p1.save()
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(p1.title, 'low')
+        self.assertEqual(str(p1.title), 'low')
+        self.assertEqual(p1.title, Priority.LOW)
+
+        # Test after retrieval from database - value should be plain string
+        p2 = Post.objects.get(pk=p1.pk)
+        self.assertIsInstance(p2.title, str)
+        self.assertEqual(p2.title, 'low')
+        self.assertEqual(str(p2.title), 'low')
+        self.assertEqual(p2.title, Priority.LOW)
+
+        # Both objects should have identical values
+        self.assertEqual(p1.title, p2.title)
+
 
 class ValidationTests(SimpleTestCase):
 
