@@ -180,6 +180,11 @@ def replace_named_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+        else:
+            # If the loop completes without breaking, check if brackets are balanced.
+            # This can happen if the named group is at the end of the pattern.
+            if unmatched_open_brackets == 0:
+                group_pattern_and_name.append((pattern[start:end + idx + 1], group_name))
 
     # Replace the string for named capture groups with their group names.
     for group_pattern, group_name in group_pattern_and_name:
@@ -212,6 +217,11 @@ def replace_unnamed_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+        else:
+            # If the loop completes without breaking, check if brackets are balanced.
+            # This can happen if the unnamed group is at the end of the pattern.
+            if unmatched_open_brackets == 0:
+                group_indices.append((start, start + 1 + idx + 1))
 
     # Remove unnamed group matches inside other unnamed capture groups.
     group_start_end_indices = []
@@ -229,7 +239,9 @@ def replace_unnamed_groups(pattern):
         for start, end in group_start_end_indices:
             if prev_end:
                 final_pattern.append(pattern[prev_end:start])
-            final_pattern.append(pattern[:start] + '<var>')
+            else:
+                final_pattern.append(pattern[:start])
+            final_pattern.append('<var>')
             prev_end = end
         final_pattern.append(pattern[prev_end:])
         return ''.join(final_pattern)

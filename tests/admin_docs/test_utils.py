@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,100 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """Tests for the replace_named_groups function."""
+
+    def test_replace_named_groups(self):
+        tests = [
+            # Basic named groups
+            (
+                r'^(?P<a>\w+)/b/(\w+)$',
+                r'^<a>/b/(\w+)$',
+            ),
+            (
+                r'^(?P<a>\w+)/b/(?P<c>\w+)/$',
+                r'^<a>/b/<c>/$',
+            ),
+            # Named group at the end without trailing characters (main bug fix)
+            (
+                r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)',
+                r'entries/<pk>/relationships/<related_field>',
+            ),
+            # Named group at the end with trailing slash
+            (
+                r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)/',
+                r'entries/<pk>/relationships/<related_field>/',
+            ),
+            # Named group at the end with $ anchor
+            (
+                r'^(?P<a>\w+)/b/(?P<c>\w+)$',
+                r'^<a>/b/<c>$',
+            ),
+            # Nested parentheses in named group at the end
+            (
+                r'^(?P<a>(x|y))$',
+                r'^<a>$',
+            ),
+            # Multiple named groups
+            (
+                r'^(?P<first>\w+)/(?P<second>\w+)/(?P<third>\w+)$',
+                r'^<first>/<second>/<third>$',
+            ),
+            # Named group with complex pattern at the end
+            (
+                r'^entries/(?P<pk>[^/.]+)$',
+                r'^entries/<pk>$',
+            ),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                result = replace_named_groups(pattern)
+                self.assertEqual(result, expected)
+
+
+class ReplaceUnnamedGroupsTests(AdminDocsSimpleTestCase):
+    """Tests for the replace_unnamed_groups function."""
+
+    def test_replace_unnamed_groups(self):
+        tests = [
+            # Basic unnamed groups
+            (
+                r'^(?P<a>\w+)/b/(\w+)$',
+                r'^<var>/b/<var>$',
+            ),
+            (
+                r'^(?P<a>\w+)/b/((x|y)\w+)$',
+                r'^<var>/b/<var>$',
+            ),
+            # Unnamed group at the end without trailing characters (bug fix)
+            (
+                r'entries/(\w+)/relationships/(\w+)',
+                r'entries/<var>/relationships/<var>',
+            ),
+            # Unnamed group at the end with $
+            (
+                r'^(\w+)/b/(\w+)$',
+                r'^<var>/b/<var>$',
+            ),
+            # Nested parentheses at the end
+            (
+                r'^((x|y)\w+)$',
+                r'^<var>$',
+            ),
+            # Multiple unnamed groups
+            (
+                r'^(\w+)/(\w+)/(\w+)$',
+                r'^<var>/<var>/<var>$',
+            ),
+            # Single unnamed group at the end
+            (
+                r'^entries/(\w+)$',
+                r'^entries/<var>$',
+            ),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                result = replace_unnamed_groups(pattern)
+                self.assertEqual(result, expected)
