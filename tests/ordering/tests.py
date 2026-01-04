@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OneModel, OrderedByFArticle, Reference,
+    TwoModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,82 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk(self):
+        """
+        Ordering by a self-referencing foreign key's ID should not cause
+        an unnecessary join or inherit the model's default ordering.
+        Regression test for self-referencing foreign key ordering bug.
+        """
+        # Create a tree structure
+        root1 = OneModel.objects.create(id=1, oneval=1, root=None)
+        root2 = OneModel.objects.create(id=2, oneval=1, root=None)
+        child1 = OneModel.objects.create(id=3, oneval=2, root=root1)
+        child2 = OneModel.objects.create(id=4, oneval=2, root=root2)
+
+        # Create TwoModel records
+        rec1 = TwoModel.objects.create(record=child1, twoval=10)
+        rec2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        # Test ordering by record__root_id (foreign key ID)
+        qs = TwoModel.objects.filter(record__oneval=2).order_by("record__root_id")
+
+        # Check the SQL query
+        sql = str(qs.query)
+
+        # Should order by ASC (not DESC from OneModel's default ordering)
+        self.assertIn("ASC", sql.upper())
+        # Should not have unnecessary LEFT OUTER JOIN (only one join needed)
+        self.assertEqual(sql.upper().count("LEFT OUTER JOIN"), 0)
+        # Should use the root_id column directly from the first join
+        self.assertIn('"ordering_onemodel"."root_id"', sql)
+
+        # Verify the results are in correct order
+        results = list(qs)
+        self.assertEqual(results, [rec1, rec2])
+
+    def test_order_by_self_referencing_fk_descending(self):
+        """
+        Test descending order on self-referencing foreign key ID.
+        """
+        root1 = OneModel.objects.create(id=1, oneval=1, root=None)
+        root2 = OneModel.objects.create(id=2, oneval=1, root=None)
+        child1 = OneModel.objects.create(id=3, oneval=2, root=root1)
+        child2 = OneModel.objects.create(id=4, oneval=2, root=root2)
+
+        rec1 = TwoModel.objects.create(record=child1, twoval=10)
+        rec2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        qs = TwoModel.objects.filter(record__oneval=2).order_by("-record__root_id")
+        sql = str(qs.query)
+
+        # Should order by DESC (as explicitly specified)
+        self.assertIn("DESC", sql.upper())
+        # Should not have unnecessary LEFT OUTER JOIN
+        self.assertEqual(sql.upper().count("LEFT OUTER JOIN"), 0)
+
+        results = list(qs)
+        self.assertEqual(results, [rec2, rec1])
+
+    def test_order_by_self_referencing_fk_full_path(self):
+        """
+        Test that ordering by record__root__id uses the foreign key ID directly.
+        """
+        root1 = OneModel.objects.create(id=1, oneval=1, root=None)
+        root2 = OneModel.objects.create(id=2, oneval=1, root=None)
+        child1 = OneModel.objects.create(id=3, oneval=2, root=root1)
+        child2 = OneModel.objects.create(id=4, oneval=2, root=root2)
+
+        rec1 = TwoModel.objects.create(record=child1, twoval=10)
+        rec2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        # This should work correctly (as mentioned in the bug report)
+        qs = TwoModel.objects.filter(record__oneval=2).order_by("record__root__id")
+        sql = str(qs.query)
+
+        # Should order by ASC and use the root_id column directly
+        self.assertIn("ASC", sql.upper())
+        self.assertIn('"ordering_onemodel"."root_id"', sql)
+
+        results = list(qs)
+        self.assertEqual(results, [rec1, rec2])
