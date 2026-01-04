@@ -1040,6 +1040,31 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cull_query(self):
+        """
+        Regression test for a race condition where the cull query returns
+        no results, causing a 'NoneType' object is not subscriptable error.
+        This can happen when entries are deleted between the COUNT query
+        and the culling query, or when the offset exceeds the table size.
+        """
+        from unittest.mock import MagicMock, patch
+        from django.utils import timezone
+
+        # Create a mock cursor that simulates the edge case
+        mock_cursor = MagicMock()
+
+        # Set up the fetchone to return appropriate values
+        # First call (COUNT query): return large number to trigger culling
+        # Second call (culling query): return None (the edge case)
+        mock_cursor.fetchone.side_effect = [
+            (100,),  # COUNT(*) returns 100, exceeds max_entries
+            None,    # culling query returns no results (edge case)
+        ]
+
+        # The _cull method should handle None gracefully and not crash
+        # Before the fix, this would raise: TypeError: 'NoneType' object is not subscriptable
+        cache._cull('default', mock_cursor, timezone.now())
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
