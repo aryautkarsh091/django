@@ -224,6 +224,17 @@ TEST_DATA = [
     # Trailing junk does not take forever to reject
     (URLValidator(), 'http://www.asdasdasdasdsadfm.com.br ', ValidationError),
     (URLValidator(), 'http://www.asdasdasdasdsadfm.com.br z', ValidationError),
+    # RFC 1738: unencoded ":", "@", "/" in username/password should be rejected
+    (URLValidator(), 'http://foo/bar@example.com', ValidationError),
+    (URLValidator(), 'http://user@name:password@example.com', ValidationError),
+    (URLValidator(), 'http://user:pass/word@example.com', ValidationError),
+    (URLValidator(), 'http://user:pass@word@example.com', ValidationError),
+    # RFC 1738: properly encoded characters should be accepted
+    (URLValidator(), 'http://foo%2Fbar@example.com', None),
+    (URLValidator(), 'http://user%40name:password@example.com', None),
+    (URLValidator(), 'http://user:pass%2Fword@example.com', None),
+    (URLValidator(), 'http://user:pass%40word@example.com', None),
+    (URLValidator(), 'http://user%3Aname:password@example.com', None),
 
     (BaseValidator(True), True, None),
     (BaseValidator(True), False, ValidationError),
