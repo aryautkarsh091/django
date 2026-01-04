@@ -64,3 +64,91 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+
+@override_settings(
+    MIGRATION_MODULES=dict(
+        settings.MIGRATION_MODULES,
+        contenttypes_tests='contenttypes_tests.operations_migrations',
+    ),
+)
+class ContentTypeOperationsMultiDBTests(TransactionTestCase):
+    available_apps = [
+        'contenttypes_tests',
+        'django.contrib.contenttypes',
+    ]
+    databases = {'default', 'other'}
+
+    def test_content_type_rename_on_other_database(self):
+        """
+        RenameContentType operation should save the content type on the
+        correct database specified by the schema_editor connection.
+        """
+        # Create content type on 'other' database
+        ContentType.objects.using('other').create(
+            app_label='contenttypes_tests',
+            model='foo'
+        )
+        # Ensure it doesn't exist on 'default'
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+        # Run migration on 'other' database
+        call_command(
+            'migrate',
+            'contenttypes_tests',
+            database='other',
+            interactive=False,
+            verbosity=0,
+        )
+        # Check that the rename happened on 'other'
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='renamedfoo'
+            ).exists()
+        )
+        # Ensure 'default' database is still untouched
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='renamedfoo'
+            ).exists()
+        )
+        # Reverse migration
+        call_command(
+            'migrate',
+            'contenttypes_tests',
+            'zero',
+            database='other',
+            interactive=False,
+            verbosity=0
+        )
+        # Check that the reverse happened on 'other'
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='renamedfoo'
+            ).exists()
+        )
