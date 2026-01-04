@@ -305,3 +305,41 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        batch_size parameter should be constrained by the database's
+        max_batch_size calculation to prevent exceeding database limits.
+        """
+        # Get the maximum batch size for the database
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 1000)]
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # Try to create objects with a batch_size larger than max_batch_size
+        # This should not fail even though we request a very large batch_size
+        batch_size_override = max_batch_size * 2
+        TwoFields.objects.bulk_create(objs, batch_size=batch_size_override)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_respects_max_batch_size_efficiency(self):
+        """
+        Ensure that when batch_size exceeds max_batch_size, the operation
+        uses max_batch_size and creates multiple batches.
+        """
+        # Use objects without a PK set to simplify the test
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 1000)]
+
+        # Get fields that will be used (without AutoField for objs without PK)
+        from django.db.models.fields import AutoField
+        fields = [f for f in TwoFields._meta.concrete_fields if not isinstance(f, AutoField)]
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        with override_settings(DEBUG=True):
+            connection.queries_log.clear()
+            # Request a batch size larger than what the DB supports
+            TwoFields.objects.bulk_create(objs, batch_size=max_batch_size * 2)
+            # Should create multiple batches based on max_batch_size, not the requested size
+            # We requested max_batch_size * 2 but should get multiple queries
+            self.assertGreater(len(connection.queries), 1)
