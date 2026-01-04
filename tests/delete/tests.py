@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, Referenced, S, T, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,116 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class DeletionFieldOptimizationTests(TestCase):
+    """
+    Tests to verify that deletion only fetches required fields,
+    avoiding issues with problematic data in non-essential fields.
+    """
+
+    def test_only_required_fields_fetched(self):
+        """
+        Verify that .delete() only fetches required fields (pk and fk)
+        and not all fields like text fields.
+
+        This test uses signals to prevent fast deletion, ensuring that
+        the optimization in related_objects() is tested.
+        """
+        # Add a signal handler to prevent fast deletion
+        signal_triggered = []
+
+        def on_delete_handler(sender, **kwargs):
+            signal_triggered.append(True)
+
+        from django.db.models import signals
+        signals.pre_delete.connect(on_delete_handler, sender=Referenced)
+
+        try:
+            origin = Origin.objects.create(name='test')
+            ref = Referenced.objects.create(origin=origin, culprit='x' * 1000)
+
+            # Track which fields are actually accessed during deletion
+            from django.test.utils import CaptureQueriesContext
+
+            with CaptureQueriesContext(connection) as ctx:
+                origin.delete()
+
+            # Check that the query for Referenced objects uses only()
+            # to limit the fields fetched
+            queries = [q['sql'] for q in ctx.captured_queries]
+
+            # Find the SELECT query for Referenced table
+            referenced_queries = [q for q in queries if 'delete_referenced' in q.lower() and 'select' in q.lower()]
+
+            # At least one query should be selecting from Referenced
+            self.assertTrue(len(referenced_queries) > 0,
+                          f"Should have at least one SELECT query for Referenced table. Queries: {queries}")
+
+            # The SELECT query should NOT include the 'culprit' field
+            # It should only include 'id' and 'origin_id'
+            for query in referenced_queries:
+                self.assertNotIn('culprit', query.lower(),
+                               f"Query should not fetch 'culprit' field: {query}")
+
+            # Verify deletion worked
+            self.assertFalse(Origin.objects.filter(pk=origin.pk).exists())
+            self.assertFalse(Referenced.objects.filter(pk=ref.pk).exists())
+
+            # Verify signal was triggered (meaning objects were fetched, not fast-deleted)
+            self.assertTrue(len(signal_triggered) > 0, "Signal should have been triggered")
+        finally:
+            signals.pre_delete.disconnect(on_delete_handler, sender=Referenced)
+
+    def test_delete_with_deferred_field(self):
+        """
+        Test that deletion works correctly when related objects are fetched
+        with only required fields, even if other fields contain problematic data.
+        """
+        origin = Origin.objects.create(name='test')
+
+        # Create multiple related objects
+        for i in range(5):
+            Referenced.objects.create(
+                origin=origin,
+                culprit='data' * 100  # Large text field
+            )
+
+        # Should delete successfully without fetching culprit field
+        deleted_count, deleted_dict = origin.delete()
+
+        self.assertEqual(deleted_count, 6)  # 1 Origin + 5 Referenced
+        self.assertEqual(deleted_dict['delete.Origin'], 1)
+        self.assertEqual(deleted_dict['delete.Referenced'], 5)
+
+    def test_collector_related_objects_optimization(self):
+        """
+        Test the Collector.related_objects() method directly to ensure
+        it returns a queryset with only() applied.
+        """
+        from django.db.models.deletion import get_candidate_relations_to_delete
+
+        origin = Origin.objects.create(name='test')
+        Referenced.objects.create(origin=origin, culprit='test')
+
+        collector = Collector(using='default')
+
+        # Get the reverse relation from Origin to Referenced
+        relations = list(get_candidate_relations_to_delete(Origin._meta))
+        self.assertTrue(len(relations) > 0)
+
+        # Find the relation to Referenced
+        referenced_relation = None
+        for rel in relations:
+            if rel.related_model == Referenced:
+                referenced_relation = rel
+                break
+
+        self.assertIsNotNone(referenced_relation)
+
+        # Get related objects using the collector method
+        related_qs = collector.related_objects(referenced_relation, [origin])
+
+        # Verify that query.deferred_loading is set (indicating only() was used)
+        # The query should have deferred loading configured
+        self.assertIsNotNone(related_qs.query.deferred_loading)

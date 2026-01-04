@@ -126,3 +126,14 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """Model to test deletion optimization."""
+    name = models.CharField(max_length=100)
+
+
+class Referenced(models.Model):
+    """Model with potentially problematic text field."""
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    culprit = models.TextField()  # This field might contain problematic data
