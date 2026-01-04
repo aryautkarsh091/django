@@ -582,7 +582,14 @@ class ForeignObject(RelatedField):
         if self.remote_field.parent_link:
             kwargs['parent_link'] = self.remote_field.parent_link
         if isinstance(self.remote_field.model, str):
-            kwargs['to'] = self.remote_field.model.lower()
+            # Preserve app_label case but ensure model_name is lowercase.
+            # Split on the first dot to handle app_label.ModelName format.
+            if '.' in self.remote_field.model:
+                app_label, model_name = self.remote_field.model.split('.', 1)
+                kwargs['to'] = '%s.%s' % (app_label, model_name.lower())
+            else:
+                # If there's no dot, it's just a model name without an app label
+                kwargs['to'] = self.remote_field.model.lower()
         else:
             kwargs['to'] = self.remote_field.model._meta.label_lower
         # If swappable is True, then see if we're actually pointing to the target
@@ -1471,14 +1478,17 @@ class ManyToManyField(RelatedField):
             kwargs['db_table'] = self.db_table
         if self.remote_field.db_constraint is not True:
             kwargs['db_constraint'] = self.remote_field.db_constraint
-        # Rel needs more work.
+        # Preserve app_label case but ensure model_name is lowercase.
         if isinstance(self.remote_field.model, str):
-            kwargs['to'] = self.remote_field.model
+            # Split on the first dot to handle app_label.ModelName format.
+            if '.' in self.remote_field.model:
+                app_label, model_name = self.remote_field.model.split('.', 1)
+                kwargs['to'] = '%s.%s' % (app_label, model_name.lower())
+            else:
+                # If there's no dot, it's just a model name without an app label
+                kwargs['to'] = self.remote_field.model.lower()
         else:
-            kwargs['to'] = "%s.%s" % (
-                self.remote_field.model._meta.app_label,
-                self.remote_field.model._meta.object_name,
-            )
+            kwargs['to'] = self.remote_field.model._meta.label_lower
         if getattr(self.remote_field, 'through', None) is not None:
             if isinstance(self.remote_field.through, str):
                 kwargs['through'] = self.remote_field.through
