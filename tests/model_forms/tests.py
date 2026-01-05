@@ -2916,3 +2916,122 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverridesDefaultTests(TestCase):
+    """
+    Test that cleaned_data can overwrite fields with default values, even
+    when the field is not present in the POST data (see #30364).
+    """
+
+    def test_cleaned_data_overrides_default_value(self):
+        """
+        When a field with a default value is not included in POST data
+        but is set in cleaned_data (e.g., in a clean method), the value
+        from cleaned_data should be used.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'category']
+                # Make category not required so we can test default behavior
+                widgets = {
+                    'category': forms.HiddenInput()
+                }
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Make category not required
+                self.fields['category'].required = False
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set a category value in cleaned_data, even though it's not in POST data
+                cleaned_data['category'] = 2
+                return cleaned_data
+
+        # Submit form with only title, category has default value of 3
+        form = PublicationDefaultsForm(data={'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        instance = form.save()
+        # The cleaned_data value (2) should override the default (3)
+        self.assertEqual(instance.category, 2)
+
+    def test_cleaned_data_overrides_callable_default(self):
+        """
+        When a field with a callable default is not included in POST data
+        but is set in cleaned_data, the value from cleaned_data should be used.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'date_published']
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Make date_published not required
+                self.fields['date_published'].required = False
+
+            def clean_date_published(self):
+                # Override the default date with a specific date
+                return datetime.date(2020, 1, 1)
+
+        # Submit form with only title, date_published has a callable default
+        form = PublicationDefaultsForm(data={'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        instance = form.save()
+        # The cleaned_data value should override the default
+        self.assertEqual(instance.date_published, datetime.date(2020, 1, 1))
+
+    def test_cleaned_data_overrides_boolean_default(self):
+        """
+        When a BooleanField with a default value is not included in POST data
+        but is set in cleaned_data, the value from cleaned_data should be used.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'active']
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Make active not required
+                self.fields['active'].required = False
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set active to False, even though default is True
+                cleaned_data['active'] = False
+                return cleaned_data
+
+        # Submit form with only title, active has default value of True
+        form = PublicationDefaultsForm(data={'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        instance = form.save()
+        # The cleaned_data value (False) should override the default (True)
+        self.assertEqual(instance.active, False)
+
+    def test_empty_cleaned_data_preserves_default(self):
+        """
+        When a field with a default is not in POST data and cleaned_data
+        contains an empty value (like None or ''), the default should be preserved.
+        This is the standard behavior when a field is simply omitted.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'category']
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Make category not required
+                self.fields['category'].required = False
+
+        # Submit form with only title, category is omitted
+        form = PublicationDefaultsForm(data={'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        # cleaned_data will have an empty value for category since it wasn't provided
+        self.assertIn(form.cleaned_data.get('category'), form.fields['category'].empty_values)
+        instance = form.save()
+        # The default value (3) should be used, not the empty value
+        self.assertEqual(instance.category, 3)
