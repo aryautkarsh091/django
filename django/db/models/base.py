@@ -804,9 +804,31 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            parent_pk_val = getattr(self, parent._meta.pk.attname)
+            parent_link_val = getattr(self, field.attname) if field else None
+            # Check if we're trying to force a new insert by setting the pk
+            # to None. There are two scenarios to handle:
+            # 1. User sets parent pk to None (e.g., self.uid = None) but the
+            #    parent link (e.g., self.item_ptr_id) still has a value. In
+            #    this case, respect that parent_pk is None and don't restore it.
+            # 2. User sets child pk to None (e.g., self.pk = None which sets
+            #    item_ptr_id to None) but parent pk still has a value. In this
+            #    case, also set parent pk to None.
+            child_pk_val = self._get_pk_val(self._meta)
+            if child_pk_val is None and parent_pk_val is not None:
+                # Child's pk is None but parent's pk is not None. This means
+                # we're trying to create a new child object. Set parent's pk
+                # to None to force an insert for the parent as well.
+                setattr(self, parent._meta.pk.attname, None)
+                parent_pk_val = None
+            # Sync parent pk from parent link, but only if we're adding a new
+            # object (self._state.adding is True). If we're updating an existing
+            # object (self._state.adding is False) and parent_pk is None, it
+            # means the user explicitly set it to None to force an insert, so
+            # don't restore it.
+            if (field and parent_pk_val is None and parent_link_val is not None and
+                    self._state.adding):
+                setattr(self, parent._meta.pk.attname, parent_link_val)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

@@ -2,7 +2,8 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.test import TestCase
 
 from .models import (
-    Counter, InheritedCounter, ProxyCounter, SubCounter, WithCustomPK,
+    Counter, Derived, InheritedCounter, Item, ProxyCounter, SubCounter,
+    WithCustomPK,
 )
 
 
@@ -68,3 +69,60 @@ class InheritanceTests(TestCase):
         a.save()
         a.value = 2
         a.save(force_update=True)
+
+    def test_reset_pk_on_child_model(self):
+        """
+        Resetting the primary key to None on a child model should create a new
+        object on save(), not overwrite the existing one.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get it through the parent model
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the PK and field
+        obj1.reset()
+
+        # Save should create a new object
+        obj1.save()
+
+        # Check that original object is still in database with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # Check that a new object was created with f=False
+        self.assertNotEqual(obj1.pk, original_pk)
+        self.assertFalse(obj1.f)
+
+        # Should have 2 objects in database
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_pk_by_setting_child_pk_to_none(self):
+        """
+        Setting the child's pk (which is the parent link) to None should also
+        create a new object.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Reset the child's PK directly
+        derived.pk = None
+        derived.f = False
+
+        # Save should create a new object
+        derived.save()
+
+        # Check that original object is still in database with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # Check that a new object was created with f=False
+        self.assertNotEqual(derived.pk, original_pk)
+        self.assertFalse(derived.f)
+
+        # Should have 2 objects in database
+        self.assertEqual(Derived.objects.count(), 2)
