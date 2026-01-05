@@ -98,6 +98,48 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        # Testing exclude with isnull on filtered relation
+        # This should return authors that DON'T have books matching the condition
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).filter(book_alice__isnull=True),
+            [self.author2]
+        )
+
+    def test_with_exclude_field(self):
+        # Test excluding by a field on the filtered relation
+        # This specifically tests the fix for the FieldError that was reported
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).exclude(book_alice__title='Poem by Alice').distinct(),
+            [self.author2]
+        )
+
+    def test_with_exclude_using_not_q(self):
+        # Test using ~Q() which is equivalent to exclude()
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).filter(~Q(book_alice__title='Poem by Alice')).distinct(),
+            [self.author2]
+        )
+
+    def test_exclude_with_join_regression(self):
+        # Regression test for #29555
+        # Before the fix, this would raise a FieldError:
+        # "Cannot resolve keyword 'book_alice' into field"
+        # The issue was that split_exclude() created a new Query without
+        # copying _filtered_relations from the original query
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).exclude(book_alice__editor=self.editor_b).distinct(),
+            [self.author1]
+        )
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(
