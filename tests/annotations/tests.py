@@ -619,3 +619,42 @@ class NonAggregateAnnotationTestCase(TestCase):
             total_books=Subquery(long_books_qs, output_field=IntegerField()),
         ).values('name')
         self.assertCountEqual(publisher_books_qs, [{'name': 'Sams'}, {'name': 'Morgan Kaufmann'}])
+
+    def test_subquery_filter_by_lazy_object(self):
+        """
+        Filtering against a SimpleLazyObject wrapped value in a nested subquery
+        annotation should work correctly. Regression test for #31235.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a nested subquery that returns an author_id
+        author_id_subquery = (
+            Book.objects.filter(publisher=OuterRef("pk"))
+            .annotate(author_id=Subquery(Author.objects.filter(pk=OuterRef('contact')).values("pk")))
+            .values("author_id")
+        )
+
+        # Create a SimpleLazyObject wrapping the author pk (simulating request.user.pk)
+        lazy_author_pk = SimpleLazyObject(lambda: self.a1.pk)
+
+        # This should not raise a TypeError
+        publisher_qs = Publisher.objects.annotate(
+            author_id=Subquery(author_id_subquery, output_field=IntegerField())
+        ).filter(author_id=lazy_author_pk)
+
+        # Force evaluation to ensure the query can execute
+        list(publisher_qs)
+
+    def test_filter_by_lazy_model_instance(self):
+        """
+        SimpleLazyObject wrapping a model instance should work in filters.
+        Regression test for #31235.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a SimpleLazyObject wrapping the full author object
+        lazy_author = SimpleLazyObject(lambda: self.a1)
+
+        # Should be able to filter by the lazy author object (pk should be extracted)
+        result = Author.objects.filter(pk=lazy_author).first()
+        self.assertEqual(result, self.a1)

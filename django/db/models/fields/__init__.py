@@ -804,6 +804,19 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        # Unwrap LazyObject instances (e.g., SimpleLazyObject) to access the
+        # wrapped value. Accessing any attribute triggers _setup() if needed.
+        from django.utils.functional import LazyObject, empty
+        while isinstance(value, LazyObject):
+            # Trigger _setup() if not already done, by accessing _wrapped.
+            # We use a while loop to handle nested lazy objects.
+            if value._wrapped is empty:
+                # Force evaluation by accessing __class__ which triggers _setup()
+                value.__class__
+            value = value._wrapped
+        # Extract pk from model instances when needed
+        if hasattr(value, '_meta') and hasattr(value, 'pk'):
+            return value.pk
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):

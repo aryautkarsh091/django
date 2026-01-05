@@ -367,6 +367,26 @@ class SimpleLazyObjectTestCase(LazyObjectTestCase):
         self.assertEqual(len(lazy_list), 5)
         self.assertEqual(len(lazy_set), 4)
 
+    def test_int(self):
+        # Test __int__ conversion works correctly
+        obj = self.lazy_wrap(42)
+        self.assertEqual(int(obj), 42)
+        self.assertIsInstance(int(obj), int)
+
+        # Test with string that can be converted to int
+        obj_str = self.lazy_wrap('100')
+        self.assertEqual(int(obj_str), 100)
+
+    def test_float(self):
+        # Test __float__ conversion works correctly
+        obj = self.lazy_wrap(3.14)
+        self.assertEqual(float(obj), 3.14)
+        self.assertIsInstance(float(obj), float)
+
+        # Test with int that can be converted to float
+        obj_int = self.lazy_wrap(42)
+        self.assertEqual(float(obj_int), 42.0)
+
 
 class BaseBaz:
     """
