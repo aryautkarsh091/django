@@ -745,3 +745,16 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Models to test filterable field name collision
+class ModelWithFilterable(models.Model):
+    """Model with a field named 'filterable' to test that it doesn't conflict with expression filtering."""
+    filterable = models.BooleanField(default=False)
+    name = models.CharField(max_length=50)
+
+
+class RelatedModelWithFilterable(models.Model):
+    """Model with a foreign key to ModelWithFilterable."""
+    model_with_filterable = models.ForeignKey(ModelWithFilterable, models.CASCADE)
+    value = models.CharField(max_length=50)

@@ -6,7 +6,7 @@ from operator import attrgetter
 from threading import Lock
 
 from django.core.exceptions import EmptyResultSet, FieldError
-from django.db import DEFAULT_DB_ALIAS, connection
+from django.db import DEFAULT_DB_ALIAS, NotSupportedError, connection
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.db.models.expressions import RawSQL
 from django.db.models.sql.constants import LOUTER
@@ -23,15 +23,15 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    ModelB, ModelC, ModelD, ModelWithFilterable, MyObject, NamedCategory, Node,
+    Note, NullableName, Number, ObjectA, ObjectB, ObjectC, OneToOneCategory,
+    Order, OrderItem, Page, Paragraph, Person, Plaything, PointerA, Program,
+    ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking, Related,
+    RelatedIndividual, RelatedModelWithFilterable, RelatedObject, Report,
+    ReportComment, ReservedName, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,77 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableFieldTests(TestCase):
+    """
+    Test that models with a field named 'filterable' can be used in filters.
+    Regression test for bug where check_filterable was checking model instances
+    instead of only checking expressions.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.obj1 = ModelWithFilterable.objects.create(filterable=True, name='obj1')
+        cls.obj2 = ModelWithFilterable.objects.create(filterable=False, name='obj2')
+        cls.related1 = RelatedModelWithFilterable.objects.create(
+            model_with_filterable=cls.obj1,
+            value='related1'
+        )
+        cls.related2 = RelatedModelWithFilterable.objects.create(
+            model_with_filterable=cls.obj2,
+            value='related2'
+        )
+
+    def test_filter_by_model_instance_with_filterable_field(self):
+        """
+        Filtering with a model instance that has a 'filterable' field should work.
+        The 'filterable' attribute on model instances should not be confused
+        with the 'filterable' attribute on expressions.
+        """
+        # Filter using a model instance with a 'filterable' field
+        result = RelatedModelWithFilterable.objects.filter(
+            model_with_filterable=self.obj1
+        )
+        self.assertSequenceEqual(result, [self.related1])
+
+        # Filter using another instance
+        result = RelatedModelWithFilterable.objects.filter(
+            model_with_filterable=self.obj2
+        )
+        self.assertSequenceEqual(result, [self.related2])
+
+    def test_filter_by_model_with_filterable_false(self):
+        """
+        Filtering with a model instance where the 'filterable' field is False
+        should not raise NotSupportedError.
+        """
+        # This should not raise NotSupportedError even though obj2.filterable == False
+        result = RelatedModelWithFilterable.objects.filter(
+            model_with_filterable=self.obj2
+        )
+        self.assertSequenceEqual(result, [self.related2])
+
+    def test_filter_by_multiple_models_with_filterable_field(self):
+        """
+        Filtering with multiple model instances that have 'filterable' fields.
+        """
+        result = RelatedModelWithFilterable.objects.filter(
+            model_with_filterable__in=[self.obj1, self.obj2]
+        )
+        self.assertEqual(result.count(), 2)
+
+    def test_expressions_with_filterable_false_still_raise_error(self):
+        """
+        Expressions that have filterable=False should still raise NotSupportedError.
+        This ensures the fix doesn't break the intended behavior for expressions.
+        """
+        from django.db.models import Window
+        from django.db.models.functions import RowNumber
+
+        qs = ModelWithFilterable.objects.annotate(
+            row_num=Window(expression=RowNumber())
+        )
+        msg = 'Window is disallowed in the filter clause'
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            qs.filter(row_num__gte=1).exists()
