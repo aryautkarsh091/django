@@ -2454,3 +2454,57 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Tests that moving a field from a base model to a new subclass
+        generates operations in the correct order to avoid FieldError.
+        The RemoveField operation should come before CreateModel to prevent
+        field name clashes during migration.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_create_model_with_multiple_fields_removed_from_base_model(self):
+        """
+        Tests that moving multiple fields from a base model to a new subclass
+        generates operations in the correct order to avoid FieldError.
+        All RemoveField operations should come before CreateModel.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 2, name='Book')
