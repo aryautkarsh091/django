@@ -1040,6 +1040,33 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_result(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql returns no rows.
+        This can happen in race conditions where entries are deleted between queries.
+        """
+        # Mock cache_key_culling_sql to return a query that yields no results
+        from django.core.cache.backends.db import DatabaseCache
+        from django.utils import timezone
+
+        # Create a small cache to trigger culling
+        with connection.cursor() as cursor:
+            # Add entries to exceed max_entries
+            for i in range(35):
+                cache.set('cull_test_%d' % i, 'value', 1000)
+
+            # Now mock the culling query to return None (simulating race condition)
+            original_method = connection.ops.cache_key_culling_sql
+            try:
+                # Return a query that will yield no results
+                connection.ops.cache_key_culling_sql = lambda: "SELECT cache_key FROM %s WHERE cache_key = 'nonexistent' LIMIT 1"
+
+                # This should not crash even though fetchone() returns None
+                cache.set('trigger_cull', 'value', 1000)
+            finally:
+                # Restore original method
+                connection.ops.cache_key_culling_sql = original_method
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
