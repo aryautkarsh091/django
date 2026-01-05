@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 
 from .models import (
     Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    ValidationTestModelWithPosition,
 )
 
 
@@ -508,6 +509,17 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_field_accessible_only_via_instance(self):
+        """
+        Regression test for #28490 follow-up issue.
+        Fields that are only accessible via instance (like django-positions'
+        PositionField) should not raise admin.E108 error.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'order')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModelWithPosition)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

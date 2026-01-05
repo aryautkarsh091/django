@@ -2,6 +2,35 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class PositionDescriptor:
+    """
+    Simulates a descriptor that raises AttributeError when accessed on the class.
+    This is similar to how django-positions' PositionField works.
+    """
+    def __init__(self, field_name):
+        self.field_name = field_name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessed on class, not instance - raise an error
+            raise AttributeError("PositionField is only accessible via an instance")
+        return getattr(instance, self.field_name, 0)
+
+    def __set__(self, instance, value):
+        setattr(instance, self.field_name, value)
+
+
+class PositionField(models.IntegerField):
+    """
+    Simulates a field like django-positions' PositionField.
+    """
+    def contribute_to_class(self, cls, name):
+        super().contribute_to_class(cls, name)
+        # Store the descriptor for this field
+        descriptor = PositionDescriptor(f'_{name}')
+        setattr(cls, name, descriptor)
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -52,3 +81,12 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class ValidationTestModelWithPosition(models.Model):
+    """
+    Model with a PositionField to test admin check for fields
+    that are only accessible via instances.
+    """
+    name = models.CharField(max_length=100)
+    order = PositionField()
