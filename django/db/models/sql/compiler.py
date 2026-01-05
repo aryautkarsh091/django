@@ -722,6 +722,15 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # Skip ordering expressions (e.g., OrderBy, F) when recursively processing
+                # parent model ordering. These expressions would be handled directly by
+                # get_order_by() if they were in the original ordering list, but when
+                # encountered here through parent ordering during a join traversal, we
+                # cannot properly resolve them in the context of the current alias.
+                # Since they're complex expressions that may reference fields not in the
+                # current join path, we simply skip them rather than trying to transform them.
+                if hasattr(item, 'resolve_expression'):
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results
