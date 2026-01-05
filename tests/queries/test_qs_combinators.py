@@ -228,3 +228,61 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        # Regression test for union queryset with ordering breaking on
+        # ordering with derived querysets.
+        r1 = ReservedName.objects.create(name='item1', order=10)
+        r2 = ReservedName.objects.create(name='item2', order=11)
+        r3 = ReservedName.objects.create(name='item3', order=16)
+        r4 = ReservedName.objects.create(name='item4', order=17)
+
+        qs = (
+            ReservedName.objects.filter(pk__in=[r1.pk, r2.pk])
+            .union(ReservedName.objects.filter(pk__in=[r3.pk, r4.pk]))
+            .order_by('order')
+        )
+        # This should work
+        list(qs)
+        # Creating a derived queryset with order_by().values_list()
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # Re-evaluating the original queryset should still work
+        # This was failing with: ORDER BY position X is not in select list
+        list(qs)
+        # Verify the results are correct
+        self.assertEqual(list(qs.values_list('order', flat=True)), [10, 11, 16, 17])
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_ordering_and_derived_queryset(self):
+        # Test the same issue with intersection.
+        ReservedName.objects.create(name='item1', order=1)
+        ReservedName.objects.create(name='item2', order=2)
+        ReservedName.objects.create(name='item3', order=3)
+
+        qs1 = ReservedName.objects.filter(order__lte=2)
+        qs2 = ReservedName.objects.filter(order__gte=2)
+        qs = qs1.intersection(qs2).order_by('order')
+
+        list(qs)
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # Should still work
+        list(qs)
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_ordering_and_derived_queryset(self):
+        # Test the same issue with difference.
+        ReservedName.objects.create(name='item1', order=1)
+        ReservedName.objects.create(name='item2', order=2)
+        ReservedName.objects.create(name='item3', order=3)
+
+        qs1 = ReservedName.objects.filter(order__lte=2)
+        qs2 = ReservedName.objects.filter(order__lte=1)
+        qs = qs1.difference(qs2).order_by('order')
+
+        list(qs)
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # Should still work
+        list(qs)
