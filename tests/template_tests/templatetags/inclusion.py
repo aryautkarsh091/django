@@ -241,3 +241,15 @@ def inclusion_extends1():
 @register.inclusion_tag('inclusion_extends2.html')
 def inclusion_extends2():
     return {}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_hello(*, greeting='hello'):
+    """Test keyword-only argument with default can accept keyword argument"""
+    return {"result": f'{greeting} world'}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_hi(*, greeting):
+    """Test keyword-only argument without default for duplicate error message"""
+    return {"result": f'{greeting} world'}
