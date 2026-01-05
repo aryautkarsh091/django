@@ -61,6 +61,13 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterModelClass:
+    """Used to test serialization of inner classes."""
+    class InnerModelClass:
+        """Inner class for testing qualified name serialization."""
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -747,3 +754,18 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test that inner classes are serialized with their qualified name
+        including the outer class name.
+        """
+        # Use the NestedEnum as it's a module-level nested class
+        string, imports = MigrationWriter.serialize(self.NestedEnum)
+        self.assertEqual(string, 'migrations.test_writer.WriterTests.NestedEnum')
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Test with a regular inner class (not an enum)
+        string, imports = MigrationWriter.serialize(OuterModelClass.InnerModelClass)
+        self.assertEqual(string, 'migrations.test_writer.OuterModelClass.InnerModelClass')
+        self.assertEqual(imports, {'import migrations.test_writer'})
