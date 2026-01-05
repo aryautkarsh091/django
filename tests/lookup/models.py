@@ -108,3 +108,24 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithConstraint(models.Model):
+    """
+    Article model with slug uniqueness enforced via UniqueConstraint
+    instead of field unique=True.
+    """
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    is_published = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["slug"], name="lookup_article_slug_unq"),
+            # Partial unique constraint with condition - should NOT be considered unique for in_bulk
+            models.UniqueConstraint(
+                fields=["headline"],
+                name="lookup_article_headline_unq",
+                condition=models.Q(is_published=True)
+            )
+        ]
