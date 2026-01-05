@@ -138,6 +138,17 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value on the instance. If the value is an enum member,
+        extract its value attribute to maintain type consistency.
+        """
+        # If the value is an enum member (has both 'value' and 'name' attributes),
+        # extract the underlying value to ensure type consistency.
+        if hasattr(value, 'value') and hasattr(value, 'name'):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

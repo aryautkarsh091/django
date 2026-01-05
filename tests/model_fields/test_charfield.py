@@ -43,6 +43,38 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_enum_value_type_consistency(self):
+        """
+        Test that TextChoices enum values are converted to their underlying
+        string values for consistency between created and retrieved instances.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST = 'first', 'First Choice'
+            SECOND = 'second', 'Second Choice'
+
+        # Test with objects.create
+        p1 = Post.objects.create(title=MyChoice.FIRST, body='test')
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(str(p1.title), 'first')
+        self.assertEqual(p1.title, 'first')
+
+        # Test with retrieval
+        p1.refresh_from_db()
+        self.assertIsInstance(p1.title, str)
+        self.assertEqual(str(p1.title), 'first')
+        self.assertEqual(p1.title, 'first')
+
+        # Test with direct assignment
+        p2 = Post(title=MyChoice.SECOND, body='test')
+        self.assertIsInstance(p2.title, str)
+        self.assertEqual(str(p2.title), 'second')
+        self.assertEqual(p2.title, 'second')
+
+        p2.save()
+        self.assertIsInstance(p2.title, str)
+        self.assertEqual(str(p2.title), 'second')
+        self.assertEqual(p2.title, 'second')
+
 
 class ValidationTests(SimpleTestCase):
 

@@ -231,3 +231,39 @@ class ValidationTests(SimpleTestCase):
             f.clean('A', None)
         with self.assertRaises(ValidationError):
             f.clean('3', None)
+
+
+class IntegerChoicesTests(TestCase):
+    """Tests for IntegerChoices enum value consistency."""
+
+    def test_enum_value_type_consistency(self):
+        """
+        Test that IntegerChoices enum values are converted to their underlying
+        int values for consistency between created and retrieved instances.
+        """
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low Priority'
+            HIGH = 2, 'High Priority'
+
+        # Test with objects.create
+        obj1 = IntegerModel.objects.create(value=Priority.LOW)
+        self.assertIsInstance(obj1.value, int)
+        self.assertEqual(str(obj1.value), '1')
+        self.assertEqual(obj1.value, 1)
+
+        # Test with retrieval
+        obj1.refresh_from_db()
+        self.assertIsInstance(obj1.value, int)
+        self.assertEqual(str(obj1.value), '1')
+        self.assertEqual(obj1.value, 1)
+
+        # Test with direct assignment
+        obj2 = IntegerModel(value=Priority.HIGH)
+        self.assertIsInstance(obj2.value, int)
+        self.assertEqual(str(obj2.value), '2')
+        self.assertEqual(obj2.value, 2)
+
+        obj2.save()
+        self.assertIsInstance(obj2.value, int)
+        self.assertEqual(str(obj2.value), '2')
+        self.assertEqual(obj2.value, 2)
