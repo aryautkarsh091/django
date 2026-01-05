@@ -113,3 +113,49 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        Test that resolve_lookup_value preserves the type of list values.
+        Regression test for #30687.
+        """
+        query = Query(Author)
+
+        # Test with a list - should remain a list
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(input_list, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, [1, 2, 3])
+
+        # Test with a tuple - should remain a tuple
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(input_tuple, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, (1, 2, 3))
+
+    def test_resolve_lookup_value_preserves_list_with_expressions(self):
+        """
+        Test that resolve_lookup_value preserves list type when resolving
+        expressions within the list.
+        """
+        query = Query(Author)
+
+        # Test with a list containing F() expressions
+        input_list = [1, F('id'), 3]
+        result = query.resolve_lookup_value(input_list, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0], 1)
+        # F() resolves to a field reference
+        self.assertIsNotNone(result[1])
+        self.assertEqual(result[2], 3)
+
+        # Test with a tuple containing F() expressions
+        input_tuple = (1, F('id'), 3)
+        result = query.resolve_lookup_value(input_tuple, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0], 1)
+        # F() resolves to a field reference
+        self.assertIsNotNone(result[1])
+        self.assertEqual(result[2], 3)
