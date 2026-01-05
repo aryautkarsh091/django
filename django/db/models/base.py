@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Tracks whether the primary key was explicitly provided when the instance
+    # was created (either as a positional or keyword argument).
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -422,6 +425,20 @@ class Model(metaclass=ModelBase):
         if len(args) > len(opts.concrete_fields):
             # Daft, but matches old exception sans the err msg.
             raise IndexError("Number of args exceeds number of fields")
+
+        # Check if the primary key was explicitly provided
+        pk_name = opts.pk.name
+        pk_attname = opts.pk.attname
+        if pk_name in kwargs or pk_attname in kwargs or 'pk' in kwargs:
+            self._state.pk_explicitly_set = True
+        elif args:
+            # Check if pk is in positional args
+            for i, field in enumerate(opts.concrete_fields):
+                if i >= len(args):
+                    break
+                if field.primary_key and args[i] is not _DEFERRED:
+                    self._state.pk_explicitly_set = True
+                    break
 
         if not kwargs:
             fields_iter = iter(opts.concrete_fields)
@@ -851,6 +868,7 @@ class Model(metaclass=ModelBase):
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):

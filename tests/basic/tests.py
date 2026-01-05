@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy
 
 from .models import (
     Article, ArticleSelectOnSave, FeaturedArticle, PrimaryKeyWithDefault,
-    SelfRef,
+    Sample, SelfRef,
 )
 
 
@@ -138,6 +138,106 @@ class ModelInstanceCreationTests(TestCase):
         # An UPDATE attempt is skipped when a primary key has default.
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
+
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        When saving a model instance with an explicit pk value and the pk field
+        has a default, the save should attempt an UPDATE first (if the pk exists)
+        rather than forcing an INSERT.
+        """
+        # Create an initial instance
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        original_pk = obj1.pk
+
+        # Create a new instance with the same pk
+        obj2 = PrimaryKeyWithDefault(uuid=original_pk)
+
+        # This should result in an UPDATE, not an INSERT
+        # First query: UPDATE attempt
+        # No second query needed if UPDATE succeeds
+        with self.assertNumQueries(1):
+            obj2.save()
+
+        # Verify we still have only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, original_pk)
+
+    def test_save_primary_with_default_and_explicit_pk_new_value(self):
+        """
+        When saving a model instance with an explicit pk value (that doesn't
+        exist) and the pk field has a default, the save should attempt an UPDATE
+        first, and if that fails, do an INSERT.
+        """
+        import uuid
+        new_pk = uuid.uuid4()
+
+        # Create a new instance with a specific pk that doesn't exist yet
+        obj = PrimaryKeyWithDefault(uuid=new_pk)
+
+        # This should result in UPDATE attempt (1 query) + INSERT (1 query)
+        with self.assertNumQueries(2):
+            obj.save()
+
+        # Verify the object was created with the specified pk
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, new_pk)
+
+    def test_save_with_explicit_pk_and_default_bug_report(self):
+        """
+        Regression test for the issue described in the bug report.
+        In Django 2.2 and earlier, saving a model with an explicit pk (when the
+        pk field has a default) would result in an UPDATE. In Django 3.0, this
+        incorrectly resulted in an INSERT.
+
+        This test verifies the correct behavior:
+        s0 = Sample.objects.create()
+        s1 = Sample(pk=s0.pk, name='Test 1')
+        s1.save()  # Should UPDATE, not INSERT
+        """
+        # Create the first object
+        s0 = Sample.objects.create()
+        original_pk = s0.pk
+
+        # Create a new instance with the same pk but different name
+        s1 = Sample(pk=s0.pk, name='Test 1')
+
+        # This should result in an UPDATE (1 query)
+        with self.assertNumQueries(1):
+            s1.save()
+
+        # Verify we still have only one record
+        self.assertEqual(Sample.objects.count(), 1)
+
+        # Verify the name was updated
+        s0_refreshed = Sample.objects.get(pk=original_pk)
+        self.assertEqual(s0_refreshed.name, 'Test 1')
+        self.assertEqual(s0_refreshed.pk, original_pk)
+
+    def test_loaddata_with_pk_default(self):
+        """
+        Test that loaddata works correctly when loading the same fixture twice
+        for a model with a pk field that has a default. This should UPDATE
+        existing records rather than trying to INSERT duplicate keys.
+        """
+        from django.core.management import call_command
+        from io import StringIO
+
+        # Load the fixture the first time
+        out = StringIO()
+        call_command('loaddata', 'sample_data', stdout=out, verbosity=0)
+
+        # Verify the object was created
+        self.assertEqual(Sample.objects.count(), 1)
+        sample = Sample.objects.get()
+        self.assertEqual(str(sample.pk), '550e8400-e29b-41d4-a716-446655440000')
+        self.assertEqual(sample.name, 'Test Sample')
+
+        # Load the same fixture again - this should not raise an error
+        out = StringIO()
+        call_command('loaddata', 'sample_data', stdout=out, verbosity=0)
+
+        # Verify we still have only one object
+        self.assertEqual(Sample.objects.count(), 1)
 
 
 class ModelTest(TestCase):
