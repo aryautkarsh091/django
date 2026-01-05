@@ -197,6 +197,28 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12,345')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ({'a': [1, 2]}, '{"a": [1, 2]}'),
+            ('test', '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, self.empty_value),
+            ({}, '{}'),
+            ([], '[]'),
+            ({'nested': {'key': 'value'}}, '{"nested": {"key": "value"}}'),
+        ]
+        for value, expected_display in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_display)
+
     def test_list_display_for_value(self):
         display_value = display_for_value([1, 2, 3], self.empty_value)
         self.assertEqual(display_value, '1, 2, 3')
