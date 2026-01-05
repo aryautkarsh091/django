@@ -5,8 +5,8 @@ from decimal import Decimal
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Avg, Count, DecimalField, DurationField, F, FloatField, Func, IntegerField,
-    Max, Min, Sum, Value,
+    Avg, Case, Count, DecimalField, DurationField, F, FloatField, Func,
+    IntegerField, Max, Min, Sum, Value, When,
 )
 from django.test import TestCase
 from django.test.utils import Approximate, CaptureQueriesContext
@@ -394,6 +394,36 @@ class AggregateTestCase(TestCase):
             Book.objects.aggregate(n=Count("*"))
         sql = ctx.captured_queries[0]['sql']
         self.assertIn('SELECT COUNT(*) ', sql)
+
+    def test_count_distinct_with_case(self):
+        """
+        Test that Count with both distinct=True and a Case expression produces
+        valid SQL with proper spacing between DISTINCT and CASE keywords.
+        """
+        # Test with Case expression and distinct=True
+        qs = Book.objects.aggregate(
+            count=Count(
+                Case(When(rating__gte=4, then='id')),
+                distinct=True
+            )
+        )
+        # Should count distinct books with rating >= 4
+        # Books with rating >= 4: b1(4.5), b3(4.0), b4(4.0), b5(4.0), b6(5.0)
+        self.assertEqual(qs['count'], 5)
+
+        # Also test that the SQL is correctly formatted
+        with self.assertNumQueries(1) as ctx:
+            Book.objects.aggregate(
+                count=Count(
+                    Case(When(rating__gte=4, then='id')),
+                    distinct=True
+                )
+            )
+        sql = ctx.captured_queries[0]['sql'].upper()
+        # Verify DISTINCT is properly separated from CASE
+        self.assertIn('DISTINCT CASE', sql)
+        # Ensure there's no malformed DISTINCTCASE
+        self.assertNotIn('DISTINCTCASE', sql)
 
     def test_non_grouped_annotation_not_in_group_by(self):
         """
