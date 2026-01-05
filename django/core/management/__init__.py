@@ -129,6 +129,15 @@ def call_command(command_name, *args, **options):
             else:
                 yield opt
 
+    def get_mutually_exclusive_groups(parser):
+        # Parser mutually exclusive groups and groups from sub-parser choices.
+        for group in parser._mutually_exclusive_groups:
+            yield group
+        for opt in parser._actions:
+            if isinstance(opt, _SubParsersAction):
+                for sub_opt in opt.choices.values():
+                    yield from get_mutually_exclusive_groups(sub_opt)
+
     parser_actions = list(get_actions(parser))
     # Any required arguments which are passed in via **options must be passed
     # to parse_args().
@@ -136,6 +145,17 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle options from required mutually exclusive groups. By checking
+    # the parser's mutually exclusive groups, any required groups can have
+    # their options passed to parse_args() if they were specified in options.
+    for group in get_mutually_exclusive_groups(parser):
+        if group.required:
+            for action in group._group_actions:
+                if action.dest in options and action.option_strings:
+                    # Check if this option hasn't already been added to parse_args
+                    option_string = '{}={}'.format(min(action.option_strings), arg_options[action.dest])
+                    if option_string not in parse_args:
+                        parse_args.append(option_string)
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
