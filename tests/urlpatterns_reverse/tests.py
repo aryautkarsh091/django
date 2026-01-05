@@ -507,6 +507,37 @@ class ResolverTests(SimpleTestCase):
         thread.join()
         self.assertNotEqual(resolver._reverse_dict, {})
 
+    def test_get_resolver_with_none_caches_same_as_root_urlconf(self):
+        """
+        get_resolver(None) should return the same cached resolver instance as
+        get_resolver(settings.ROOT_URLCONF) to avoid duplicate URLResolver
+        construction and _populate() calls.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.base import set_urlconf
+
+        # Clear all caches to start fresh
+        clear_url_caches()
+
+        # Simulate the scenario where reverse is called at import time
+        # (before set_urlconf is called)
+        set_urlconf(None)
+        resolver_with_none = get_resolver(None)
+
+        # Simulate what happens during request handling
+        set_urlconf(settings.ROOT_URLCONF)
+        resolver_with_root = get_resolver(settings.ROOT_URLCONF)
+
+        # They should be the exact same object (not just equal)
+        self.assertIs(resolver_with_none, resolver_with_root,
+                      "get_resolver(None) and get_resolver(settings.ROOT_URLCONF) "
+                      "should return the same cached instance")
+
+        # Also verify that get_resolver() with no args works the same way
+        resolver_default = get_resolver()
+        self.assertIs(resolver_default, resolver_with_root,
+                      "get_resolver() should return the same cached instance")
+
 
 @override_settings(ROOT_URLCONF='urlpatterns_reverse.reverse_lazy_urls')
 class ReverseLazyTest(TestCase):
