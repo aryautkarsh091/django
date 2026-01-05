@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from .models import (
     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDAnimal, UUIDTaggedItem,
+    ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,51 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class UUIDGenericForeignKeyTests(TestCase):
+    """
+    Test that GenericForeignKey works correctly with models that use UUID as primary key.
+    This is a regression test for the bug where prefetch_related returns None
+    for GenericForeignKey pointing to UUID primary key models.
+    """
+
+    def test_uuid_generic_foreign_key(self):
+        """Test that GFK can reference a model with UUID primary key."""
+        animal = UUIDAnimal.objects.create(common_name="Lion")
+        tag = UUIDTaggedItem.objects.create(
+            tag="yellow",
+            content_object=animal
+        )
+        # Accessing content_object should return the animal
+        self.assertEqual(tag.content_object, animal)
+        self.assertEqual(tag.content_object.common_name, "Lion")
+
+    def test_uuid_generic_foreign_key_prefetch_related(self):
+        """
+        Test that prefetch_related works with GenericForeignKey pointing to UUID pk model.
+        This is the main regression test for the bug.
+        """
+        animal = UUIDAnimal.objects.create(common_name="Lion")
+        tag = UUIDTaggedItem.objects.create(
+            tag="yellow",
+            content_object=animal
+        )
+
+        # Without prefetch_related, it should work
+        tag_no_prefetch = UUIDTaggedItem.objects.get(id=tag.id)
+        self.assertEqual(tag_no_prefetch.content_object, animal)
+        self.assertEqual(tag_no_prefetch.content_object.common_name, "Lion")
+
+        # With prefetch_related, it should also work (this is where the bug occurs)
+        with self.assertNumQueries(2):  # One for tags, one for animals
+            tags_with_prefetch = list(UUIDTaggedItem.objects.all().prefetch_related('content_object'))
+
+        # Access the prefetched data (should not hit the database)
+        with self.assertNumQueries(0):
+            for tag_obj in tags_with_prefetch:
+                # This should NOT be None
+                self.assertIsNotNone(tag_obj.content_object,
+                                     "prefetch_related should not return None for UUID GFK")
+                self.assertEqual(tag_obj.content_object, animal)
+                self.assertEqual(tag_obj.content_object.common_name, "Lion")

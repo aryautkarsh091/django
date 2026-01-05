@@ -202,8 +202,11 @@ class GenericForeignKey(FieldCacheMixin):
             else:
                 model = self.get_content_type(id=ct_id,
                                               using=obj._state.db).model_class()
-                return (model._meta.pk.get_prep_value(getattr(obj, self.fk_field)),
-                        model)
+                # Use to_python to convert the stored value to the correct type
+                # before calling get_prep_value. This is necessary for UUID fields
+                # where the object_id is stored as a string.
+                fk_val = model._meta.pk.to_python(getattr(obj, self.fk_field))
+                return (model._meta.pk.get_prep_value(fk_val), model)
 
         return (
             ret_val,
