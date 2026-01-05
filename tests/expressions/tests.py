@@ -1828,3 +1828,21 @@ class CombinableTests(SimpleTestCase):
     def test_reversed_or(self):
         with self.assertRaisesMessage(NotImplementedError, self.bitwise_msg):
             object() | Combinable()
+
+
+class ExpressionWrapperTests(SimpleTestCase):
+    def test_get_group_by_cols_delegates_to_wrapped_expression(self):
+        """
+        ExpressionWrapper.get_group_by_cols() should delegate to the wrapped
+        expression's get_group_by_cols() method.
+        """
+        # Test with Value (constant) - should return empty list
+        wrapped_value = ExpressionWrapper(Value(3), output_field=IntegerField())
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
+        # Test with a CombinedExpression (non-constant)
+        combined_expr = Value(1) + Value(2)
+        wrapped_combined = ExpressionWrapper(combined_expr, output_field=IntegerField())
+        # CombinedExpression.get_group_by_cols() returns [self] when it doesn't contain aggregates
+        group_by_cols = wrapped_combined.get_group_by_cols()
+        self.assertEqual(group_by_cols, combined_expr.get_group_by_cols())

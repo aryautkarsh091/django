@@ -6,8 +6,9 @@ from unittest import skipIf
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Avg, Case, Count, DecimalField, DurationField, Exists, F, FloatField, Func,
-    IntegerField, Max, Min, OuterRef, Subquery, Sum, Value, When,
+    Avg, Case, Count, DecimalField, DurationField, Exists, ExpressionWrapper, F,
+    FloatField, Func, IntegerField, Max, Min, OuterRef, Subquery, Sum, Value,
+    When,
 )
 from django.db.models.functions import Coalesce
 from django.test import TestCase
@@ -1310,3 +1311,17 @@ class AggregateTestCase(TestCase):
         # with self.assertNumQueries(1) as ctx:
         #     self.assertSequenceEqual(books_qs, [book])
         # self.assertEqual(ctx[0]['sql'].count('SELECT'), 2)
+
+    def test_expression_wrapper_with_constant_value_not_in_group_by(self):
+        """
+        ExpressionWrapper of a constant Value should not be included in the
+        GROUP BY clause.
+        """
+        # This query should not raise a database error about aggregates in GROUP BY
+        books = Book.objects.annotate(
+            constant=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('constant', 'publisher').annotate(total=Sum('price'))
+        # Force evaluation to ensure query is executed
+        list(books)
+        # Verify the results make sense
+        self.assertGreater(len(books), 0)
