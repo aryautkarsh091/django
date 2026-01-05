@@ -328,6 +328,46 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_rfc850_two_digit_year_rfc7231_compliance(self):
+        """
+        Test RFC 7231 compliance for two-digit year parsing in RFC850 format.
+        According to RFC 7231 section 7.1.1.1:
+        "Recipients of a timestamp value in rfc850-date format, which uses a
+        two-digit year, MUST interpret a timestamp that appears to be more
+        than 50 years in the future as representing the most recent year in
+        the past that had the same last two digits."
+        """
+        current_year = datetime.now().year
+        current_two_digit = current_year % 100
+
+        # Test a year that would be more than 50 years in the future
+        # if interpreted in the current century
+        far_future_year = (current_two_digit + 51) % 100
+        expected_century = ((current_year - 100) // 100) * 100
+        expected_year = expected_century + far_future_year
+
+        date_str = f'Sunday, 06-Nov-{far_future_year:02d} 08:49:37 GMT'
+        parsed = parse_http_date(date_str)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed),
+            datetime(expected_year, 11, 6, 8, 49, 37)
+        )
+
+        # Test a year within the 50-year window (should be in current century)
+        near_year = (current_two_digit + 25) % 100
+        expected_century = (current_year // 100) * 100
+        expected_year = expected_century + near_year
+        # Adjust if we wrapped around (e.g., current_two_digit=90, +25=115 -> 15)
+        if near_year < current_two_digit:
+            expected_year += 100
+
+        date_str = f'Sunday, 06-Nov-{near_year:02d} 08:49:37 GMT'
+        parsed = parse_http_date(date_str)
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed),
+            datetime(expected_year, 11, 6, 8, 49, 37)
+        )
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
