@@ -1130,3 +1130,27 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_attrs_not_polluted(self):
+        """
+        Test that CheckboxInput doesn't pollute the attrs dict when used with
+        SplitArrayWidget. The bug manifests when a True value is encountered,
+        causing all subsequent checkboxes to be checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        context = widget.get_context('name', [True, False, True, False], attrs={'id': 'id_array'})
+
+        # Check each subwidget's checked status
+        subwidgets = context['widget']['subwidgets']
+
+        # First checkbox should be checked (True value)
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+
+        # Second checkbox should NOT be checked (False value)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+
+        # Third checkbox should be checked (True value)
+        self.assertEqual(subwidgets[2]['attrs'].get('checked'), True)
+
+        # Fourth checkbox should NOT be checked (False value)
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
