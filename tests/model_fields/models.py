@@ -173,6 +173,18 @@ class RenamedField(models.Model):
     modelname = models.IntegerField(name="fieldname", choices=((1, 'One'),))
 
 
+class CustomGetFieldDisplay(models.Model):
+    foo_bar = models.IntegerField(choices=((1, 'foo'), (2, 'bar')))
+
+    def get_foo_bar_display(self):
+        return "something"
+
+
+class InheritedCustomGetFieldDisplay(CustomGetFieldDisplay):
+    """Test that overridden methods are preserved in inheritance"""
+    pass
+
+
 class VerboseNameField(models.Model):
     id = models.AutoField("verbose pk", primary_key=True)
     field1 = models.BigIntegerField("verbose field1")

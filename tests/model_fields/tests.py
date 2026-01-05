@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, CustomGetFieldDisplay, Foo, InheritedCustomGetFieldDisplay,
+    RenamedField, VerboseNameField, Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -185,6 +185,19 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_FIELD_display(self):
+        """
+        Overriding get_FIELD_display() on models should be allowed.
+        """
+        self.assertEqual(CustomGetFieldDisplay(foo_bar=1).get_foo_bar_display(), 'something')
+        self.assertEqual(CustomGetFieldDisplay(foo_bar=2).get_foo_bar_display(), 'something')
+        # Make sure the default behavior still works when not overridden
+        self.assertEqual(Whiz(c=1).get_c_display(), 'First')
+        self.assertEqual(Whiz(c=0).get_c_display(), 'Other')
+        # Test that overridden methods are preserved in inheritance
+        self.assertEqual(InheritedCustomGetFieldDisplay(foo_bar=1).get_foo_bar_display(), 'something')
+        self.assertEqual(InheritedCustomGetFieldDisplay(foo_bar=2).get_foo_bar_display(), 'something')
 
 
 class GetChoicesTests(SimpleTestCase):
