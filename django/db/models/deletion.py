@@ -1,9 +1,10 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
 from django.db import IntegrityError, connections, transaction
 from django.db.models import signals, sql
+from django.db.models.query_utils import Q
 
 
 class ProtectedError(IntegrityError):
@@ -257,6 +258,47 @@ class Collector:
             **{"%s__in" % related.field.name: objs}
         )
 
+    def get_combined_fast_deletes(self):
+        """
+        Combine fast delete queries for the same model into a single query
+        using OR conditions to reduce the number of database roundtrips.
+
+        Returns a list of querysets with combined WHERE clauses.
+        """
+        from django.db.models.sql.where import WhereNode, OR
+
+        # Group fast_deletes by model
+        grouped_deletes = defaultdict(list)
+        for qs in self.fast_deletes:
+            grouped_deletes[qs.model].append(qs)
+
+        # Combine queries for each model
+        combined_deletes = []
+        for model, querysets in grouped_deletes.items():
+            if len(querysets) == 1:
+                # No need to combine if there's only one queryset
+                combined_deletes.append(querysets[0])
+            else:
+                # Combine multiple querysets for the same model using OR
+                # Start with the first queryset and combine WHERE clauses
+                base_qs = querysets[0]._clone()
+
+                # Create a new WhereNode with OR connector
+                combined_where = WhereNode(connector=OR)
+
+                # Add all WHERE clauses from each queryset
+                for qs in querysets:
+                    if qs.query.where:
+                        # Clone the where clause to avoid modifying the original
+                        where_clone = qs.query.where.clone()
+                        combined_where.children.append(where_clone)
+
+                # Set the combined WHERE clause
+                base_qs.query.where = combined_where
+                combined_deletes.append(base_qs)
+
+        return combined_deletes
+
     def instances_with_model(self):
         for model, instances in self.data.items():
             for obj in instances:
@@ -309,8 +351,8 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
+            # fast deletes - combine queries for the same model
+            for qs in self.get_combined_fast_deletes():
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 

@@ -147,3 +147,19 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+# Models for testing combined delete optimization
+class Person(models.Model):
+    name = models.CharField(max_length=100, default='')
+    friends = models.ManyToManyField('self')
+
+
+class UserProfile(models.Model):
+    username = models.CharField(max_length=100)
+
+
+class BlogEntry(models.Model):
+    title = models.CharField(max_length=100, default='')
+    created_by = models.ForeignKey(UserProfile, models.CASCADE, related_name='created_entries')
+    updated_by = models.ForeignKey(UserProfile, models.CASCADE, related_name='updated_entries')
