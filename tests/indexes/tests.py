@@ -75,6 +75,19 @@ class SchemaIndexesTests(TestCase):
         index_sql = connection.schema_editor()._model_indexes_sql(IndexTogetherSingleList)
         self.assertEqual(len(index_sql), 1)
 
+    def test_index_desc_order_whitespace(self):
+        """
+        Test that CREATE INDEX statements have proper whitespace with
+        descending column order.
+        """
+        index = Index(name='test_desc', fields=['-pub_date'])
+        editor = connection.schema_editor()
+        sql = str(index.create_sql(Article, editor))
+        # Should have space between column name and DESC
+        self.assertIn(' DESC', sql)
+        # Should not have missing space like "pub_date"DESC
+        self.assertNotRegex(sql, r'"\w+"DESC')
+
 
 @skipIf(connection.vendor == 'postgresql', 'opclasses are PostgreSQL only')
 class SchemaIndexesNotPostgreSQLTests(TransactionTestCase):
@@ -222,6 +235,42 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
+
+    def test_index_create_sql_whitespace(self):
+        """
+        Test that CREATE INDEX statements have proper whitespace in all
+        scenarios (descending order, opclasses with/without ordering).
+        """
+        # Test descending order has space before DESC
+        index_desc = Index(name='test_desc', fields=['-body'])
+        with connection.schema_editor() as editor:
+            sql = str(index_desc.create_sql(IndexedArticle2, editor))
+            # Should have space between column name and DESC
+            self.assertIn('"body" DESC', sql)
+            self.assertNotIn('"body"DESC', sql)
+
+        # Test opclass without ordering has no trailing space
+        index_opclass = Index(
+            name='test_opclass',
+            fields=['body'],
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index_opclass.create_sql(IndexedArticle2, editor))
+            # Should not have trailing space after opclass
+            self.assertIn('text_pattern_ops)', sql)
+            self.assertNotIn('text_pattern_ops )', sql)
+
+        # Test opclass with descending order has proper spacing
+        index_opclass_desc = Index(
+            name='test_opclass_desc',
+            fields=['-body'],
+            opclasses=['text_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index_opclass_desc.create_sql(IndexedArticle2, editor))
+            # Should have space between opclass and DESC
+            self.assertIn('text_pattern_ops DESC', sql)
 
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
