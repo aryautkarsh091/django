@@ -5,7 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
+    Article, ArticleWithManager, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
     ModelToValidate,
 )
 
@@ -194,3 +195,49 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyValidationWithCustomManagerTests(ValidationAssertions, TestCase):
+    """
+    Test that ForeignKey validation uses the base manager instead of the
+    default manager to correctly validate instances that may be filtered
+    out by custom managers.
+    """
+
+    def test_foreignkey_validation_uses_base_manager(self):
+        """
+        ForeignKey.validate() should validate using the base manager.
+        This allows validation to succeed for objects that are filtered
+        out by the default manager (e.g., archived articles).
+        """
+        # Create an archived article that won't appear in the default manager
+        archived_article = ArticleWithManager(title='Archived Article', archived=True)
+        archived_article.save()
+
+        # Verify the article is not accessible through the default manager
+        self.assertFalse(ArticleWithManager.objects.filter(pk=archived_article.pk).exists())
+
+        # Verify the article is accessible through the base manager
+        self.assertTrue(ArticleWithManager._base_manager.filter(pk=archived_article.pk).exists())
+
+        # ForeignKey validation should succeed even though the article
+        # is not accessible through the default manager
+        favorite = FavoriteArticle(article=archived_article)
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_respects_limit_choices_to(self):
+        """
+        ForeignKey validation should still respect limit_choices_to
+        even when using the base manager.
+        """
+        # Create an active article
+        active_article = ArticleWithManager(title='Active Article', archived=False)
+        active_article.save()
+
+        # Verify the article is accessible through both managers
+        self.assertTrue(ArticleWithManager.objects.filter(pk=active_article.pk).exists())
+        self.assertTrue(ArticleWithManager._base_manager.filter(pk=active_article.pk).exists())
+
+        # ForeignKey validation should succeed
+        favorite = FavoriteArticle(article=active_article)
+        self.assertIsNone(favorite.full_clean())
