@@ -25,6 +25,18 @@ class DecimalFieldTests(TestCase):
         with self.assertRaisesMessage(ValidationError, msg):
             f.to_python('abc')
 
+    def test_to_python_with_dict(self):
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'a': 'b'})
+
+    def test_to_python_with_list(self):
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python([1, 2, 3])
+
     def test_default(self):
         f = models.DecimalField(default=Decimal('0.00'))
         self.assertEqual(f.get_default(), Decimal('0.00'))
