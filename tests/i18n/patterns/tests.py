@@ -163,6 +163,20 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_with_optional_parameter(self):
+        # Test URL with optional named group that is not provided
+        with translation.override('en'):
+            # URL without the optional parameter (optional_arg is None)
+            self.assertEqual(
+                translate_url('/en/account/register-optional//', 'nl'),
+                '/nl/profiel/registreren-optioneel//'
+            )
+            # URL with the optional parameter provided
+            self.assertEqual(
+                translate_url('/en/account/register-optional/test/', 'nl'),
+                '/nl/profiel/registreren-optioneel/test/'
+            )
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
