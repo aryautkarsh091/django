@@ -561,6 +561,9 @@ def _sqlite_format_dtdelta(conn, lhs, rhs):
         return None
     # typecast_timestamp returns a date or a datetime without timezone.
     # It will be formatted as "%Y-%m-%d" or "%Y-%m-%d %H:%M:%S[.%f]"
+    # Convert the result to microseconds for consistency with DurationField storage.
+    if isinstance(out, datetime.timedelta):
+        return duration_microseconds(out)
     return str(out)
 
 
