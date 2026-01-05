@@ -249,6 +249,11 @@ Referrer Policy
 
 .. versionadded:: 3.0
 
+.. versionchanged:: 3.1
+
+    The default :setting:`SECURE_REFERRER_POLICY` value was changed from
+    ``None`` to ``'same-origin'``.
+
 Browsers use `the Referer header`__ as a way to send information to a site
 about how users got there. When a user clicks a link, the browser will send the
 full URL of the linking page as the referrer. While this can be useful for some
