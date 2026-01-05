@@ -126,3 +126,13 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    name = models.CharField(max_length=100)
+
+
+class Referenced(models.Model):
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    # A text field that might contain corrupted data
+    data = models.TextField()

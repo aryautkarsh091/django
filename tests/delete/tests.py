@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, Referenced, S, T, User,
+    create_a, get_default_r,
 )
 
 
@@ -436,6 +437,66 @@ class DeletionTests(TestCase):
         # One query for the Avatar table and a second for the User one.
         with self.assertNumQueries(2):
             avatar.delete()
+
+    def test_only_referenced_fields_selected(self):
+        """
+        Deleting an object should only fetch the required fields (pk and parent
+        links) for related objects, not all fields. This avoids UnicodeDecodeError
+        on corrupted text fields and improves performance.
+        """
+        origin = Origin.objects.create(name='test')
+        # Create a Referenced object with the data field
+        Referenced.objects.create(origin=origin, data='normal data')
+
+        # Track which fields are queried when deleting the origin
+        # With fast delete optimization, only 2 queries:
+        # 1. Fast delete the Referenced objects
+        # 2. Delete the Origin object
+        with self.assertNumQueries(2):
+            # The key test: this should work even if the data field had
+            # corrupted unicode data (in real scenario). The deletion collector
+            # should only fetch 'id' and 'origin_id', not 'data'.
+            origin.delete()
+
+        # Verify everything was deleted
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(Referenced.objects.exists())
+
+    def test_only_referenced_fields_selected_with_signals(self):
+        """
+        Test that deletion only loads required fields even when signals prevent
+        fast delete. This ensures text/blob fields are deferred to avoid issues
+        like UnicodeDecodeError on corrupted data (see #30167).
+        """
+        # Add a signal to prevent fast delete
+        def post_delete_handler(sender, **kwargs):
+            pass
+        models.signals.post_delete.connect(post_delete_handler, sender=Referenced)
+
+        try:
+            origin = Origin.objects.create(name='test')
+            ref = Referenced.objects.create(origin=origin, data='x' * 1000)
+
+            # Use collector directly to verify field loading
+            from django.db.models.deletion import Collector
+            collector = Collector(using='default')
+            collector.collect([origin])
+
+            # Verify that Referenced objects are in the collector
+            self.assertIn(Referenced, collector.data)
+            referenced_objs = list(collector.data[Referenced])
+            self.assertEqual(len(referenced_objs), 1)
+
+            # Verify that only required fields are loaded (not deferred)
+            # The pk and origin_id should be loaded, but 'data' should be deferred
+            obj = referenced_objs[0]
+            # Check that the object has the required fields
+            self.assertEqual(obj.pk, ref.pk)
+            # The 'data' field should be deferred
+            self.assertIn('data', obj.get_deferred_fields())
+
+        finally:
+            models.signals.post_delete.disconnect(post_delete_handler, sender=Referenced)
 
 
 class FastDeleteTests(TestCase):
