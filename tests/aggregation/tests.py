@@ -492,6 +492,26 @@ class AggregateTestCase(TestCase):
         age_sum = distinct_authors.aggregate(Sum('age'))
         self.assertEqual(age_sum['age__sum'], 103)
 
+    def test_sum_distinct(self):
+        """
+        Sum with distinct=True should aggregate only distinct values.
+        """
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0
+        # Sum of distinct ratings: 16.5
+        vals = Book.objects.aggregate(Sum('rating', distinct=True))
+        self.assertEqual(vals['rating__sum'], Decimal('16.5'))
+
+    def test_avg_distinct(self):
+        """
+        Avg with distinct=True should compute average of only distinct values.
+        """
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0
+        # Avg of distinct ratings: 16.5 / 4 = 4.125
+        vals = Book.objects.aggregate(Avg('rating', distinct=True))
+        self.assertEqual(vals['rating__avg'], Approximate(4.125, places=3))
+
     def test_filtering(self):
         p = Publisher.objects.create(name='Expensive Publisher', num_awards=0)
         Book.objects.create(
