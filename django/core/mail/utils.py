@@ -18,3 +18,15 @@ class CachedDnsName:
 
 
 DNS_NAME = CachedDnsName()
+
+
+def punycode(domain):
+    """
+    Convert a domain name to punycode (ASCII-compatible encoding).
+    This is necessary for internationalized domain names (IDN) to be used
+    in email headers that require ASCII encoding.
+    """
+    try:
+        return domain.encode('ascii').decode('ascii')
+    except UnicodeEncodeError:
+        return domain.encode('idna').decode('ascii')

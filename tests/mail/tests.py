@@ -22,6 +22,7 @@ from django.core.mail import (
 )
 from django.core.mail.backends import console, dummy, filebased, locmem, smtp
 from django.core.mail.message import BadHeaderError, sanitize_address
+from django.core.mail.utils import punycode
 from django.test import SimpleTestCase, override_settings
 from django.test.utils import requires_tz_support
 from django.utils.translation import gettext_lazy
@@ -403,6 +404,21 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_unicode_dns(self):
+        """
+        Regression test for non-ASCII domain names with non-unicode encoding.
+        Test that when DNS_NAME contains non-ASCII characters and email
+        encoding is set to non-unicode (like iso-8859-1), the Message-ID
+        header is properly encoded using punycode.
+        """
+        from unittest.mock import patch
+        with patch('django.core.mail.message.DNS_NAME', '漢字'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Check that Message-ID contains the punycode version of '漢字'
+            self.assertIn('xn--', message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
@@ -772,6 +788,17 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             with self.subTest(email_address=email_address):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
+
+    def test_punycode_utility(self):
+        """Test the punycode utility function for domain encoding."""
+        # ASCII domains should pass through unchanged
+        self.assertEqual(punycode('example.com'), 'example.com')
+        self.assertEqual(punycode('test.example.org'), 'test.example.org')
+
+        # Non-ASCII domains should be converted to punycode
+        self.assertEqual(punycode('正宗'), 'xn--jbt908a')
+        self.assertEqual(punycode('漢字'), 'xn--p8s937b')
+        self.assertEqual(punycode('münchen.de'), 'xn--mnchen-3ya.de')
 
 
 @requires_tz_support

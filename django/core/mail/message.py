@@ -15,7 +15,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 
 from django.conf import settings
-from django.core.mail.utils import DNS_NAME
+from django.core.mail.utils import DNS_NAME, punycode
 from django.utils.encoding import force_str
 
 # Don't BASE64-encode UTF-8 messages so that we avoid unwanted attention from
@@ -257,7 +257,7 @@ class EmailMessage:
             msg['Date'] = formatdate(localtime=settings.EMAIL_USE_LOCALTIME)
         if 'message-id' not in header_names:
             # Use cached DNS_NAME for performance
-            msg['Message-ID'] = make_msgid(domain=DNS_NAME)
+            msg['Message-ID'] = make_msgid(domain=punycode(str(DNS_NAME)))
         for name, value in self.extra_headers.items():
             if name.lower() != 'from':  # From is already handled
                 msg[name] = value
