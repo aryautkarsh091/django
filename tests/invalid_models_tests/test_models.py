@@ -1015,6 +1015,68 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_parent_link_with_multiple_o2o_fields_order_independent(self):
+        """
+        Test that when a child model has multiple OneToOneFields to the parent,
+        the one with parent_link=True should be recognized as the parent link
+        regardless of field declaration order.
+        """
+        # Test case 1: parent_link field declared AFTER other O2O field
+        # This should work without error
+        class Document1(models.Model):
+            pass
+
+        class Picking1(Document1):
+            document_ptr = models.OneToOneField(
+                Document1,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document1,
+                related_name='picking1',
+                on_delete=models.PROTECT
+            )
+
+        # Should not raise any errors
+        self.assertEqual(Picking1.check(), [])
+        # Verify that document_ptr is the parent link
+        self.assertTrue(
+            Picking1._meta.get_field('document_ptr').remote_field.parent_link
+        )
+        self.assertFalse(
+            Picking1._meta.get_field('origin').remote_field.parent_link
+        )
+
+        # Test case 2: parent_link field declared BEFORE other O2O field
+        # This should also work without error
+        class Document2(models.Model):
+            pass
+
+        class Picking2(Document2):
+            origin = models.OneToOneField(
+                Document2,
+                related_name='picking2',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document2,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        # Should not raise any errors
+        self.assertEqual(Picking2.check(), [])
+        # Verify that document_ptr is the parent link
+        self.assertTrue(
+            Picking2._meta.get_field('document_ptr').remote_field.parent_link
+        )
+        self.assertFalse(
+            Picking2._meta.get_field('origin').remote_field.parent_link
+        )
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
