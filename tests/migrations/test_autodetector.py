@@ -2400,3 +2400,73 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency(self):
+        """
+        Tests that altering a field to a ForeignKey properly creates
+        a dependency on the related model.
+        """
+        # Create model in testapp2 that will be referenced
+        app2_model = ModelState("testapp2", "Target", [
+            ("id", models.UUIDField(primary_key=True)),
+        ])
+        # Create model in testapp1 with UUID field
+        app1_model_before = ModelState("testapp1", "Source", [
+            ("id", models.AutoField(primary_key=True)),
+            ("field", models.UUIDField(null=True, blank=True)),
+        ])
+        # Change UUID field to ForeignKey
+        app1_model_after = ModelState("testapp1", "Source", [
+            ("id", models.AutoField(primary_key=True)),
+            ("field", models.ForeignKey("testapp2.Target", models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes(
+            [app1_model_before, app2_model],
+            [app1_model_after, app2_model]
+        )
+        # Check that testapp1 has 1 migration with AlterField
+        self.assertNumberMigrations(changes, 'testapp1', 1)
+        self.assertOperationTypes(changes, 'testapp1', 0, ["AlterField"])
+        # Check that the migration has a dependency on testapp2
+        self.assertMigrationDependencies(changes, 'testapp1', 0, [('testapp2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_existing_apps(self):
+        """
+        Tests that altering a field to a ForeignKey properly creates
+        a dependency on the related model when both apps already exist.
+        """
+        # Test with an existing migration graph where both apps exist
+        graph = MigrationGraph()
+        graph.add_node(("testapp1", "0001_initial"), None)
+        graph.add_node(("testapp2", "0001_initial"), None)
+
+        # Create model in testapp2 that will be referenced
+        app2_model = ModelState("testapp2", "Target", [
+            ("id", models.UUIDField(primary_key=True)),
+        ])
+        # Create model in testapp1 with UUID field
+        app1_model_before = ModelState("testapp1", "Source", [
+            ("id", models.AutoField(primary_key=True)),
+            ("field", models.UUIDField(null=True, blank=True)),
+        ])
+        # Change UUID field to ForeignKey
+        app1_model_after = ModelState("testapp1", "Source", [
+            ("id", models.AutoField(primary_key=True)),
+            ("field", models.ForeignKey("testapp2.Target", models.SET_NULL, null=True, blank=True)),
+        ])
+
+        autodetector = MigrationAutodetector(
+            self.make_project_state([app1_model_before, app2_model]),
+            self.make_project_state([app1_model_after, app2_model]),
+        )
+        changes = autodetector._detect_changes(graph=graph)
+        changes = autodetector.arrange_for_graph(changes, graph)
+
+        # Check that testapp1 has 1 migration with AlterField
+        self.assertNumberMigrations(changes, 'testapp1', 1)
+        self.assertOperationTypes(changes, 'testapp1', 0, ["AlterField"])
+        # Check that the migration has a dependency on testapp2's latest migration
+        self.assertMigrationDependencies(
+            changes, 'testapp1', 0,
+            [('testapp1', '0001_initial'), ('testapp2', '0001_initial')]
+        )
