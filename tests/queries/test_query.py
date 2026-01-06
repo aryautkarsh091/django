@@ -2,7 +2,7 @@ from datetime import datetime
 
 from django.core.exceptions import FieldError
 from django.db.models import CharField, F, Q
-from django.db.models.expressions import SimpleCol
+from django.db.models.expressions import Col, SimpleCol
 from django.db.models.fields.related_lookups import RelatedIsNull
 from django.db.models.functions import Lower
 from django.db.models.lookups import Exact, GreaterThan, IsNull, LessThan
@@ -113,3 +113,49 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        Query.resolve_lookup_value() should preserve the input iterable type.
+        This is important for fields like PickledField that depend on exact
+        value type matching.
+
+        Regression test for #30687 where resolve_lookup_value() was coercing
+        list values to tuples, breaking exact value queries for fields that
+        need to match the input type precisely.
+        """
+        query = Query(Author)
+
+        # Test with list input - should return list
+        list_value = [1, 2, 3]
+        resolved = query.resolve_lookup_value(list_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [1, 2, 3])
+
+        # Test with tuple input - should return tuple
+        tuple_value = (1, 2, 3)
+        resolved = query.resolve_lookup_value(tuple_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, (1, 2, 3))
+
+        # Test with list containing F expressions
+        list_with_f = [1, F('num'), 3]
+        resolved = query.resolve_lookup_value(list_with_f, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(len(resolved), 3)
+        self.assertEqual(resolved[0], 1)
+        self.assertIsInstance(resolved[1], Col)
+        self.assertEqual(resolved[2], 3)
+
+        # Test with tuple containing F expressions
+        tuple_with_f = (1, F('num'), 3)
+        resolved = query.resolve_lookup_value(tuple_with_f, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(len(resolved), 3)
+        self.assertEqual(resolved[0], 1)
+        self.assertIsInstance(resolved[1], Col)
+        self.assertEqual(resolved[2], 3)
+
+        # Test with empty list and tuple
+        self.assertIsInstance(query.resolve_lookup_value([], None, True, False), list)
+        self.assertIsInstance(query.resolve_lookup_value((), None, True, False), tuple)
