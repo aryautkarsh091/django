@@ -2333,6 +2333,37 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             editor.remove_index(Author, index)
 
+    def test_index_sql_whitespace(self):
+        """
+        CREATE INDEX statements should have proper whitespace:
+        - Space before DESC
+        - No trailing space after opclasses when no ordering is specified
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+
+        # Test 1: DESC ordering without opclasses should have space before DESC
+        index = Index(fields=['-name'], name='idx_desc')
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(Author, editor))
+        # Should have space before DESC, not "name"DESC
+        if connection.features.supports_index_column_ordering:
+            self.assertIn('"name" DESC', sql)
+            self.assertNotIn('"name"DESC', sql)
+
+        # Test 2: Multiple fields with mixed ordering
+        index = Index(fields=['name', '-weight'], name='idx_mixed')
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(Author, editor))
+        if connection.features.supports_index_column_ordering:
+            # Should have proper spacing
+            self.assertIn('"weight" DESC', sql)
+            self.assertNotIn('"weight"DESC', sql)
+
+        # Clean up
+        with connection.schema_editor() as editor:
+            editor.delete_model(Author)
+
     def test_indexes(self):
         """
         Tests creation/altering of indexes

@@ -442,3 +442,27 @@ class SchemaTests(PostgreSQLTestCase):
         with connection.schema_editor() as editor:
             editor.remove_index(CharFieldModel, index)
         self.assertNotIn(index_name, self.get_constraints(CharFieldModel._meta.db_table))
+
+    def test_index_opclasses_whitespace(self):
+        """
+        Test that opclasses have proper whitespace in CREATE INDEX statements.
+        There should be no trailing space when no ordering is specified.
+        """
+        # Test with opclass but no ordering (ascending by default)
+        index_name = 'char_field_opclass_asc'
+        index = BTreeIndex(fields=['field'], name=index_name, opclasses=['text_pattern_ops'])
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(CharFieldModel, editor))
+        # Should not have trailing space after opclass
+        self.assertIn('text_pattern_ops)', sql)
+        self.assertNotIn('text_pattern_ops )', sql)
+
+        # Test with opclass and DESC ordering
+        from django.db.models import Index
+        index_name_desc = 'char_field_opclass_desc'
+        index_desc = Index(fields=['-field'], name=index_name_desc, opclasses=['text_pattern_ops'])
+        with connection.schema_editor() as editor:
+            sql = str(index_desc.create_sql(CharFieldModel, editor))
+        # Should have proper spacing: opclass space DESC
+        self.assertIn('text_pattern_ops DESC', sql)
+        self.assertNotIn('text_pattern_opsDESC', sql)
