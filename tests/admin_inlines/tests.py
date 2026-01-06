@@ -1024,3 +1024,178 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestGetInlines(TestDataMixin, TestCase):
+    """
+    Tests for the get_inlines() hook that allows customizing inlines
+    based on the request or model instance.
+    """
+    factory = RequestFactory()
+
+    def test_get_inlines_default(self):
+        """get_inlines() returns self.inlines by default."""
+        class CustomInline(TabularInline):
+            model = Inner
+
+        class CustomAdmin(ModelAdmin):
+            inlines = [CustomInline]
+
+        modeladmin = CustomAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        inlines = modeladmin.get_inlines(request)
+        self.assertEqual(inlines, [CustomInline])
+
+    def test_get_inlines_based_on_request(self):
+        """get_inlines() can return different inlines based on the request."""
+        class Inline1(TabularInline):
+            model = Inner
+
+        class Inline2(TabularInline):
+            model = Inner2
+
+        class CustomAdmin(ModelAdmin):
+            inlines = [Inline1, Inline2]
+
+            def get_inlines(self, request, obj=None):
+                if request.user.is_superuser:
+                    return [Inline1, Inline2]
+                return [Inline1]
+
+        modeladmin = CustomAdmin(Holder2, admin_site)
+
+        # Test with superuser
+        request = self.factory.get('/')
+        request.user = self.superuser
+        inlines = modeladmin.get_inlines(request)
+        self.assertEqual(inlines, [Inline1, Inline2])
+
+        # Test with regular user
+        regular_user = User.objects.create_user(username='regular', password='pass')
+        request.user = regular_user
+        inlines = modeladmin.get_inlines(request)
+        self.assertEqual(inlines, [Inline1])
+
+    def test_get_inlines_based_on_obj(self):
+        """get_inlines() can return different inlines based on the model instance."""
+        holder = Holder2.objects.create(dummy=13)
+
+        class Inline1(TabularInline):
+            model = Inner
+
+        class Inline2(TabularInline):
+            model = Inner2
+
+        class CustomAdmin(ModelAdmin):
+            inlines = [Inline1, Inline2]
+
+            def get_inlines(self, request, obj=None):
+                if obj is None:
+                    # On add view, only show Inline1
+                    return [Inline1]
+                else:
+                    # On change view, show both inlines
+                    return [Inline1, Inline2]
+
+        modeladmin = CustomAdmin(Holder2, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        # Test add view (obj is None)
+        inlines = modeladmin.get_inlines(request, obj=None)
+        self.assertEqual(inlines, [Inline1])
+
+        # Test change view (obj exists)
+        inlines = modeladmin.get_inlines(request, obj=holder)
+        self.assertEqual(inlines, [Inline1, Inline2])
+
+    def test_get_inlines_affects_inline_instances(self):
+        """get_inline_instances() uses get_inlines() to determine which inlines to instantiate."""
+        class Inline1(TabularInline):
+            model = Inner
+
+        class Inline2(TabularInline):
+            model = Inner2
+
+        class CustomAdmin(ModelAdmin):
+            inlines = [Inline1, Inline2]
+
+            def get_inlines(self, request, obj=None):
+                # Only return Inline1
+                return [Inline1]
+
+        modeladmin = CustomAdmin(Holder2, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        inline_instances = modeladmin.get_inline_instances(request)
+        # Should only have one inline instance
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], Inline1)
+
+    def test_get_inlines_with_request_method(self):
+        """get_inlines() can differentiate based on request method."""
+        class Inline1(TabularInline):
+            model = Inner
+
+        class Inline2(TabularInline):
+            model = Inner2
+
+        class CustomAdmin(ModelAdmin):
+            inlines = [Inline1, Inline2]
+
+            def get_inlines(self, request, obj=None):
+                if request.method == 'POST':
+                    return [Inline1, Inline2]
+                return [Inline1]
+
+        modeladmin = CustomAdmin(Holder2, admin_site)
+
+        # Test GET request
+        request = self.factory.get('/')
+        request.user = self.superuser
+        inlines = modeladmin.get_inlines(request)
+        self.assertEqual(inlines, [Inline1])
+
+        # Test POST request
+        request = self.factory.post('/')
+        request.user = self.superuser
+        inlines = modeladmin.get_inlines(request)
+        self.assertEqual(inlines, [Inline1, Inline2])
+
+    def test_get_inlines_integration_with_changeform_view(self):
+        """get_inlines() works correctly in the actual changeform view."""
+        holder = Holder2.objects.create(dummy=13)
+
+        class Inline1(TabularInline):
+            model = Inner
+
+        class Inline2(TabularInline):
+            model = Inner2
+
+        class CustomAdmin(ModelAdmin):
+            inlines = [Inline1, Inline2]
+
+            def get_inlines(self, request, obj=None):
+                if obj is None:
+                    return []  # No inlines on add view
+                return [Inline2]  # Only Inline2 on change view
+
+        modeladmin = CustomAdmin(Holder2, admin_site)
+
+        # Test add view
+        request = self.factory.get('/add/')
+        request.user = self.superuser
+        response = modeladmin.changeform_view(request, object_id=None)
+        inline_formsets = response.context_data.get('inline_admin_formsets', [])
+        self.assertEqual(len(inline_formsets), 0)
+
+        # Test change view
+        request = self.factory.get('/change/')
+        request.user = self.superuser
+        response = modeladmin.changeform_view(request, object_id=str(holder.id))
+        inline_formsets = response.context_data.get('inline_admin_formsets', [])
+        self.assertEqual(len(inline_formsets), 1)
