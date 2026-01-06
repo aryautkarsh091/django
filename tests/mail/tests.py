@@ -773,6 +773,47 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII DNS names with non-unicode email encoding.
+        When the hostname contains non-ASCII characters and the email encoding
+        is set to a non-unicode encoding like iso-8859-1, the domain should be
+        converted to punycode to avoid encoding errors in the Message-ID header.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with a few different non-ASCII domain names
+        test_cases = [
+            ('漢字', 'xn--p8s937b'),
+            ('正宗', 'xn--jbt908a'),
+            ('münchen.de', 'xn--mnchen-3ya.de'),
+        ]
+
+        for unicode_domain, expected_punycode in test_cases:
+            with self.subTest(unicode_domain=unicode_domain):
+                # Create a fresh CachedDnsName instance
+                mock_dns = CachedDnsName()
+                with patch.object(mock_dns, 'get_fqdn', return_value=unicode_domain):
+                    # Directly call get_fqdn to bypass caching
+                    mock_dns._fqdn = None
+                    if hasattr(mock_dns, '_fqdn'):
+                        delattr(mock_dns, '_fqdn')
+
+                # Mock socket.getfqdn to return the unicode domain
+                with patch('django.core.mail.utils.socket.getfqdn', return_value=unicode_domain):
+                    mock_dns_name = CachedDnsName()
+                    result = mock_dns_name.get_fqdn()
+                    self.assertEqual(result, expected_punycode)
+
+                    # Now test that creating an email with non-unicode encoding works
+                    with patch('django.core.mail.message.DNS_NAME', mock_dns_name):
+                        email = EmailMessage('subject', 'content', 'from@example.com', ['to@example.com'])
+                        email.encoding = 'iso-8859-1'
+                        message = email.message()
+                        # The Message-ID should contain the punycode version
+                        self.assertIn(expected_punycode, message['Message-ID'])
+
 
 @requires_tz_support
 class MailTimeZoneTests(SimpleTestCase):
