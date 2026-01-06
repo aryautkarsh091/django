@@ -1008,7 +1008,13 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
-        if isinstance(value, str) or value is None:
+        if value is None:
+            return value
+        # If value is an enum member (e.g., from TextChoices), extract its value
+        # Check this before isinstance(value, str) since TextChoices inherits from str
+        if hasattr(value, 'value') and hasattr(value.__class__, '_member_names_'):
+            return value.value
+        if isinstance(value, str):
             return value
         return str(value)
 
@@ -1769,6 +1775,10 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # If value is an enum member (e.g., from IntegerChoices), extract its value
+        # Check for enum by looking for both 'value' attribute and '_member_names_' class attribute
+        if hasattr(value, 'value') and hasattr(value.__class__, '_member_names_'):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):

@@ -138,6 +138,19 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value, converting enum types to their underlying values.
+        We only convert enum types here, not all values through to_python,
+        to avoid validation errors during model initialization.
+        """
+        # If value is an enum member (e.g., from TextChoices/IntegerChoices),
+        # extract its value. Check for both 'value' attribute and '_member_names_'
+        # class attribute to identify enum members.
+        if hasattr(value, 'value') and hasattr(value.__class__, '_member_names_'):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
