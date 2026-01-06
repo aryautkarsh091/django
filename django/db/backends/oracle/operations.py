@@ -3,6 +3,8 @@ import re
 import uuid
 from functools import lru_cache
 
+import pytz
+
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.db.backends.utils import strip_quotes, truncate_name
@@ -99,9 +101,29 @@ END;
             return field_name
         if not self._tzname_re.match(tzname):
             raise ValueError("Invalid time zone name: %s" % tzname)
-        # Convert from UTC to local time, returning TIMESTAMP WITH TIME ZONE
-        # and cast it back to TIMESTAMP to strip the TIME ZONE details.
-        return "CAST((FROM_TZ(%s, '0:00') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, tzname)
+        # Convert from the database's timezone to the target timezone.
+        # The database's timezone is specified in connection.timezone_name
+        # which defaults to UTC if no TIME_ZONE is set for this database.
+        db_tzname = self.connection.timezone_name
+        # Get the UTC offset for the database timezone
+        # Oracle's FROM_TZ expects a timezone offset, not a timezone name
+        # We need to convert the timezone name to an offset
+        db_tz = pytz.timezone(db_tzname)
+        # For Oracle, we'll use a simpler approach: if db_tzname is UTC, use '0:00',
+        # otherwise use the timezone name directly with AT TIME ZONE
+        if db_tzname == 'UTC':
+            db_tz_expr = '0:00'
+        else:
+            # Validate the database timezone name as well
+            if not self._tzname_re.match(db_tzname):
+                raise ValueError("Invalid database time zone name: %s" % db_tzname)
+            # Convert from database timezone to target timezone
+            # First convert to TIMESTAMP WITH TIME ZONE, then convert to target timezone
+            return "CAST((FROM_TZ(CAST(%s AS TIMESTAMP), '%s') AT TIME ZONE '%s') AS TIMESTAMP)" % (
+                field_name, db_tzname, tzname
+            )
+        # If database is in UTC (default case)
+        return "CAST((FROM_TZ(%s, '%s') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, db_tz_expr, tzname)
 
     def datetime_cast_date_sql(self, field_name, tzname):
         field_name = self._convert_field_to_tz(field_name, tzname)

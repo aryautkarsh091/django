@@ -69,8 +69,13 @@ class DatabaseOperations(BaseDatabaseOperations):
             return "DATE(%s)" % (field_name)
 
     def _convert_field_to_tz(self, field_name, tzname):
-        if settings.USE_TZ:
-            field_name = "CONVERT_TZ(%s, 'UTC', '%s')" % (field_name, tzname)
+        if settings.USE_TZ and tzname:
+            # Convert from the database's timezone to the target timezone.
+            # The database's timezone is specified in connection.timezone_name
+            # which defaults to UTC if no TIME_ZONE is set for this database.
+            db_tzname = self.connection.timezone_name
+            if db_tzname != tzname:
+                field_name = "CONVERT_TZ(%s, '%s', '%s')" % (field_name, db_tzname, tzname)
         return field_name
 
     def datetime_cast_date_sql(self, field_name, tzname):

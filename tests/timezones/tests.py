@@ -578,6 +578,37 @@ class ForcedTimeZoneDatabaseTests(TransactionTestCase):
         fake_dt = datetime.datetime(2011, 9, 1, 17, 20, 30, tzinfo=UTC)
         self.assertEqual(event.dt, fake_dt)
 
+    def test_datetime_date_lookup_with_database_timezone(self):
+        """
+        Test that date lookups work correctly when database has a custom TIME_ZONE.
+        Regression test for #28187.
+        """
+        # Create a datetime on July 6, 2017 at 20:50 in Africa/Nairobi timezone
+        dt = datetime.datetime(2017, 7, 6, 20, 50, tzinfo=pytz.timezone('Africa/Nairobi'))
+
+        # Store it in a database configured to use Africa/Nairobi timezone
+        with self.override_database_connection_timezone('Africa/Nairobi'):
+            Event.objects.create(dt=dt)
+            # The __date lookup should work correctly when the database timezone
+            # matches the Django timezone
+            events = Event.objects.filter(dt__date=dt.date())
+            self.assertEqual(events.count(), 1)
+
+    def test_datetime_time_lookup_with_database_timezone(self):
+        """
+        Test that time lookups work correctly when database has a custom TIME_ZONE.
+        """
+        # Create a datetime on July 6, 2017 at 20:50 in Africa/Nairobi timezone
+        dt = datetime.datetime(2017, 7, 6, 20, 50, tzinfo=pytz.timezone('Africa/Nairobi'))
+
+        # Store it in a database configured to use Africa/Nairobi timezone
+        with self.override_database_connection_timezone('Africa/Nairobi'):
+            Event.objects.create(dt=dt)
+            # The __time lookup should work correctly when the database timezone
+            # matches the Django timezone
+            events = Event.objects.filter(dt__time=dt.time())
+            self.assertEqual(events.count(), 1)
+
 
 @skipUnlessDBFeature('supports_timezones')
 @override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
