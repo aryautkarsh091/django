@@ -12,6 +12,7 @@ from django.utils.deprecation import RemovedInDjango40Warning
 
 from .models import (
     Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
+    UniqueConstraintArticle,
 )
 
 
@@ -193,6 +194,43 @@ class LookupTests(TestCase):
         msg = "in_bulk()'s field_name must be a unique field but 'author' isn't."
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
+
+    def test_in_bulk_with_unique_constraint(self):
+        """Test in_bulk() with a field that has a UniqueConstraint."""
+        # Create test articles with unique slugs
+        uca1 = UniqueConstraintArticle.objects.create(headline='Article 1', slug='article-1')
+        uca2 = UniqueConstraintArticle.objects.create(headline='Article 2', slug='article-2')
+        uca3 = UniqueConstraintArticle.objects.create(headline='Article 3', slug='article-3')
+
+        # Test in_bulk with the slug field that has a UniqueConstraint
+        result = UniqueConstraintArticle.objects.in_bulk(
+            [uca1.slug, uca2.slug, uca3.slug],
+            field_name='slug'
+        )
+        self.assertEqual(
+            result,
+            {
+                uca1.slug: uca1,
+                uca2.slug: uca2,
+                uca3.slug: uca3,
+            }
+        )
+
+        # Test in_bulk without id_list
+        result_all = UniqueConstraintArticle.objects.in_bulk(field_name='slug')
+        self.assertEqual(len(result_all), 3)
+        self.assertEqual(result_all[uca1.slug], uca1)
+        self.assertEqual(result_all[uca2.slug], uca2)
+        self.assertEqual(result_all[uca3.slug], uca3)
+
+    def test_in_bulk_non_unique_field_with_multi_field_constraint(self):
+        """
+        Test that in_bulk() raises ValueError for a field with a multi-field
+        UniqueConstraint (not unique by itself).
+        """
+        msg = "in_bulk()'s field_name must be a unique field but 'headline' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            UniqueConstraintArticle.objects.in_bulk(['test'], field_name='headline')
 
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --
