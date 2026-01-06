@@ -40,3 +40,7 @@ msgstr "^registreren/$"
 #: urls/namespace.py:12
 msgid "register-as-path/"
 msgstr "registreren-als-pad/"
+
+#: urls/namespace.py:12
+msgid "^register-with-optional/(?:(?P<optional_arg>\\w+)/)?$"
+msgstr "^registreren-met-optioneel/(?:(?P<optional_arg>\\w+)/)?$"
