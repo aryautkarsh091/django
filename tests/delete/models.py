@@ -147,3 +147,22 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+class Person(models.Model):
+    friends = models.ManyToManyField('self')
+
+
+class CommentUser(models.Model):
+    # Separate user model to not interfere with existing tests
+    pass
+
+
+class Article(models.Model):
+    pass
+
+
+class Comment(models.Model):
+    article = models.ForeignKey(Article, models.CASCADE)
+    created_by = models.ForeignKey(CommentUser, models.CASCADE, related_name='created_comments')
+    updated_by = models.ForeignKey(CommentUser, models.CASCADE, related_name='updated_comments')

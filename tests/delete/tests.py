@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Article, Avatar, Base, Child, Comment, CommentUser, HiddenUser,
+    HiddenUserProfile, M, M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R,
+    RChild, RChildChild, Referrer, S, T, User, create_a, get_default_r,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one combined related fast delete
+        # (multiple batches are combined into a single query with OR).
+        fetches_to_mem = 1 + 1  # 1 for SELECT, 1 for combined DELETE
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -351,12 +351,12 @@ class DeletionTests(TestCase):
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
 
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances)
+        # + 1 (combined delete for related `U` instances - multiple fast deletes combined with OR)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1 + 1  # SELECT T and combined DELETE U
+        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 1  # DELETE T batches + DELETE S
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +582,70 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_fast_delete_combined_m2m_self(self):
+        """
+        When deleting an object with a ManyToManyField to itself,
+        fast delete queries for the same table should be combined into
+        a single query using OR.
+        """
+        person = Person.objects.create()
+        person.friends.add(person)
+        # Without optimization: 3 queries
+        # 1. DELETE FROM person_friends WHERE from_person_id = X
+        # 2. DELETE FROM person_friends WHERE to_person_id = X
+        # 3. DELETE FROM person WHERE id = X
+        #
+        # With optimization: 2 queries
+        # 1. DELETE FROM person_friends WHERE from_person_id = X OR to_person_id = X
+        # 2. DELETE FROM person WHERE id = X
+        with self.assertNumQueries(2):
+            deleted, deleted_objs = person.delete()
+        self.assertFalse(Person.objects.exists())
+        # Verify the through model entries were deleted
+        self.assertEqual(Person.friends.through.objects.count(), 0)
+
+    def test_fast_delete_combined_multiple_fk(self):
+        """
+        When deleting an object that has multiple foreign keys pointing to
+        the same table, fast delete queries should be combined into a single
+        query using OR.
+        """
+        article = Article.objects.create()
+        user = CommentUser.objects.create()
+        Comment.objects.create(article=article, created_by=user, updated_by=user)
+        Comment.objects.create(article=article, created_by=user, updated_by=user)
+
+        # Without optimization: 3 queries
+        # 1. DELETE FROM comment WHERE created_by_id = X
+        # 2. DELETE FROM comment WHERE updated_by_id = X
+        # 3. DELETE FROM user WHERE id = X
+        #
+        # With optimization: 2 queries
+        # 1. DELETE FROM comment WHERE created_by_id = X OR updated_by_id = X
+        # 2. DELETE FROM user WHERE id = X
+        with self.assertNumQueries(2):
+            deleted, deleted_objs = user.delete()
+        self.assertFalse(CommentUser.objects.exists())
+        self.assertFalse(Comment.objects.exists())
+
+    def test_fast_delete_combined_multiple_instances(self):
+        """
+        When deleting multiple instances that would trigger multiple
+        fast deletes on the same table, the queries should be combined.
+        """
+        user1 = CommentUser.objects.create()
+        user2 = CommentUser.objects.create()
+        article = Article.objects.create()
+        Comment.objects.create(article=article, created_by=user1, updated_by=user2)
+        Comment.objects.create(article=article, created_by=user2, updated_by=user1)
+
+        # Deleting the article should combine fast deletes for Comment table
+        with self.assertNumQueries(2):
+            # 1. Combined DELETE for comments
+            # 2. DELETE for article
+            deleted, deleted_objs = article.delete()
+        self.assertFalse(Comment.objects.exists())
+        self.assertFalse(Article.objects.exists())
+        self.assertTrue(CommentUser.objects.exists())
+        self.assertEqual(CommentUser.objects.count(), 2)

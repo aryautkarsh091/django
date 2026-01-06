@@ -1,9 +1,10 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
 from django.db import IntegrityError, connections, transaction
 from django.db.models import signals, sql
+from django.db.models.sql.where import OR, WhereNode
 
 
 class ProtectedError(IntegrityError):
@@ -262,6 +263,17 @@ class Collector:
             for obj in instances:
                 yield model, obj
 
+    def get_grouped_fast_deletes(self):
+        """
+        Group fast delete querysets by model to reduce database roundtrips.
+        Returns a dictionary mapping each model to a list of querysets
+        that can be combined with OR.
+        """
+        grouped = defaultdict(list)
+        for qs in self.fast_deletes:
+            grouped[qs.model].append(qs)
+        return grouped
+
     def sort(self):
         sorted_models = []
         concrete_models = set()
@@ -309,10 +321,37 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+            # fast deletes - group by model and combine with OR when possible
+            grouped_fast_deletes = self.get_grouped_fast_deletes()
+            for model, querysets in grouped_fast_deletes.items():
+                if len(querysets) == 1:
+                    # Single queryset, use original approach
+                    count = querysets[0]._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple querysets, try to combine them
+                    # Check if all querysets are simple (only use base table)
+                    can_combine = True
+                    for qs in querysets:
+                        innerq = qs.query
+                        innerq.get_initial_alias()
+                        innerq_used_tables = tuple([t for t in innerq.alias_map if innerq.alias_refcount[t]])
+                        if innerq_used_tables and innerq_used_tables != (model._meta.db_table,):
+                            can_combine = False
+                            break
+
+                    if can_combine:
+                        # Combine WHERE clauses with OR
+                        query = sql.DeleteQuery(model)
+                        query.get_initial_alias()
+                        combined_where = WhereNode([qs.query.where for qs in querysets], OR)
+                        count = query.do_query(model._meta.db_table, combined_where, self.using)
+                        deleted_counter[model._meta.label] += count
+                    else:
+                        # Cannot combine, execute separately
+                        for qs in querysets:
+                            count = qs._raw_delete(using=self.using)
+                            deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
