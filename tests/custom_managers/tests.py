@@ -2,10 +2,11 @@ from django.db import models
 from django.test import TestCase
 
 from .models import (
-    Book, Car, CustomManager, CustomQuerySet, DeconstructibleCustomManager,
-    FastCarAsBase, FastCarAsDefault, FunPerson, OneToOneRestrictedModel,
-    Person, PersonFromAbstract, PersonManager, PublishedBookManager,
-    RelatedModel, RestrictedModel,
+    Article, Book, Car, CustomManager, CustomQuerySet,
+    DeconstructibleCustomManager, FavoriteArticle, FastCarAsBase,
+    FastCarAsDefault, FunPerson, OneToOneRestrictedModel, Person,
+    PersonFromAbstract, PersonManager, PublishedBookManager, RelatedModel,
+    RestrictedModel,
 )
 
 
@@ -669,3 +670,35 @@ class CustomManagersRegressTestCase(TestCase):
         qs_custom = Person.custom_init_queryset_manager.all()
         qs_default = Person.objects.all()
         self.assertQuerysetEqual(qs_custom, qs_default)
+
+    def test_foreign_key_validation_with_custom_manager(self):
+        """
+        ForeignKey.validate() should use the base manager instead of the
+        default manager to allow validation of objects that may be filtered
+        out by the default manager.
+        """
+        # Create an archived article (not visible through the default manager)
+        archived_article = Article._base_manager.create(title="Archived Article", archived=True)
+
+        # Create a non-archived article (visible through the default manager)
+        active_article = Article.objects.create(title="Active Article", archived=False)
+
+        # Verify that the archived article is not visible through the default manager
+        self.assertEqual(Article.objects.count(), 1)
+        self.assertEqual(Article._base_manager.count(), 2)
+
+        # Create a FavoriteArticle pointing to the active article - should work
+        fav_active = FavoriteArticle(article=active_article)
+        fav_active.full_clean()  # Should not raise ValidationError
+        fav_active.save()
+
+        # Create a FavoriteArticle pointing to the archived article
+        # This should also work because validate() should use _base_manager
+        fav_archived = FavoriteArticle(article=archived_article)
+        fav_archived.full_clean()  # Should not raise ValidationError
+        fav_archived.save()
+
+        # Verify both were saved correctly
+        self.assertEqual(FavoriteArticle.objects.count(), 2)
+        self.assertEqual(fav_archived.article, archived_article)
+        self.assertEqual(fav_active.article, active_article)
