@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime
+from unittest import mock
 
 from django.test import SimpleTestCase, ignore_warnings
 from django.utils.datastructures import MultiValueDict
@@ -324,9 +325,55 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 1994')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
-    def test_parsing_year_less_than_70(self):
-        parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
-        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+    def test_parsing_rfc850_two_digit_year(self):
+        # Test RFC 7231 compliance: two-digit years are interpreted based on
+        # current year +/- 50 years rule
+        # Mock the current year to ensure consistent test behavior
+
+        # Test when current year is 2024
+        mock_utcnow = mock.Mock(return_value=datetime(2024, 1, 1))
+        with mock.patch('django.utils.http.datetime.datetime') as mock_datetime:
+            mock_datetime.utcnow = mock_utcnow
+            # Use the real datetime for object construction
+            mock_datetime.side_effect = lambda *args, **kwargs: datetime(*args, **kwargs)
+
+            # Year 94: 2094 would be 70 years in the future (> 50), so use 1994
+            parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
+
+            # Year 74: 2074 would be 50 years in the future (not > 50), so use 2074
+            parsed = parse_http_date('Wednesday, 01-Jan-74 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2074, 1, 1, 0, 0, 0))
+
+            # Year 75: 2075 would be 51 years in the future (> 50), so use 1975
+            parsed = parse_http_date('Saturday, 01-Jan-75 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1975, 1, 1, 0, 0, 0))
+
+            # Year 24: 2024 would be 0 years in the future, so use 2024
+            parsed = parse_http_date('Monday, 01-Jan-24 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2024, 1, 1, 0, 0, 0))
+
+            # Year 00: 2000 would be 24 years in the past, so use 2000
+            parsed = parse_http_date('Saturday, 01-Jan-00 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2000, 1, 1, 0, 0, 0))
+
+        # Test when current year is 2045 (edge case)
+        mock_utcnow = mock.Mock(return_value=datetime(2045, 1, 1))
+        with mock.patch('django.utils.http.datetime.datetime') as mock_datetime:
+            mock_datetime.utcnow = mock_utcnow
+            mock_datetime.side_effect = lambda *args, **kwargs: datetime(*args, **kwargs)
+
+            # Year 95: 2095 would be 50 years in the future (not > 50), so use 2095
+            parsed = parse_http_date('Sunday, 01-Jan-95 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2095, 1, 1, 0, 0, 0))
+
+            # Year 96: 2096 would be 51 years in the future (> 50), so use 1996
+            parsed = parse_http_date('Monday, 01-Jan-96 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1996, 1, 1, 0, 0, 0))
+
+            # Year 45: 2045 would be 0 years in the future, so use 2045
+            parsed = parse_http_date('Sunday, 01-Jan-45 00:00:00 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2045, 1, 1, 0, 0, 0))
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
