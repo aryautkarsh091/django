@@ -7,7 +7,7 @@ from django.forms.widgets import CheckboxSelectMultiple
 from django.template import Context, Template
 from django.test import TestCase
 
-from .models import Article, Author, Book, Category, Writer
+from .models import Article, Author, Award, Book, Category, Character, Writer
 
 
 class ModelChoiceFieldTests(TestCase):
@@ -353,3 +353,55 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false(self):
+        """
+        RadioSelect widget for a required field (blank=False) should not
+        present a blank option.
+        """
+        # Create test data
+        char1 = Character.objects.create(username='char1', last_action=datetime.datetime.now())
+        char2 = Character.objects.create(username='char2', last_action=datetime.datetime.now())
+
+        # Test with ModelForm
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm()
+        # Field should be required (blank=False on the model)
+        self.assertTrue(form.fields['character'].required)
+        # Empty label should be None for RadioSelect on required field
+        self.assertIsNone(form.fields['character'].empty_label)
+        # Check the rendered HTML does not contain a blank option
+        html = str(form['character'])
+        self.assertNotIn('value=""', html)
+        # But it should contain the actual choices
+        self.assertIn(str(char1.pk), html)
+        self.assertIn(str(char2.pk), html)
+
+        # Test with explicit ModelChoiceField and RadioSelect
+        field = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=forms.RadioSelect(),
+            required=True
+        )
+        self.assertIsNone(field.empty_label)
+
+        # Test that non-required field still has blank option
+        field_not_required = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=forms.RadioSelect(),
+            required=False
+        )
+        self.assertEqual(field_not_required.empty_label, '---------')
+
+        # Test that Select widget still shows blank for required with no initial
+        field_select = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=forms.Select(),
+            required=True
+        )
+        self.assertEqual(field_select.empty_label, '---------')
