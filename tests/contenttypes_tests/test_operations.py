@@ -1,9 +1,11 @@
+from unittest import mock
+
 from django.apps.registry import apps
 from django.conf import settings
 from django.contrib.contenttypes import management as contenttypes_management
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
-from django.db import migrations, models
+from django.db import connections, migrations, models
 from django.test import TransactionTestCase, override_settings
 
 
@@ -18,6 +20,7 @@ class ContentTypeOperationsTests(TransactionTestCase):
         'contenttypes_tests',
         'django.contrib.contenttypes',
     ]
+    databases = {'default', 'other'}
 
     def setUp(self):
         app_config = apps.get_app_config('contenttypes_tests')
@@ -64,3 +67,62 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+    def test_rename_on_correct_database(self):
+        """
+        Test that RenameContentType._rename() saves the content type on the
+        correct database when using multiple databases.
+        """
+        # Create content type on the 'other' database
+        ContentType.objects.using('other').create(
+            app_label='contenttypes_tests',
+            model='foo'
+        )
+
+        # Verify the content type exists on 'other' database
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+
+        # Create a mock schema_editor with 'other' database alias
+        schema_editor = mock.Mock()
+        schema_editor.connection.alias = 'other'
+
+        # Create the RenameContentType operation
+        operation = contenttypes_management.RenameContentType(
+            'contenttypes_tests', 'foo', 'renamedfoo'
+        )
+
+        # Execute the rename operation
+        operation._rename(apps, schema_editor, 'foo', 'renamedfoo')
+
+        # Verify that the content type was renamed on the 'other' database
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='renamedfoo'
+            ).exists()
+        )
+
+        # Verify that the default database was not affected (should not have the content type)
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='foo'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='renamedfoo'
+            ).exists()
+        )
