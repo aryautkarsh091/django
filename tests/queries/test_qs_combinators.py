@@ -1,9 +1,9 @@
 from django.db import connection
-from django.db.models import Exists, F, IntegerField, OuterRef, Value
+from django.db.models import Exists, F, IntegerField, OuterRef, Q, Value
 from django.db.utils import DatabaseError, NotSupportedError
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
-from .models import Number, ReservedName
+from .models import Item, Number, ReservedName
 
 
 @skipUnlessDBFeature('supports_select_union')
@@ -285,3 +285,40 @@ class QuerySetSetOperationTests(TestCase):
                         msg % (operation, combinator),
                     ):
                         getattr(getattr(qs, combinator)(qs), operation)()
+
+    def test_exists_exclude_outerref(self):
+        """
+        Test that OuterRef works correctly with exclude() and ~Q().
+
+        Regression test for a bug where OuterRef in exclude() or filter(~Q())
+        would raise "This queryset contains a reference to an outer query and
+        may only be used in a subquery" error. The issue was that
+        WhereNode.resolve_expression() returns a clone but the result wasn't
+        being assigned back to clone.where in Query.resolve_expression().
+        """
+        # filter() with OuterRef should work correctly
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        str(qs.query)  # Should not crash
+        list(qs)  # Execute the query
+
+        # exclude() with OuterRef should also work
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        str(qs.query)  # Should not crash
+        list(qs)  # Execute the query
+
+        # filter(~Q()) with OuterRef should also work
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(~Q(tags__category_id=OuterRef('pk')))
+            )
+        ).filter(foo=True)
+        str(qs.query)  # Should not crash
+        list(qs)  # Execute the query
