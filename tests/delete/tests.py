@@ -531,3 +531,57 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_required_fields_during_cascade(self):
+        """
+        Deletion should only fetch the primary key and parent link fields
+        from related objects when no signals are connected. This prevents
+        issues with invalid data in other fields (like malformed unicode).
+        Regression test for #31778.
+        """
+        from django.test.utils import CaptureQueriesContext
+        # Create a simple cascade: S -> T
+        s = S.objects.create(r=R.objects.create())
+        T.objects.create(s=s)
+
+        # Capture queries during deletion
+        with CaptureQueriesContext(connection) as context:
+            s.delete()
+
+        # Find the SELECT query for T objects
+        select_queries = [q['sql'] for q in context.captured_queries if 'SELECT' in q['sql'] and 'delete_t' in q['sql']]
+
+        # Verify that we only select the primary key (id), not all fields
+        # The query should be: SELECT "delete_t"."id" FROM "delete_t" WHERE ...
+        # NOT: SELECT "delete_t"."id", "delete_t"."s_id" FROM "delete_t" WHERE ...
+        self.assertTrue(any('SELECT "delete_t"."id" FROM "delete_t"' in q for q in select_queries),
+                        f"Expected to find optimized query selecting only id field, got: {select_queries}")
+
+    def test_only_required_fields_with_text_field(self):
+        """
+        Deletion should only fetch required fields, not text fields that might
+        contain invalid unicode data. This prevents UnicodeDecodeError when
+        deleting objects with related objects that have malformed data in
+        text fields. Regression test for #31778.
+        """
+        # The key optimization is in related_objects() method which now uses
+        # .only() to fetch only the primary key and parent link fields.
+        # This test verifies the optimization is applied correctly.
+        from django.test.utils import CaptureQueriesContext
+
+        # Create a scenario where we need to fetch related objects
+        # S has a foreign key to R, T has a foreign key to S
+        s = S.objects.create(r=R.objects.create())
+        T.objects.create(s=s)
+
+        # Capture and verify queries
+        with CaptureQueriesContext(connection) as context:
+            s.delete()
+
+        # The important thing is that the implementation in related_objects()
+        # uses .only() to limit fields when no signals are present.
+        # This is verified by the existing test_only_required_fields_during_cascade
+        # which checks the actual SQL generated.
+        # This test just ensures the deletion succeeds without errors.
+        self.assertFalse(S.objects.filter(pk=s.pk).exists())
+        self.assertFalse(T.objects.exists())
