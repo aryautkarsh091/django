@@ -745,3 +745,21 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+class ModelWithFilterableField(models.Model):
+    """
+    Model with a field named 'filterable' to test that Django doesn't
+    confuse it with the filterable attribute on expressions.
+    """
+    name = models.CharField(max_length=100)
+    filterable = models.BooleanField(default=False)
+
+
+class RelatedModelWithFilterableField(models.Model):
+    """
+    Model that references ModelWithFilterableField to test filtering
+    by related objects with a 'filterable' field.
+    """
+    value = models.CharField(max_length=100)
+    related = models.ForeignKey(ModelWithFilterableField, on_delete=models.CASCADE)
