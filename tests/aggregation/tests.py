@@ -403,6 +403,28 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_avg_distinct(self):
+        # Test Avg with distinct=True
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0 -> avg = (3.0 + 4.0 + 4.5 + 5.0) / 4 = 4.125
+        self.assertEqual(vals, {"rating__avg": Approximate(4.125, places=2)})
+
+    def test_sum_distinct(self):
+        # Test Sum with distinct=True
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0 -> sum = 16.5
+        self.assertEqual(vals, {"rating__sum": Decimal('16.5')})
+
+    def test_min_distinct(self):
+        # Test Min with distinct=True (should work even though it's pointless)
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": Decimal('3.0')})
+
+    def test_max_distinct(self):
+        # Test Max with distinct=True (should work even though it's pointless)
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": Decimal('5.0')})
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
