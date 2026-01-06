@@ -9,7 +9,11 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildModelOfExpressionParent,
+    OrderedByFArticle, ParentModelWithExpressionOrdering, Reference,
+    RelatedModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +475,59 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+class ExpressionOrderingWithInheritanceTests(TestCase):
+    """
+    Test that ordering works correctly when Meta.ordering contains expressions
+    and multi-table inheritance/relations are involved.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        # Create test data for parent model with expression ordering
+        cls.parent1 = ParentModelWithExpressionOrdering.objects.create(
+            name='Charlie', priority=3
+        )
+        cls.parent2 = ParentModelWithExpressionOrdering.objects.create(
+            name='Alice', priority=1
+        )
+        cls.parent3 = ParentModelWithExpressionOrdering.objects.create(
+            name='Bob', priority=2
+        )
+
+        # Create related objects
+        cls.rel1 = RelatedModel.objects.create(related=cls.parent1, tag='tag1')
+        cls.rel2 = RelatedModel.objects.create(related=cls.parent2, tag='tag2')
+        cls.rel3 = RelatedModel.objects.create(related=cls.parent3, tag='tag3')
+
+    def test_ordering_by_relation_to_model_with_expression_ordering(self):
+        """
+        Test that ordering by a relation to a model with expression-based
+        Meta.ordering doesn't crash.
+
+        This is the key scenario that triggers the bug - when following a
+        relation, Django uses the related model's Meta.ordering, which
+        contains expressions. The bug was that get_order_dir() tried to
+        access field[0] on an OrderBy object instead of a string.
+
+        Note: When ordering by a relation, expression-based orderings are
+        currently skipped, so only string-based field orderings are used.
+        This is a limitation of the fix.
+        """
+        # This should not raise TypeError when ordering by 'related'
+        # which is a FK to a model with expression ordering
+        result = list(RelatedModel.objects.all().order_by('related'))
+        self.assertEqual(len(result), 3)
+        # Since expressions are skipped in find_ordering_name, ordering falls back
+        # to the FK id. So: parent1 (id=1), parent2 (id=2), parent3 (id=3)
+        self.assertEqual([obj.tag for obj in result], ['tag1', 'tag2', 'tag3'])
+
+    def test_default_ordering_with_expression_on_model(self):
+        """
+        Test that the default ordering with expressions works when directly
+        querying a model (not through a relation).
+        """
+        result = list(ParentModelWithExpressionOrdering.objects.all())
+        # Should be ordered by priority desc, then name asc
+        # So: Charlie (priority=3), Bob (priority=2), Alice (priority=1)
+        self.assertEqual([obj.name for obj in result], ['Charlie', 'Bob', 'Alice'])

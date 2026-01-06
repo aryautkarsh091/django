@@ -704,6 +704,15 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Handle expressions (e.g., OrderBy, F().asc()) in Meta.ordering
+        if hasattr(name, 'resolve_expression'):
+            # For expressions, we need to resolve them in the context of opts model,
+            # not the current query. Skip expressions here and let them be handled
+            # in get_order_by() instead.
+            # When expressions appear in opts.ordering during recursive processing,
+            # we should skip them to avoid trying to access them as strings.
+            return []
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)

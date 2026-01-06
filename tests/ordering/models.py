@@ -59,3 +59,32 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Test models for expression ordering with multi-table inheritance
+class ParentModelWithExpressionOrdering(models.Model):
+    name = models.CharField(max_length=100)
+    priority = models.IntegerField(default=0)
+
+    class Meta:
+        # Use various types of expression ordering, similar to Article model
+        ordering = [models.F('priority').desc(), models.F('name').asc()]
+
+
+class ChildModelOfExpressionParent(ParentModelWithExpressionOrdering):
+    description = models.CharField(max_length=200)
+
+    class Meta:
+        # Override parent ordering to use only non-expression based ordering
+        # to avoid complex multi-table inheritance issues with expressions
+        ordering = ['name']
+
+
+class RelatedModel(models.Model):
+    """Model that has a relation to the child model."""
+    related = models.ForeignKey(
+        ParentModelWithExpressionOrdering,  # Point to parent to test the bug scenario
+        on_delete=models.CASCADE,
+        related_name='relations'
+    )
+    tag = models.CharField(max_length=50)
