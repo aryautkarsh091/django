@@ -917,6 +917,39 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_with_isnull_lookup(self):
+        """
+        Ordering by lookups (e.g., __isnull) on related fields should be allowed.
+        """
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
+
+            class Meta:
+                ordering = ('parent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_with_isnull_lookup_on_nested_related_fields(self):
+        """
+        Ordering by lookups (e.g., __isnull) on nested related fields should be allowed.
+        """
+        class GrandParent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grand_parent = models.ForeignKey(GrandParent, models.CASCADE, null=True)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grand_parent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
