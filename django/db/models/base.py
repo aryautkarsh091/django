@@ -807,6 +807,12 @@ class Model(metaclass=ModelBase):
             if (field and getattr(self, parent._meta.pk.attname) is None and
                     getattr(self, field.attname) is not None):
                 setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            # Sync in the other direction: if the child's link field is None,
+            # set the parent's pk to None as well. This ensures that when a user
+            # sets child.pk = None (which sets the link field to None), the
+            # parent will also be treated as a new instance and inserted.
+            if field and getattr(self, field.attname) is None:
+                setattr(self, parent._meta.pk.attname, None)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
