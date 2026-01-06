@@ -1015,6 +1015,49 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_multiple_o2o_to_parent_priority_of_parent_link(self):
+        # Regression test for ordering issue when multiple OneToOneFields
+        # point to the same parent. The field with parent_link=True should
+        # be used as the parent link regardless of declaration order.
+        class Document(models.Model):
+            pass
+
+        # Test 1: parent_link=True field declared first
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking1',
+                on_delete=models.PROTECT
+            )
+
+        # Should not raise an error and should use document_ptr as parent link
+        self.assertIs(Picking1._meta.parents[Document].remote_field.parent_link, True)
+        self.assertEqual(Picking1._meta.parents[Document].name, 'document_ptr')
+
+        # Test 2: parent_link=True field declared last
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking2',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        # Should not raise an error and should use document_ptr as parent link
+        self.assertIs(Picking2._meta.parents[Document].remote_field.parent_link, True)
+        self.assertEqual(Picking2._meta.parents[Document].name, 'document_ptr')
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
