@@ -892,12 +892,11 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
-        self.assertEqual(mode, 0o666 & ~self.umask)
+        self.assertEqual(mode, 0o644)
 
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
@@ -912,6 +911,31 @@ class FileStoragePermissions(unittest.TestCase):
         name = self.storage.save("the_directory/the_file", ContentFile("data"))
         dir_mode = os.stat(os.path.dirname(self.storage.path(name)))[0] & 0o777
         self.assertEqual(dir_mode, 0o777 & ~self.umask)
+
+    def test_file_upload_permissions_consistency(self):
+        """
+        File permissions should be consistent regardless of whether the
+        file is saved from memory (InMemoryUploadedFile) or from a
+        temporary file (TemporaryUploadedFile).
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+
+        # Test with ContentFile (in-memory)
+        in_memory_name = self.storage.save("in_memory_file", ContentFile("data"))
+        in_memory_mode = os.stat(self.storage.path(in_memory_name))[0] & 0o777
+
+        # Test with TemporaryUploadedFile
+        temp_file = TemporaryUploadedFile("temp_file", "text/plain", 1, "utf-8")
+        temp_file.write(b"data")
+        temp_file.seek(0)
+        temp_name = self.storage.save("temp_file", temp_file)
+        temp_mode = os.stat(self.storage.path(temp_name))[0] & 0o777
+        temp_file.close()
+
+        # Both should have the same default permissions (0o644)
+        self.assertEqual(in_memory_mode, 0o644)
+        self.assertEqual(temp_mode, 0o644)
+        self.assertEqual(in_memory_mode, temp_mode)
 
 
 class FileStoragePathParsing(SimpleTestCase):
