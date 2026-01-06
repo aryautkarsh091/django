@@ -71,3 +71,7 @@ http://dashintld.c-m
 http://multipledashintld.a-b-c
 http://evenmoredashintld.a---c
 http://dashinpunytld.xn---c
+http://foo%2Fbar@example.com
+http://foo%40bar@example.com
+http://user:pass%2Fword@example.com
+http://user:pass%40word@example.com
