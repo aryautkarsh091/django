@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, DateOverridden, Foo, RenamedField, VerboseNameField, Whiz,
+    WhizDelayed, WhizIter, WhizIterEmpty, WhizOverridden,
 )
 
 
@@ -167,6 +167,23 @@ class GetFieldDisplayTests(SimpleTestCase):
         val = Whiz(c=5).get_c_display()
         self.assertIsInstance(val, str)
         self.assertEqual(val, 'translated')
+
+    def test_overridden_get_FIELD_display(self):
+        """
+        Model methods overriding get_FIELD_display() are preserved.
+        """
+        obj = WhizOverridden(c=1)
+        self.assertEqual(obj.get_c_display(), 'Custom display value')
+
+    def test_overridden_get_next_previous_by_FIELD(self):
+        """
+        Model methods overriding get_next_by_FIELD() and get_previous_by_FIELD()
+        are preserved.
+        """
+        import datetime
+        obj = DateOverridden(pub_date=datetime.date.today())
+        self.assertEqual(obj.get_next_by_pub_date(), 'Custom next method')
+        self.assertEqual(obj.get_previous_by_pub_date(), 'Custom previous method')
 
     def test_iterator_choices(self):
         """
