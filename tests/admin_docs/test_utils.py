@@ -118,3 +118,48 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring handles docstrings where the first line
+        is not empty (text starts immediately after opening quotes).
+        """
+        docstring = """test tests something.
+        """
+        trimmed = trim_docstring(docstring)
+        self.assertEqual(trimmed, 'test tests something.')
+
+    def test_trim_docstring_multiline_first_line_not_empty(self):
+        """
+        Test that trim_docstring handles multi-line docstrings where
+        the first line is not empty.
+        """
+        docstring = """test tests something.
+
+        This is a longer description.
+        It has multiple lines.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = (
+            'test tests something.\n\n'
+            'This is a longer description.\n'
+            'It has multiple lines.'
+        )
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """
+        Test that parse_rst() works correctly with docstrings where
+        the first line is not empty (no error from docutils).
+        """
+        docstring = """test tests something.
+
+        More details here.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        try:
+            result = parse_rst(trimmed, 'view')
+            self.assertIn('test tests something', result)
+        except Exception as e:
+            self.fail(f"parse_rst raised an exception: {e}")
