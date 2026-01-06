@@ -190,11 +190,42 @@ class LoaderTests(TestCase):
             )
 
     def test_load_empty_dir(self):
-        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
+        """
+        Tests loading a migrations package without __init__.py (namespace package).
+        Namespace packages should now be treated as valid migration modules.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace.foo"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
+                "App with namespace package migrations should be in migrated apps."
+            )
+            self.assertIn(
+                ("migrations", "0001_initial"),
+                loader.disk_migrations,
+                "Failed to load migrations from namespace package."
+            )
+
+    def test_namespace_package_with_multiple_migrations(self):
+        """
+        Tests that migrations in namespace packages (without __init__.py) can
+        be loaded correctly, including multiple migration files with dependencies.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace.foo"}):
+            loader = MigrationLoader(connection)
+            # Verify the app is treated as migrated
+            self.assertIn("migrations", loader.migrated_apps)
+            self.assertNotIn("migrations", loader.unmigrated_apps)
+
+            # Verify both migrations are loaded
+            self.assertIn(("migrations", "0001_initial"), loader.disk_migrations)
+            self.assertIn(("migrations", "0002_second"), loader.disk_migrations)
+
+            # Verify the dependency chain works
+            migration_plan = loader.graph.forwards_plan(("migrations", "0002_second"))
+            self.assertEqual(
+                migration_plan,
+                [("migrations", "0001_initial"), ("migrations", "0002_second")]
             )
 
     @override_settings(
