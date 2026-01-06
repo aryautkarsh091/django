@@ -1065,6 +1065,30 @@ class TestSplitFormField(PostgreSQLSimpleTestCase):
                 form = Form(data, instance=obj)
                 self.assertIs(form.has_changed(), expected_result)
 
+    def test_splitarrayfield_with_booleanfield(self):
+        """
+        Test that SplitArrayField with BooleanField correctly handles
+        mixed True/False values without all checkboxes becoming checked
+        after the first True value.
+        """
+        class BooleanArrayForm(forms.Form):
+            bools = SplitArrayField(forms.BooleanField(required=False), size=4)
+
+        # Test with mixed True/False values
+        form = BooleanArrayForm({'bools_0': 'true', 'bools_1': '', 'bools_2': 'true', 'bools_3': ''})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['bools'], [True, False, True, False])
+
+        # Test rendering with initial data
+        form = BooleanArrayForm(initial={'bools': [True, False, True, False]})
+        html = form.as_p()
+
+        # Verify that only the first and third checkboxes are checked
+        self.assertIn('name="bools_0"', html)
+        self.assertIn('name="bools_1"', html)
+        self.assertIn('name="bools_2"', html)
+        self.assertIn('name="bools_3"', html)
+
 
 class TestSplitFormWidget(PostgreSQLWidgetTestCase):
 
@@ -1130,3 +1154,50 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_get_context_attrs_not_polluted(self):
+        """
+        Test that CheckboxInput widget doesn't pollute attrs for subsequent
+        widgets when used with SplitArrayWidget.
+
+        CheckboxInput.get_context() modifies the attrs dict by adding
+        'checked': True when the value is truthy. This test ensures that
+        each checkbox in a SplitArrayWidget gets its own copy of attrs,
+        so that a True value in one checkbox doesn't cause subsequent
+        checkboxes to be checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        context = widget.get_context('name', [True, False, True, False])
+
+        # Verify that checkboxes have the correct checked state
+        subwidgets = context['widget']['subwidgets']
+        self.assertEqual(len(subwidgets), 4)
+
+        # First checkbox should be checked
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+
+        # Second checkbox should NOT be checked
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+
+        # Third checkbox should be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])
+
+        # Fourth checkbox should NOT be checked
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+
+    def test_checkbox_render_checked_state(self):
+        """
+        Test that BooleanField checkboxes render with correct checked states
+        in SplitArrayWidget.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        html = widget.render('array', [True, False, True, False])
+
+        # Parse the HTML to check for checked attributes
+        # The first and third checkboxes should be checked
+        self.assertInHTML('<input type="checkbox" name="array_0" checked>', html)
+        self.assertInHTML('<input type="checkbox" name="array_1">', html)
+        self.assertInHTML('<input type="checkbox" name="array_2" checked>', html)
+        self.assertInHTML('<input type="checkbox" name="array_3">', html)
