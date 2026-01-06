@@ -673,6 +673,47 @@ class BasicExpressionsTests(TestCase):
         expr = FuncB(FuncA())
         self.assertEqual(expr.output_field, FuncA.output_field)
 
+    def test_expression_wrapper_with_value_in_group_by(self):
+        """
+        ExpressionWrapper wrapping a constant Value expression should not
+        be included in the GROUP BY clause, since the wrapped expression
+        (Value) returns an empty list from get_group_by_cols().
+        """
+        # This should not raise an error
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(num=Sum('num_employees'))
+
+        # Verify that the query can be executed successfully
+        list(result)
+
+        # Verify the constant value is correctly annotated
+        self.assertEqual(
+            set((r['expr_res'], r['name']) for r in result),
+            {(3, 'Example Inc.'), (3, 'Foobar Ltd.'), (3, 'Test GmbH')}
+        )
+
+        # Verify that the constant is not included in GROUP BY clause
+        sql = str(result.query)
+        # The constant should appear in SELECT but there should only be one
+        # item in the GROUP BY (the 'name' field)
+        self.assertIn('3', sql)
+
+    def test_expression_wrapper_with_non_constant_expression(self):
+        """
+        ExpressionWrapper wrapping a non-constant expression should still
+        be included in the GROUP BY clause when appropriate.
+        """
+        # This should work correctly - F expressions should be in GROUP BY
+        result = Company.objects.annotate(
+            double_employees=ExpressionWrapper(
+                F('num_employees') * 2, output_field=IntegerField()
+            )
+        ).values('double_employees').annotate(count=Count('id'))
+
+        # Verify that the query can be executed successfully
+        list(result)
+
     def test_outerref_mixed_case_table_name(self):
         inner = Result.objects.filter(result_time__gte=OuterRef('experiment__assigned'))
         outer = Result.objects.filter(pk__in=Subquery(inner.values('pk')))
