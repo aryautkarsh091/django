@@ -977,3 +977,113 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestManyToManyInlinePermissions(TestCase):
+    """
+    Test that auto-created ManyToMany inline permissions are correctly enforced.
+    Regression test for bug where users with only view permission could edit
+    ManyToMany inlines.
+    """
+    factory = RequestFactory()
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            username='super', email='super@example.com', password='secret'
+        )
+
+        # Create a user with only view permission on Book
+        cls.view_user = User.objects.create_user(
+            username='viewuser', password='secret', is_staff=True
+        )
+        book_content_type = ContentType.objects.get_for_model(Book)
+        view_permission = Permission.objects.get(
+            codename='view_book',
+            content_type=book_content_type,
+        )
+        cls.view_user.user_permissions.add(view_permission)
+
+        # Create a user with change permission on Book
+        cls.change_user = User.objects.create_user(
+            username='changeuser', password='secret', is_staff=True
+        )
+        change_permission = Permission.objects.get(
+            codename='change_book',
+            content_type=book_content_type,
+        )
+        cls.change_user.user_permissions.add(change_permission)
+
+    def setUp(self):
+        # Create inline admin for Author.books.through
+        class TestBookInline(TabularInline):
+            model = Author.books.through
+
+        self.inline = TestBookInline(Author, admin_site)
+
+    def test_has_add_permission_with_view_only(self):
+        """User with only view permission should NOT have add permission on M2M inline."""
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        has_add = self.inline.has_add_permission(request, None)
+        self.assertFalse(
+            has_add,
+            "User with only view permission should not have add permission on M2M inline"
+        )
+
+    def test_has_change_permission_with_view_only(self):
+        """User with only view permission should NOT have change permission on M2M inline."""
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        has_change = self.inline.has_change_permission(request, None)
+        self.assertFalse(
+            has_change,
+            "User with only view permission should not have change permission on M2M inline"
+        )
+
+    def test_has_delete_permission_with_view_only(self):
+        """User with only view permission should NOT have delete permission on M2M inline."""
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        has_delete = self.inline.has_delete_permission(request, None)
+        self.assertFalse(
+            has_delete,
+            "User with only view permission should not have delete permission on M2M inline"
+        )
+
+    def test_has_add_permission_with_change(self):
+        """User with change permission should have add permission on M2M inline."""
+        request = self.factory.get('/')
+        request.user = self.change_user
+
+        has_add = self.inline.has_add_permission(request, None)
+        self.assertTrue(
+            has_add,
+            "User with change permission should have add permission on M2M inline"
+        )
+
+    def test_has_change_permission_with_change(self):
+        """User with change permission should have change permission on M2M inline."""
+        request = self.factory.get('/')
+        request.user = self.change_user
+
+        has_change = self.inline.has_change_permission(request, None)
+        self.assertTrue(
+            has_change,
+            "User with change permission should have change permission on M2M inline"
+        )
+
+    def test_has_delete_permission_with_change(self):
+        """User with change permission should have delete permission on M2M inline."""
+        request = self.factory.get('/')
+        request.user = self.change_user
+
+        has_delete = self.inline.has_delete_permission(request, None)
+        self.assertTrue(
+            has_delete,
+            "User with change permission should have delete permission on M2M inline"
+        )
