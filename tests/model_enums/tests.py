@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,106 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class TemplateTests(SimpleTestCase):
+    """Test that enum choices are usable in templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_choices_class_not_called_in_templates(self):
+        """
+        Verify that enum choice classes have do_not_call_in_templates=True
+        and can be used in template comparisons without being called.
+        """
+        # Test with TextChoices
+        self.assertTrue(
+            getattr(YearInSchool, 'do_not_call_in_templates', False),
+            'YearInSchool should have do_not_call_in_templates=True'
+        )
+
+        # Test with IntegerChoices
+        self.assertTrue(
+            getattr(Suit, 'do_not_call_in_templates', False),
+            'Suit should have do_not_call_in_templates=True'
+        )
+
+        # Test with base Choices
+        self.assertTrue(
+            getattr(models.Choices, 'do_not_call_in_templates', False),
+            'Choices should have do_not_call_in_templates=True'
+        )
+
+    def test_textchoices_members_in_template_comparison(self):
+        """
+        Test that TextChoices enum members can be compared in templates.
+        """
+        context = Context({
+            'year': YearInSchool.FRESHMAN,
+            'YearInSchool': YearInSchool,
+        })
+
+        # Test equality comparison
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.FRESHMAN %}freshman{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'freshman')
+
+        # Test inequality
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.SENIOR %}senior{% else %}not senior{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'not senior')
+
+    def test_integerchoices_members_in_template_comparison(self):
+        """
+        Test that IntegerChoices enum members can be compared in templates.
+        """
+        context = Context({
+            'suit': Suit.DIAMOND,
+            'Suit': Suit,
+        })
+
+        # Test equality comparison
+        template = self.engine.from_string(
+            '{% if suit == Suit.DIAMOND %}diamond{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'diamond')
+
+        # Test inequality
+        template = self.engine.from_string(
+            '{% if suit == Suit.HEART %}heart{% else %}not heart{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'not heart')
+
+    def test_choices_class_attributes_accessible_in_templates(self):
+        """
+        Test that enum class attributes (like choices, labels, values)
+        are accessible in templates.
+        """
+        context = Context({'YearInSchool': YearInSchool})
+
+        # Test accessing class property 'names'
+        template = self.engine.from_string('{{ YearInSchool.names.0 }}')
+        self.assertEqual(template.render(context), 'FRESHMAN')
+
+        # Test accessing class property 'values'
+        template = self.engine.from_string('{{ YearInSchool.values.0 }}')
+        self.assertEqual(template.render(context), 'FR')
+
+    def test_choices_instance_value_in_template(self):
+        """
+        Test that enum instance values are rendered correctly in templates.
+        """
+        context = Context({'year': YearInSchool.FRESHMAN})
+
+        # When rendering an enum instance directly, it should show its value
+        template = self.engine.from_string('{{ year }}')
+        self.assertEqual(template.render(context), 'FR')
+
+        # Test accessing the label property
+        template = self.engine.from_string('{{ year.label }}')
+        self.assertEqual(template.render(context), 'Freshman')
