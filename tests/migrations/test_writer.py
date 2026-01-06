@@ -731,7 +731,11 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # The full qualified name should include the nested class path
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +751,30 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_inner_class_type_field(self):
+        """
+        Test serialization of types that are inner classes.
+        """
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        # Test that inner class field types are serialized correctly
+        inner_field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(inner_field)
+        # Should contain 'Outer.Inner', not just 'Inner'
+        self.assertIn('Outer.Inner', string)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested class references as field arguments.
+        """
+        class Outer:
+            class Inner:
+                pass
+
+        string, imports = MigrationWriter.serialize(Outer.Inner)
+        # Should use __qualname__ to include the full path
+        self.assertEqual(string, 'migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.Outer.Inner')
+        self.assertEqual(imports, {'import migrations.test_writer'})
