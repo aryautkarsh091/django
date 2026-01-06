@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,17 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_descriptor_field_accessible_only_via_instance(self):
+        """
+        Test that fields accessible only via instances (not via class) are
+        correctly validated. This mimics the behavior of django-positions
+        PositionField. Regression test for #30410.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ['number', 'order']
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

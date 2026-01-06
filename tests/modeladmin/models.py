@@ -2,6 +2,18 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class DescriptorField(models.IntegerField):
+    """
+    A field that mimics the behavior of django-positions PositionField.
+    It raises an exception when accessed on the model class rather than an instance.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # When accessed on the model class, raise an exception
+            raise AttributeError("DescriptorField is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -52,3 +64,9 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorModel(models.Model):
+    """Model with a descriptor field that raises AttributeError when accessed on the class."""
+    number = models.IntegerField(default=0)
+    order = DescriptorField(default=0)
