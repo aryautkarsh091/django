@@ -2916,3 +2916,133 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverwritesDefaultsTests(TestCase):
+    """
+    Tests that cleaned_data can overwrite fields with default values,
+    even when those fields are not in the POST data.
+    """
+
+    def test_cleaned_data_overrides_field_with_default_not_in_form(self):
+        """
+        Fields with defaults that are excluded from the form can be set
+        via cleaned_data in the form's clean() method.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)  # Exclude mode and category which have defaults
+
+            def clean(self):
+                # Set values for excluded fields that have defaults
+                self.cleaned_data['mode'] = 'de'
+                self.cleaned_data['category'] = 2
+                return self.cleaned_data
+
+        form = PubForm({'title': 'Test Publication'})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # The values from cleaned_data should override the model defaults
+        self.assertEqual(instance.mode, 'de')
+        self.assertEqual(instance.category, 2)
+        # Not the defaults
+        self.assertNotEqual(instance.mode, 'di')  # default is 'di'
+        self.assertNotEqual(instance.category, 3)  # default is 3
+
+    def test_cleaned_data_overrides_callable_default_not_in_form(self):
+        """
+        Callable defaults can also be overridden by cleaned_data.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                # Override the callable default for date_published
+                self.cleaned_data['date_published'] = datetime.date(2020, 1, 15)
+                return self.cleaned_data
+
+        form = PubForm({'title': 'Test'})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        self.assertEqual(instance.date_published, datetime.date(2020, 1, 15))
+        self.assertNotEqual(instance.date_published, datetime.date.today())
+
+    def test_field_in_form_with_default_still_uses_default_when_omitted(self):
+        """
+        Fields that ARE in the form but completely omitted from POST data
+        should still use the model's default value (backward compatibility).
+        """
+        class PubForm(forms.ModelForm):
+            # Make mode not required so it can be omitted
+            mode = forms.CharField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+        # mode field is in the form but completely missing from POST data
+        form = PubForm({'title': 'Test'})  # mode key not present at all
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        # Should use the model default since it was completely omitted
+        self.assertEqual(instance.mode, 'di')
+
+    def test_cleaned_data_overrides_with_clean_fieldname(self):
+        """
+        Values set in clean_<fieldname>() methods work when field is in form.
+        """
+        class PubForm(forms.ModelForm):
+            # Include mode in the form so clean_mode() gets called
+            mode = forms.CharField(required=False, widget=forms.HiddenInput())
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean_mode(self):
+                # Override whatever was in POST with our value
+                return 'de'
+
+            def clean(self):
+                # Also set category which is NOT in the form
+                self.cleaned_data['category'] = 1
+                return self.cleaned_data
+
+        form = PubForm({'title': 'Test', 'mode': ''})
+        self.assertTrue(form.is_valid())
+        instance = form.save(commit=False)
+        self.assertEqual(instance.mode, 'de')
+        self.assertEqual(instance.category, 1)
+
+    def test_cleaned_data_with_derived_field_value(self):
+        """
+        Test the use case where a field's value is derived from another field.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Derive category from mode
+                if cleaned_data.get('mode') == 'di':
+                    cleaned_data['category'] = 1  # Games
+                else:
+                    cleaned_data['category'] = 2  # Comics
+                return cleaned_data
+
+        # Test with 'di' mode
+        form1 = PubForm({'title': 'Test 1', 'mode': 'di'})
+        self.assertTrue(form1.is_valid())
+        instance1 = form1.save(commit=False)
+        self.assertEqual(instance1.category, 1)
+
+        # Test with 'de' mode
+        form2 = PubForm({'title': 'Test 2', 'mode': 'de'})
+        self.assertTrue(form2.is_valid())
+        instance2 = form2.save(commit=False)
+        self.assertEqual(instance2.category, 2)

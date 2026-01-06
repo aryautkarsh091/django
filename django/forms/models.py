@@ -39,16 +39,35 @@ def construct_instance(form, instance, fields=None, exclude=None):
     cleaned_data = form.cleaned_data
     file_field_list = []
     for f in opts.fields:
-        if not f.editable or isinstance(f, models.AutoField) \
-                or f.name not in cleaned_data:
+        if not f.editable or isinstance(f, models.AutoField):
             continue
+        # Check if field is in the allowed fields list.
+        # However, if the field is NOT in the form (was excluded from the form)
+        # but IS in cleaned_data (e.g., set via clean()), we should process it.
         if fields is not None and f.name not in fields:
-            continue
+            # If the field is not in form.fields AND is in cleaned_data,
+            # it was added programmatically (e.g., in clean() method), so use it.
+            # Otherwise, respect the fields restriction and skip it.
+            if f.name not in form.fields and f.name in cleaned_data:
+                # Field was excluded from form but added to cleaned_data - use it.
+                pass
+            else:
+                # Field restriction should be respected
+                continue
         if exclude and f.name in exclude:
             continue
-        # Leave defaults for fields that aren't in POST data, except for
-        # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
+        # If the field is not in cleaned_data, skip it.
+        if f.name not in cleaned_data:
+            continue
+        # If the field is not in the form (was excluded), but is in
+        # cleaned_data (e.g., added by clean()), always use cleaned_data.
+        # This allows overriding default values for excluded fields.
+        if f.name not in form.fields:
+            # Field was not rendered in form, use cleaned_data value.
+            pass
+        # If the field is in the form, has a default, and was omitted from
+        # POST data, leave it to use the model's default value.
+        elif (f.has_default() and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
             continue
         # Defer saving file-type fields until after the other fields, so a
