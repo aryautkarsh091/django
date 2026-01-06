@@ -139,6 +139,46 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_value_and_default(self):
+        """
+        When saving a model with an explicit pk value, even if the pk field
+        has a default, it should attempt UPDATE first (and then INSERT if
+        no row exists). Regression test for the issue where Django 3.0+
+        incorrectly forces INSERT for all instances with pk defaults,
+        ignoring explicit pk values.
+        """
+        # Create first instance
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        original_pk = obj1.uuid
+
+        # Create a new instance with explicit pk (same as existing)
+        obj2 = PrimaryKeyWithDefault(uuid=original_pk)
+
+        # This should UPDATE, not INSERT (which would fail with IntegrityError)
+        # With the bug, this attempts INSERT and fails
+        obj2.save()
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get(uuid=original_pk).uuid, original_pk)
+
+    def test_save_with_explicit_pk_new_object(self):
+        """
+        When saving a model with an explicit pk value that doesn't exist yet,
+        it should first attempt UPDATE (which doesn't find anything), then
+        INSERT.
+        """
+        import uuid
+        new_uuid = uuid.uuid4()
+
+        # Create instance with explicit pk that doesn't exist in DB
+        obj = PrimaryKeyWithDefault(uuid=new_uuid)
+        obj.save()
+
+        # Should have inserted successfully
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get(uuid=new_uuid).uuid, new_uuid)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
