@@ -1,8 +1,10 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
+from django.test import SimpleTestCase
 
 from .tests import AdminDocsSimpleTestCase
 
@@ -118,3 +120,90 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+
+    def test_named_group_with_trailing_content(self):
+        """Named groups with content after them should be replaced."""
+        tests = (
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', '^<a>/b/<c>/$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)$', '^<a>/b/<c>$'),
+            (r'^(?P<a>\w+)/b/(\w+)$', '^<a>/b/(\w+)$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_named_group_without_trailing_content(self):
+        """
+        Named groups at the end of a pattern without trailing content
+        should be replaced (issue #30736).
+        """
+        tests = (
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', 'entries/<pk>/relationships/<related_field>'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)', '^<a>/b/<c>'),
+            (r'(?P<single>\w+)', '<single>'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_named_group_with_nested_parentheses(self):
+        """Named groups with nested parentheses should be replaced."""
+        tests = (
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)$', '^<a>/b/<c>$'),
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', '^<a>/b/<c>ab'),
+            (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', '^<a>/b/<c>ab'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+
+class ReplaceUnnamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    Note: replace_unnamed_groups() is designed to be called AFTER
+    replace_named_groups() in the normal workflow, but these tests check
+    it in isolation to ensure it correctly handles unnamed groups.
+    """
+
+    def test_unnamed_group_with_trailing_content(self):
+        """Unnamed groups with content after them should be replaced."""
+        tests = (
+            (r'^a/b/(\w+)/$', '^a/b/<var>/$'),
+            (r'^a/b/(\w+)$', '^a/b/<var>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_unnamed_group_without_trailing_content(self):
+        """
+        Unnamed groups at the end of a pattern without trailing content
+        should be replaced (issue #30736).
+        """
+        tests = (
+            (r'entries/(\w+)/relationships/(\w+)', 'entries/<var>/relationships/<var>'),
+            (r'^a/b/(\w+)', '^a/b/<var>'),
+            (r'(\w+)', '<var>'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_unnamed_group_with_nested_parentheses(self):
+        """Unnamed groups with nested parentheses should be replaced."""
+        tests = (
+            (r'^a/b/((x|y)\w+)$', '^a/b/<var>$'),
+            (r'^a/b/((x|y)\w+)/$', '^a/b/<var>/$'),
+            # Multiple nested unnamed groups
+            (r'^a/((x|y)\w+)/((a|b)\d+)$', '^a/<var>/<var>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
