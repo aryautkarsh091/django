@@ -1410,8 +1410,10 @@ class SQLDeleteCompiler(SQLCompiler):
         return sum(self.query.alias_refcount[t] > 0 for t in self.query.alias_map) == 1
 
     def _as_sql(self, query):
+        # Ensure the query has an initial alias set up
+        delete_table = query.base_table or query.get_initial_alias()
         result = [
-            'DELETE FROM %s' % self.quote_name_unless_alias(query.base_table)
+            'DELETE FROM %s' % self.quote_name_unless_alias(delete_table)
         ]
         where, params = self.compile(query.where)
         if where:
@@ -1423,8 +1425,19 @@ class SQLDeleteCompiler(SQLCompiler):
         Create the SQL for this query. Return the SQL string and list of
         parameters.
         """
+        # Prefer the simple DELETE statement without subquery when:
+        # 1. There's only a single table (no joins)
+        # 2. The WHERE clause is empty (deleting all rows)
+        # single_alias returns True only when there's exactly 1 table with refcount > 0.
+        # It returns False when there are 0 or 2+ tables. We need to handle 0 separately.
         if self.single_alias:
             return self._as_sql(self.query)
+        # Check if we have no aliases yet (fresh query) or empty WHERE
+        has_where = self.query.where and self.query.where.children
+        if not has_where:
+            # No WHERE clause - use simple DELETE
+            return self._as_sql(self.query)
+        # Multiple tables with WHERE clause - use subquery for safety
         innerq = self.query.clone()
         innerq.__class__ = Query
         innerq.clear_select_clause()

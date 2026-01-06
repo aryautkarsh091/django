@@ -15,7 +15,11 @@ class SQLInsertCompiler(compiler.SQLInsertCompiler, SQLCompiler):
 
 class SQLDeleteCompiler(compiler.SQLDeleteCompiler, SQLCompiler):
     def as_sql(self):
-        if self.connection.features.update_can_self_select or self.single_alias:
+        # Check if WHERE clause exists and has any children/conditions
+        has_where = self.query.where and self.query.where.children
+        if (self.connection.features.update_can_self_select or
+            self.single_alias or
+            not has_where):
             return super().as_sql()
         # MySQL and MariaDB < 10.3.2 doesn't support deletion with a subquery
         # which is what the default implementation of SQLDeleteCompiler uses
