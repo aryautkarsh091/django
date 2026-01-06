@@ -32,7 +32,7 @@ from .models import (
     AuthorWithUniqueNameAndBirthday, Book, BookForeignObj, BookWeak,
     BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug, IntegerPK,
     Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest, TagUniqueRename,
-    Thing, UniqueTest, new_apps,
+    Thing, UniqueTest, UniqueIndexTest, new_apps,
 )
 
 
@@ -52,6 +52,7 @@ class SchemaTests(TransactionTestCase):
         AuthorWithDefaultHeight, AuthorWithEvenLongerName, Book, BookWeak,
         BookWithLongName, BookWithO2O, BookWithSlug, IntegerPK, Node, Note,
         Tag, TagIndexed, TagM2MTest, TagUniqueRename, Thing, UniqueTest,
+        UniqueIndexTest,
     ]
 
     # Utility functions
@@ -2183,6 +2184,58 @@ class SchemaTests(TransactionTestCase):
         # Alter it back
         with connection.schema_editor() as editor:
             editor.alter_index_together(Book, [['author', 'title']], [])
+
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Tests removing index_together when the same fields are in unique_together.
+        Regression test for #29030.
+        """
+        # Create the table with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(UniqueIndexTest)
+
+        # Get the initial constraints
+        constraints = self.get_constraints("schema_uniqueindextest")
+
+        # There should be both a unique constraint and an index on year, slug
+        unique_constraints = [
+            c for c in constraints.values()
+            if c['columns'] == ['year', 'slug'] and c['unique']
+        ]
+        indexes = [
+            c for c in constraints.values()
+            if c['columns'] == ['year', 'slug'] and c['index'] and not c['unique']
+        ]
+
+        # Should have 1 unique constraint and 1 non-unique index
+        self.assertEqual(len(unique_constraints), 1)
+        self.assertEqual(len(indexes), 1)
+
+        # Remove the index_together, keeping unique_together
+        # This should not raise ValueError
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                UniqueIndexTest,
+                [['year', 'slug']],
+                []
+            )
+
+        # Get constraints after removal
+        constraints = self.get_constraints("schema_uniqueindextest")
+
+        # Should still have the unique constraint but not the separate index
+        unique_constraints = [
+            c for c in constraints.values()
+            if c['columns'] == ['year', 'slug'] and c['unique']
+        ]
+        indexes = [
+            c for c in constraints.values()
+            if c['columns'] == ['year', 'slug'] and c['index'] and not c['unique']
+        ]
+
+        # Should still have 1 unique constraint, but 0 non-unique indexes
+        self.assertEqual(len(unique_constraints), 1)
+        self.assertEqual(len(indexes), 0)
 
     def test_create_index_together(self):
         """

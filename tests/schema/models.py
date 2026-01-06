@@ -226,6 +226,16 @@ class UniqueTest(models.Model):
         unique_together = ["year", "slug"]
 
 
+class UniqueIndexTest(models.Model):
+    year = models.IntegerField()
+    slug = models.SlugField(unique=False)
+
+    class Meta:
+        apps = new_apps
+        unique_together = ["year", "slug"]
+        index_together = ["year", "slug"]
+
+
 class Node(models.Model):
     node_id = models.AutoField(primary_key=True)
     parent = models.ForeignKey('self', models.CASCADE, null=True, blank=True)
