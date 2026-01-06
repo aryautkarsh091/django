@@ -87,3 +87,21 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        """
+        Test that Count with distinct=True and Case produces valid SQL.
+
+        This is a regression test for a bug where COUNT(DISTINCT...) with a
+        Case expression would generate invalid SQL: COUNT(DISTINCTCASE WHEN ...)
+        missing a space between DISTINCT and CASE.
+        """
+        # Count distinct friend IDs where age is 60
+        agg = Count(
+            Case(When(friends__age=60, then=F('friends__id'))),
+            distinct=True
+        )
+        # Only a1 has a friend with age=60 (a2)
+        # When querying all authors, we get the relationship from a1 to a2
+        result = Author.objects.aggregate(count=agg)
+        self.assertEqual(result['count'], 1)
