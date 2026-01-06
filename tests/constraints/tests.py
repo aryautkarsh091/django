@@ -3,7 +3,7 @@ from django.db import IntegrityError, connection, models
 from django.db.models.constraints import BaseConstraint
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
-from .models import Product
+from .models import Product, TestConstraintModel
 
 
 def get_constraints(table):
@@ -78,6 +78,71 @@ class CheckConstraintTests(TestCase):
         constraints = get_constraints(Product._meta.db_table)
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
+
+    def test_check_constraint_with_or_operator_no_table_prefix(self):
+        """
+        Test that CheckConstraint with OR operator doesn't generate
+        fully qualified column names (table.column) in the SQL.
+        """
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        constraint = models.CheckConstraint(
+            check=models.Q(flag__exact=True, field_1__isnull=False) |
+                  models.Q(flag__exact=False),
+            name='field_1_has_value_if_flag_set'
+        )
+
+        # Build the where clause
+        query = Query(model=TestConstraintModel)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table-qualified column names
+        # like "tablename"."column" or table_alias.column
+        # It should only contain unqualified column names like "column"
+        # Remove quoted column names and check if there are any dots remaining
+        test_sql = sql.replace('"flag"', 'FLAG').replace('"field_1"', 'FIELD1')
+        test_sql = test_sql.replace('`flag`', 'FLAG').replace('`field_1`', 'FIELD1')
+
+        self.assertNotIn('.', test_sql,
+                       msg=f"CheckConstraint SQL should not contain table-qualified column names. Got: {sql}")
+
+        # Verify the SQL contains the expected column names
+        self.assertIn('flag', sql.lower())
+        self.assertIn('field_1', sql.lower())
+
+    def test_check_constraint_with_nested_q_no_table_prefix(self):
+        """
+        Test that CheckConstraint with various levels of nested Q objects
+        doesn't generate fully qualified column names.
+        """
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        # Test with deeply nested Q objects
+        constraint = models.CheckConstraint(
+            check=models.Q(
+                models.Q(flag__exact=True) & models.Q(field_1__isnull=False)
+            ) | models.Q(
+                models.Q(flag__exact=False)
+            ),
+            name='nested_check'
+        )
+
+        # Build the where clause
+        query = Query(model=TestConstraintModel)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # Remove quoted column names and check if there are any dots remaining
+        test_sql = sql.replace('"flag"', 'FLAG').replace('"field_1"', 'FIELD1')
+        test_sql = test_sql.replace('`flag`', 'FLAG').replace('`field_1`', 'FIELD1')
+
+        self.assertNotIn('.', test_sql,
+                       msg=f"CheckConstraint SQL should not contain table-qualified column names. Got: {sql}")
 
 
 class UniqueConstraintTests(TestCase):
