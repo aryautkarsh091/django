@@ -459,6 +459,24 @@ class ModelAdminTests(TestCase):
         # Without the override this would be ForeignKeyRawIdWidget.
         self.assertIsInstance(band_widget, Select)
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget parameter in formfield_for_manytomany() can be overridden.
+        """
+        class SongAdmin(ModelAdmin):
+            raw_id_fields = ('featuring',)
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'featuring':
+                    kwargs['widget'] = Select
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        form = ma.get_form(request)()
+        # Without the override this would be ManyToManyRawIdWidget.
+        # The widget is not wrapped since it's in raw_id_fields but we override it.
+        self.assertIsInstance(form.fields['featuring'].widget, Select)
+
     def test_queryset_override(self):
         # If the queryset of a ModelChoiceField in a custom form is overridden,
         # RelatedFieldWidgetWrapper doesn't mess that up.
