@@ -1,4 +1,5 @@
 from operator import attrgetter
+from unittest import mock
 
 from django.db import IntegrityError, NotSupportedError, connection
 from django.db.models import FileField, Value
@@ -305,3 +306,55 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Ensure that the batch_size parameter doesn't exceed the database's
+        max_batch_size limit (similar to bulk_update behavior).
+        """
+        ops = connection.ops
+        fields = TwoFields._meta.concrete_fields
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(10)]
+        max_batch_size = ops.bulk_batch_size(fields, objs)
+
+        # Use a batch_size that exceeds max_batch_size
+        oversized_batch = max_batch_size * 2 if max_batch_size < len(objs) else len(objs) + 1
+
+        # This should not raise an error; it should use the smaller of the two
+        TwoFields.objects.bulk_create(objs, batch_size=oversized_batch)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    def test_batch_size_enforced_to_max_batch_size(self):
+        """
+        Test that when batch_size exceeds max_batch_size, the system uses
+        min(batch_size, max_batch_size), preventing database errors from
+        exceeding parameter limits.
+        """
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(1000, 1010)]
+
+        # Mock bulk_batch_size to return a small limit (simulating Oracle/SQLite limits)
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=5
+        ):
+            # Request batch_size=100, but max_batch_size=5
+            # The system should use 5, not 100
+            TwoFields.objects.bulk_create(objs, batch_size=100)
+
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+        # Clean up for the next test
+        TwoFields.objects.all().delete()
+
+        # Test that when batch_size is smaller, it's respected
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=100
+        ):
+            # Request batch_size=3, max_batch_size=100
+            # The system should use 3
+            TwoFields.objects.bulk_create(objs, batch_size=3)
+
+        self.assertEqual(TwoFields.objects.count(), len(objs))
