@@ -1494,6 +1494,50 @@ class Queries4Tests(TestCase):
         CategoryItem.objects.create(category=c1)
         self.assertSequenceEqual(SimpleCategory.objects.order_by('categoryitem', 'pk'), [c1, c2, c1])
 
+    def test_order_by_self_referential_fk_id(self):
+        """
+        Ordering by a self-referential foreign key's _id field should not
+        trigger the model's default ordering or create unnecessary joins.
+        Refs #_______ (ticket number to be added)
+        """
+        # Use existing Tag model which has self-referential FK 'parent' and ordering = ['name']
+        # Create tags with specific parent_id values to test ordering
+        tag1 = Tag.objects.create(name='c', parent=None)
+        tag2 = Tag.objects.create(name='b', parent=tag1)
+        tag3 = Tag.objects.create(name='a', parent=tag1)
+
+        # Test 1: order_by('parent_id') should order by the FK column value
+        # without applying Tag's default ordering and without extra joins
+        qs = Note.objects.filter(tag__in=[tag1, tag2, tag3]).order_by('tag__parent_id')
+        query_str = str(qs.query)
+
+        # Should not have LEFT OUTER JOIN to tag table for ordering
+        # (one INNER JOIN is expected for the filter, but not a second one for ordering)
+        self.assertEqual(query_str.count('JOIN'), 1,
+            "Should only have one join (for filter), not an extra join for ordering")
+
+        # Should order by the parent_id column directly (ASC)
+        self.assertIn('ORDER BY', query_str)
+        # The ordering should be on the parent_id column, not on a joined table
+        self.assertRegex(query_str, r'ORDER BY.*"parent_id" ASC')
+
+        # Test 2: order_by('-parent_id') should order descending
+        qs_desc = Note.objects.filter(tag__in=[tag1, tag2, tag3]).order_by('-tag__parent_id')
+        query_str_desc = str(qs_desc.query)
+        self.assertRegex(query_str_desc, r'ORDER BY.*"parent_id" DESC')
+
+        # Test 3: Verify the actual data ordering is correct
+        # Create notes linked to tags
+        n1 = Note.objects.create(note='note1', misc='misc1', tag=tag1)  # parent_id=NULL
+        n2 = Note.objects.create(note='note2', misc='misc2', tag=tag2)  # parent_id=tag1.id
+        n3 = Note.objects.create(note='note3', misc='misc3', tag=tag3)  # parent_id=tag1.id
+
+        # Order by tag__parent_id ascending - NULL values first, then tag1.id
+        result_asc = list(Note.objects.filter(id__in=[n1.id, n2.id, n3.id]).order_by('tag__parent_id'))
+        self.assertEqual(result_asc[0], n1)  # NULL parent_id comes first
+        # n2 and n3 both have parent_id=tag1.id, their order relative to each other is undefined
+        self.assertEqual(set(result_asc[1:]), {n2, n3})
+
     def test_filter_reverse_non_integer_pk(self):
         date_obj = DateTimePK.objects.create()
         extra_obj = ExtraInfo.objects.create(info='extra', date=date_obj)
