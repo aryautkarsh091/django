@@ -254,6 +254,53 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group(self):
+        """
+        call_command() should work with required mutually exclusive groups.
+        """
+        out = StringIO()
+        # Test passing shop_id via kwargs
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id', out.getvalue())
+
+        out = StringIO()
+        # Test passing shop_name via kwargs
+        management.call_command('mutually_exclusive', shop_name='test_shop', stdout=out)
+        self.assertIn('shop_name', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_string_args(self):
+        """
+        call_command() should work with required mutually exclusive groups
+        when passed as string arguments.
+        """
+        out = StringIO()
+        # Test passing shop_id as string arg
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id', out.getvalue())
+
+        out = StringIO()
+        # Test passing shop_name as string arg
+        management.call_command('mutually_exclusive', '--shop=test_shop', stdout=out)
+        self.assertIn('shop_name', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_no_args(self):
+        """
+        call_command() should raise an error when required mutually exclusive
+        group arguments are not provided.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive')
+
+    def test_call_command_with_required_mutually_exclusive_group_both_args(self):
+        """
+        call_command() should raise an error when both mutually exclusive
+        options are provided.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test_shop')
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
