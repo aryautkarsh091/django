@@ -225,3 +225,53 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_multiple_models_with_values_list_and_order(self):
+        """
+        Test that composed queries can change the list of columns when
+        values()/values_list() is evaluated multiple times.
+        Regression test for a bug where the second call to values_list()
+        would return the same columns as the first call.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with two columns
+        result1 = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('a', 2))
+        # Second call with one column - should return (2,), not ('a', 2)
+        result2 = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result2, (2,))
+        # Third call with different column
+        result3 = qs1.union(qs1).values_list('name').get()
+        self.assertEqual(result3, ('a',))
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_values_list_and_order(self):
+        """
+        Test that intersection queries can change the list of columns when
+        values_list() is evaluated multiple times.
+        """
+        ReservedName.objects.create(name='b', order=3)
+        qs1 = ReservedName.objects.all()
+        # First call with two columns
+        result1 = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result1, ('b', 3))
+        # Second call with one column
+        result2 = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result2, (3,))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_values_list_and_order(self):
+        """
+        Test that difference queries can change the list of columns when
+        values_list() is evaluated multiple times.
+        """
+        ReservedName.objects.create(name='c', order=4)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        # First call with two columns
+        result1 = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result1, ('c', 4))
+        # Second call with one column
+        result2 = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result2, (4,))

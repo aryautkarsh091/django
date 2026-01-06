@@ -425,7 +425,14 @@ class SQLCompiler:
                 # If the columns list is limited, then all combined queries
                 # must have the same columns list. Set the selects defined on
                 # the query on all combined queries, if not already set.
-                if not compiler.query.values_select and self.query.values_select:
+                # Only update if values differ to allow changing column list
+                # on subsequent evaluations (e.g., multiple values_list() calls).
+                if self.query.values_select and (
+                    not compiler.query.values_select or (
+                        compiler.query.values_select != self.query.values_select and
+                        compiler.query.model == self.query.model
+                    )
+                ):
                     compiler.query.set_values((
                         *self.query.extra_select,
                         *self.query.values_select,
