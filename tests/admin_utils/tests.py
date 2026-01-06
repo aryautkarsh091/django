@@ -197,6 +197,44 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12,345')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('string', '"string"'),
+            (123, '123'),
+            (12.5, '12.5'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, 'null'),
+        ]
+        for value, expected_display in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_display)
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with custom encoder is properly used for display.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, datetime):
+                    return obj.isoformat()
+                return super().default(obj)
+
+        # Test with a datetime value using custom encoder
+        field = models.JSONField(encoder=CustomEncoder)
+        dt = datetime(2024, 1, 15, 10, 30, 0)
+        display_value = display_for_field(dt, field, self.empty_value)
+        self.assertEqual(display_value, '"2024-01-15T10:30:00"')
+
     def test_list_display_for_value(self):
         display_value = display_for_value([1, 2, 3], self.empty_value)
         self.assertEqual(display_value, '1, 2, 3')
