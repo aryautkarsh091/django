@@ -1,3 +1,5 @@
+import datetime
+import decimal
 import uuid
 
 from django.conf import settings
@@ -313,6 +315,17 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_uuidfield_value(self, value, expression, connection):
         if value is not None:
             value = uuid.UUID(value)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL returns a Decimal from TIMESTAMPADD or duration arithmetic
+            # The value is in microseconds
+            if isinstance(value, decimal.Decimal):
+                # Convert decimal microseconds to integer
+                value = int(value)
+            if isinstance(value, int):
+                return datetime.timedelta(0, 0, value)
         return value
 
     def binary_placeholder_sql(self, value):

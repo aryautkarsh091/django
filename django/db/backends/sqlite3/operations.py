@@ -321,6 +321,21 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_booleanfield_value(self, value, expression, connection):
         return bool(value) if value in (1, 0) else value
 
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # Value can be either:
+            # - An integer (microseconds) from a direct field read
+            # - A string from duration arithmetic (e.g., "1 day, 0:00:00")
+            # - Already a timedelta object
+            if isinstance(value, datetime.timedelta):
+                return value
+            elif isinstance(value, int):
+                return datetime.timedelta(0, 0, value)
+            else:
+                # Parse the string returned by duration arithmetic
+                from django.utils.dateparse import parse_duration
+                return parse_duration(value)
+
     def bulk_insert_sql(self, fields, placeholder_rows):
         return " UNION ALL ".join(
             "SELECT %s" % ", ".join(row)
