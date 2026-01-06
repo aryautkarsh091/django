@@ -1040,6 +1040,50 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cache_key_culling_result(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql returns no rows.
+        This can happen in race conditions where entries are deleted between
+        checking the count and executing the culling query.
+        Regression test for issue where 'NoneType' object is not subscriptable
+        error would occur in _cull() method.
+        """
+        from unittest.mock import patch
+        from django.core.cache.backends.db import DatabaseCache
+
+        # Set up a cache that will trigger culling
+        cull_cache = caches['cull']
+
+        # Fill the cache beyond max_entries to trigger culling
+        for i in range(35):
+            cull_cache.set(f'key{i}', f'value{i}', 1000)
+
+        # Mock cursor.fetchone to return None when cache_key_culling_sql is called
+        # (simulating cache_key_culling_sql returning no rows due to race condition)
+        original_cull = DatabaseCache._cull
+
+        def mock_cull(self, db, cursor, now):
+            # Store the original fetchone method
+            original_fetchone = cursor.fetchone
+            call_count = [0]
+
+            def mock_fetchone():
+                call_count[0] += 1
+                result = original_fetchone()
+                # Return None on the third call (after COUNT and cache_key_culling_sql)
+                # This simulates the scenario where cache entries are deleted between
+                # the COUNT query and the cache_key_culling_sql query
+                if call_count[0] == 3:
+                    return None
+                return result
+
+            cursor.fetchone = mock_fetchone
+            original_cull(self, db, cursor, now)
+
+        with patch.object(DatabaseCache, '_cull', mock_cull):
+            # This should not crash even though cache_key_culling_sql returns no rows
+            cull_cache.set('trigger_cull', 'value', 1000)
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
