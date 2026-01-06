@@ -233,6 +233,9 @@ class HttpResponseBase:
             return bytes(value)
         if isinstance(value, str):
             return bytes(value.encode(self.charset))
+        # Handle memoryview and bytearray objects.
+        if isinstance(value, (memoryview, bytearray)):
+            return bytes(value)
         # Handle non-string types.
         return str(value).encode(self.charset)
 
@@ -309,7 +312,9 @@ class HttpResponse(HttpResponseBase):
     @content.setter
     def content(self, value):
         # Consume iterators upon assignment to allow repeated iteration.
-        if hasattr(value, '__iter__') and not isinstance(value, (bytes, str)):
+        # Don't iterate on strings or bytes-like objects (bytes, memoryview,
+        # bytearray), as iteration would yield individual integers.
+        if hasattr(value, '__iter__') and not isinstance(value, (bytes, str, memoryview, bytearray)):
             content = b''.join(self.make_bytes(chunk) for chunk in value)
             if hasattr(value, 'close'):
                 try:
