@@ -191,6 +191,26 @@ class LazyObjectTestCase(TestCase):
             original_list
         )
 
+    def test_int_conversion(self):
+        # Test int() conversion on LazyObject
+        lazy_int = self.lazy_wrap(42)
+        self.assertEqual(int(lazy_int), 42)
+        self.assertIsInstance(int(lazy_int), int)
+
+        # Test with float that can be converted to int
+        lazy_float = self.lazy_wrap(3.14)
+        self.assertEqual(int(lazy_float), 3)
+
+    def test_float_conversion(self):
+        # Test float() conversion on LazyObject
+        lazy_float = self.lazy_wrap(3.14)
+        self.assertEqual(float(lazy_float), 3.14)
+        self.assertIsInstance(float(lazy_float), float)
+
+        # Test with int that can be converted to float
+        lazy_int = self.lazy_wrap(42)
+        self.assertEqual(float(lazy_int), 42.0)
+
     def test_pickle(self):
         # See ticket #16563
         obj = self.lazy_wrap(Foo())
@@ -366,6 +386,34 @@ class SimpleLazyObjectTestCase(LazyObjectTestCase):
         self.assertNotIn(6, lazy_set)
         self.assertEqual(len(lazy_list), 5)
         self.assertEqual(len(lazy_set), 4)
+
+    def test_int_conversion(self):
+        # Test int() conversion on SimpleLazyObject
+        lazy_int = SimpleLazyObject(lambda: 42)
+        self.assertEqual(int(lazy_int), 42)
+        self.assertIsInstance(int(lazy_int), int)
+
+        # Test with string that can be converted to int
+        lazy_str_int = SimpleLazyObject(lambda: '123')
+        self.assertEqual(int(lazy_str_int), 123)
+
+        # Test with float that can be converted to int
+        lazy_float_int = SimpleLazyObject(lambda: 3.14)
+        self.assertEqual(int(lazy_float_int), 3)
+
+    def test_float_conversion(self):
+        # Test float() conversion on SimpleLazyObject
+        lazy_float = SimpleLazyObject(lambda: 3.14)
+        self.assertEqual(float(lazy_float), 3.14)
+        self.assertIsInstance(float(lazy_float), float)
+
+        # Test with int that can be converted to float
+        lazy_int_float = SimpleLazyObject(lambda: 42)
+        self.assertEqual(float(lazy_int_float), 42.0)
+
+        # Test with string that can be converted to float
+        lazy_str_float = SimpleLazyObject(lambda: '2.718')
+        self.assertEqual(float(lazy_str_float), 2.718)
 
 
 class BaseBaz:
