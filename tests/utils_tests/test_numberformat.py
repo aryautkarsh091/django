@@ -94,7 +94,8 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            # Extremely small numbers that round to zero should return '0.000' not scientific notation
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
@@ -111,3 +112,33 @@ class TestNumberFormat(SimpleTestCase):
 
         price = EuroDecimal('1.23')
         self.assertEqual(nformat(price, ','), '€ 1,23')
+
+    def test_small_decimal_with_decimal_pos(self):
+        """
+        Test that extremely small decimals return zero with decimal_pos
+        instead of exponential notation when they round to zero.
+        """
+        # Numbers that round to zero should return '0.00', not scientific notation
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-999'), '.', decimal_pos=5), '0.00000')
+        self.assertEqual(nformat(Decimal('4.9e-201'), '.', decimal_pos=2), '0.00')
+
+        # Numbers that don't round to zero should still use scientific notation
+        # when they exceed the 200-digit cutoff.
+        # Use a large number (not small) that exceeds the cutoff.
+        large_num = '1' + '0' * 200 + '.5'  # 1.00...0.5 with 201+ digits
+        self.assertEqual(nformat(Decimal(large_num), '.', decimal_pos=2), '1.00e+200')
+
+        # Negative numbers should also work correctly
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('-1e-201'), '.', decimal_pos=2), '0.00')
+
+        # Different decimal_pos values
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=8), '0.00000000')
+
+        # Edge case: exactly at the rounding threshold
+        # 4.9e-3 should round to 0.00 with decimal_pos=2
+        self.assertEqual(nformat(Decimal('4.9e-3'), '.', decimal_pos=2), '0.00')

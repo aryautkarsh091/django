@@ -31,14 +31,54 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
         # scientific notation to avoid high memory usage in {:f}'.format().
         _, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
-            number = '{:e}'.format(number)
-            coefficient, exponent = number.split('e')
-            # Format the coefficient.
-            coefficient = format(
-                coefficient, decimal_sep, decimal_pos, grouping,
-                thousand_sep, force_grouping, use_l10n,
-            )
-            return '{}e{}'.format(coefficient, exponent)
+            # If decimal_pos is specified, check if the number would round to zero.
+            # If so, format it as zero instead of using scientific notation.
+            if decimal_pos is not None:
+                # Check if abs(number) < 0.5 * 10^(-decimal_pos), which would round to zero.
+                # For very small numbers, comparing exponents is more efficient than quantize().
+                if exponent < 0:  # number is less than 1
+                    # For a number to round to zero with decimal_pos precision,
+                    # it must be smaller than 5 * 10^(-(decimal_pos+1))
+                    # This means the most significant digit must be at position -(decimal_pos+1) or smaller,
+                    # and if at exactly -(decimal_pos+1), the digit must be < 5
+                    num_digits = len(digits)
+                    # Position of the most significant digit (1-indexed from decimal point)
+                    most_sig_digit_pos = -exponent - num_digits + 1
+                    # If the most significant digit is beyond decimal_pos, it rounds to zero
+                    if most_sig_digit_pos > decimal_pos:
+                        str_number = '{:f}'.format(Decimal(0))
+                    elif most_sig_digit_pos == decimal_pos + 1 and digits[0] < 5:
+                        # Right at the rounding boundary, check if first digit is less than 5
+                        str_number = '{:f}'.format(Decimal(0))
+                    else:
+                        # The number doesn't round to zero, use scientific notation.
+                        number = '{:e}'.format(number)
+                        coefficient, exponent = number.split('e')
+                        # Format the coefficient.
+                        coefficient = format(
+                            coefficient, decimal_sep, decimal_pos, grouping,
+                            thousand_sep, force_grouping, use_l10n,
+                        )
+                        return '{}e{}'.format(coefficient, exponent)
+                else:
+                    # Positive exponent means the number is >= 1, can't round to zero
+                    number = '{:e}'.format(number)
+                    coefficient, exponent = number.split('e')
+                    # Format the coefficient.
+                    coefficient = format(
+                        coefficient, decimal_sep, decimal_pos, grouping,
+                        thousand_sep, force_grouping, use_l10n,
+                    )
+                    return '{}e{}'.format(coefficient, exponent)
+            else:
+                number = '{:e}'.format(number)
+                coefficient, exponent = number.split('e')
+                # Format the coefficient.
+                coefficient = format(
+                    coefficient, decimal_sep, decimal_pos, grouping,
+                    thousand_sep, force_grouping, use_l10n,
+                )
+                return '{}e{}'.format(coefficient, exponent)
         else:
             str_number = '{:f}'.format(number)
     else:
