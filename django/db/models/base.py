@@ -1708,9 +1708,18 @@ class Model(metaclass=ModelBase):
             fld = None
             for part in field.split(LOOKUP_SEP):
                 try:
-                    fld = _cls._meta.get_field(part)
-                    if fld.is_relation:
-                        _cls = fld.get_path_info()[-1].to_opts.model
+                    # pk is always a valid field but is an alias and won't be
+                    # found by opts.get_field. So skip pk validation.
+                    if part == 'pk':
+                        fld = _cls._meta.pk
+                        # pk can refer to a foreign key relation, so check if
+                        # the field is a relation.
+                        if fld.is_relation:
+                            _cls = fld.get_path_info()[-1].to_opts.model
+                    else:
+                        fld = _cls._meta.get_field(part)
+                        if fld.is_relation:
+                            _cls = fld.get_path_info()[-1].to_opts.model
                 except (FieldDoesNotExist, AttributeError):
                     if fld is None or fld.get_transform(part) is None:
                         errors.append(
