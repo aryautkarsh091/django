@@ -2391,6 +2391,84 @@ class AutodetectorTests(TestCase):
         self.assertOperationTypes(changes, 'testapp', 0, ["AddField", "AddField"])
         self.assertOperationAttributes(changes, 'testapp', 0, 0)
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        Changing a field to a ForeignKey should add a dependency on the
+        related model's app, especially when changing from UUIDField to
+        ForeignKey.
+        """
+        # Before: App1 has a UUIDField, App2 exists
+        app1_before = ModelState('app1', 'App1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("app2_id", models.UUIDField(null=True, blank=True)),
+        ])
+        app2 = ModelState('app2', 'App2', [
+            ("id", models.UUIDField(primary_key=True)),
+            ("text", models.CharField(max_length=100)),
+        ])
+        # After: App1's UUIDField is changed to ForeignKey
+        app1_after = ModelState('app1', 'App1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("app2_id", models.ForeignKey('app2.App2', models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes([app1_before, app2], [app1_after, app2])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'app1', 0, 0, name='app2_id')
+        # The migration should have a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        Changing a field to a ForeignKey that references the same app should
+        not add a self-dependency.
+        """
+        # Before: App1 has a UUIDField
+        app1_before = ModelState('app1', 'App1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("parent_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # After: App1's UUIDField is changed to a self-referencing ForeignKey
+        app1_after = ModelState('app1', 'App1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("parent_id", models.ForeignKey('app1.App1', models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes([app1_before], [app1_after])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'app1', 0, 0, name='parent_id')
+        # Should have no external dependencies (self-references don't require dependencies)
+        self.assertMigrationDependencies(changes, 'app1', 0, [])
+
+    def test_alter_field_to_m2m_dependency_other_app(self):
+        """
+        Changing a field to a ManyToManyField should also add dependencies
+        on the related model's app.
+        """
+        # Before: App1 has a TextField
+        app1_before = ModelState('app1', 'App1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("tags", models.TextField(blank=True)),
+        ])
+        app2 = ModelState('app2', 'Tag', [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=50)),
+        ])
+        # After: App1's TextField is changed to ManyToManyField
+        app1_after = ModelState('app1', 'App1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("tags", models.ManyToManyField('app2.Tag', blank=True)),
+        ])
+        changes = self.get_changes([app1_before, app2], [app1_after, app2])
+        # This should generate RemoveField and AddField operations
+        # because we can't alter between m2m and concrete fields
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ['RemoveField', 'AddField'])
+        # The AddField operation should have a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
     def test_mti_inheritance_model_removal(self):
         Animal = ModelState('app', 'Animal', [
             ("id", models.AutoField(primary_key=True)),
