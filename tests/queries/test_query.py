@@ -113,3 +113,41 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_list_type_preservation(self):
+        """
+        Regression test for #30687.
+        Query.resolve_lookup_value() should preserve the type of input
+        iterables (list vs tuple) to support fields like PickledField
+        that are sensitive to exact type matching.
+        """
+        query = Query(Author)
+
+        # Test that list type is preserved
+        list_value = [1, 2, 3]
+        result = query.resolve_lookup_value(
+            list_value, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, list_value)
+
+        # Test that tuple type is preserved
+        tuple_value = (1, 2, 3)
+        result = query.resolve_lookup_value(
+            tuple_value, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, tuple_value)
+
+        # Test nested list with F() expressions
+        nested_list = [1, F('num'), 3]
+        result = query.resolve_lookup_value(
+            nested_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0], 1)
+        # F() expressions get resolved but list type is preserved
+        from django.db.models.expressions import Col
+        self.assertIsInstance(result[1], Col)
+        self.assertEqual(result[2], 3)
