@@ -251,6 +251,33 @@ class ModelBackendTest(BaseModelBackendTest, TestCase):
         self.user.save()
         self.assertIsNone(authenticate(**self.user_credentials))
 
+    def test_authenticate_with_none_username(self):
+        """
+        ModelBackend.authenticate() returns early when username is None to
+        avoid making a database query.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_with_none_password(self):
+        """
+        ModelBackend.authenticate() returns early when password is None to
+        avoid making a database query and running the password hasher.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username='test', password=None))
+
+    def test_authenticate_with_both_none(self):
+        """
+        ModelBackend.authenticate() returns early when both username and
+        password are None to avoid making a database query.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password=None))
+
     @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithoutIsActiveField')
     def test_authenticate_user_without_is_active_field(self):
         """
@@ -629,6 +656,25 @@ class SkippedBackend:
         pass
 
 
+class AlternativeBackend:
+    """
+    A backend that authenticates using a token instead of username/password.
+    """
+    def authenticate(self, request, token=None):
+        if token == 'valid_token':
+            try:
+                return User.objects.get(username='test')
+            except User.DoesNotExist:
+                return None
+        return None
+
+    def get_user(self, user_id):
+        try:
+            return User.objects.get(pk=user_id)
+        except User.DoesNotExist:
+            return None
+
+
 class AuthenticateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -650,6 +696,22 @@ class AuthenticateTests(TestCase):
         credentials as arguments.
         """
         self.assertEqual(authenticate(username='test', password='test'), self.user1)
+
+    @override_settings(AUTHENTICATION_BACKENDS=(
+        'django.contrib.auth.backends.ModelBackend',
+        'auth_tests.test_auth_backends.AlternativeBackend',
+    ))
+    def test_authenticate_with_alternative_backend_doesnt_query(self):
+        """
+        When authenticating with credentials for an alternative backend (not
+        ModelBackend), ModelBackend.authenticate() shouldn't make a database
+        query or run the password hasher.
+        """
+        with self.assertNumQueries(1):  # Only the AlternativeBackend query
+            # Authenticate with token - ModelBackend should return early
+            # without querying the database
+            user = authenticate(token='valid_token')
+            self.assertEqual(user, self.user1)
 
 
 class ImproperlyConfiguredUserModelTest(TestCase):
