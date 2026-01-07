@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OneModel, OrderedByFArticle, Reference,
+    TwoModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,73 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_self_referencing_foreign_key_ordering(self):
+        """
+        Test that ordering by a self-referencing foreign key's _id field
+        doesn't incorrectly apply the related model's default ordering.
+        Regression test for ticket with self-referencing FK.
+        """
+        # Create OneModel instances
+        root1 = OneModel.objects.create(id=1, root=None, oneval=1)
+        root2 = OneModel.objects.create(id=2, root=None, oneval=2)
+        child1 = OneModel.objects.create(id=3, root=root1, oneval=1)
+        child2 = OneModel.objects.create(id=4, root=root2, oneval=2)
+
+        # Create TwoModel instances pointing to these
+        two1 = TwoModel.objects.create(record=child1, twoval=10)
+        two2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        # Test ordering by record__root_id
+        qs = TwoModel.objects.filter(record__oneval__in=[1, 2])
+        qs = qs.order_by("record__root_id")
+
+        # Get the SQL query
+        sql = str(qs.query)
+
+        # The query should:
+        # 1. Order by ASC (ascending), not DESC (descending)
+        # 2. Not create an unnecessary extra join (should have only 1 INNER JOIN)
+        # 3. Order directly by the root_id column
+
+        # Check that it orders ascending (ASC is implicit or explicit)
+        # The issue is that it was ordering DESC due to OneModel's ordering
+        self.assertNotIn('ORDER BY T3."id" DESC', sql)
+
+        # Check that it doesn't create unnecessary LEFT OUTER JOIN
+        self.assertNotIn('LEFT OUTER JOIN', sql)
+
+        # Check results - should be ordered by root_id ascending (1, 2)
+        result_list = list(qs)
+        self.assertEqual(result_list[0], two1)  # root_id=1
+        self.assertEqual(result_list[1], two2)  # root_id=2
+
+        # Test with explicit descending order
+        qs_desc = TwoModel.objects.filter(record__oneval__in=[1, 2])
+        qs_desc = qs_desc.order_by("-record__root_id")
+
+        # Should order descending and not have extra joins
+        result_list_desc = list(qs_desc)
+        self.assertEqual(result_list_desc[0], two2)  # root_id=2
+        self.assertEqual(result_list_desc[1], two1)  # root_id=1
+
+        # Test that ordering by the FK field name (not _id) still works
+        # This should use the related model's ordering
+        qs_fk = TwoModel.objects.filter(record__oneval__in=[1, 2])
+        qs_fk = qs_fk.order_by("record__root")
+        result_list_fk = list(qs_fk)
+        # Since OneModel has ordering = ("-id",), ordering by root should
+        # result in the default descending order by root's id
+        self.assertEqual(len(result_list_fk), 2)
+
+        # Test that record__root__id (full path) still works correctly
+        qs_full = TwoModel.objects.filter(record__oneval__in=[1, 2])
+        qs_full = qs_full.order_by("record__root__id")
+        result_list_full = list(qs_full)
+        # This should order by the root's id in ascending order
+        self.assertEqual(result_list_full[0], two1)  # root.id=1
+        self.assertEqual(result_list_full[1], two2)  # root.id=2
+
+        # Verify the full path doesn't create unnecessary joins
+        sql_full = str(qs_full.query)
+        self.assertNotIn('LEFT OUTER JOIN', sql_full)
