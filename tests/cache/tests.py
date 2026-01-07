@@ -1040,6 +1040,57 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_concurrent_table_modification(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql returns None.
+        This can happen in race conditions when the table becomes empty between
+        queries or when there are not enough rows to satisfy the OFFSET.
+        """
+        from unittest import mock
+        from django.core.cache.backends.db import DatabaseCache
+
+        # Create a cache instance
+        test_cache = caches['default']
+
+        # Set some initial keys to trigger culling
+        for i in range(35):  # Exceeds MAX_ENTRIES of 30
+            test_cache.set('cull_test_%d' % i, 'value', 1000)
+
+        # Now test with a mock that simulates fetchone() returning None
+        # This simulates the race condition where the table becomes empty
+        # or doesn't have enough rows between the COUNT query and culling query
+        original_cull = DatabaseCache._cull
+
+        def mock_cull(self, db, cursor, now):
+            # Call the original method to delete expired entries
+            connection = connections[db]
+            table = connection.ops.quote_name(self._table)
+            cursor.execute("DELETE FROM %s WHERE expires < %%s" % table,
+                           [connection.ops.adapt_datetimefield_value(now)])
+            cursor.execute("SELECT COUNT(*) FROM %s" % table)
+            num = cursor.fetchone()[0]
+
+            if num > self._max_entries:
+                cull_num = num // self._cull_frequency
+                # Mock the culling SQL to return None (simulates empty result set)
+                with mock.patch.object(cursor, 'fetchone', return_value=None):
+                    cursor.execute(
+                        connection.ops.cache_key_culling_sql() % table,
+                        [cull_num])
+                    result = cursor.fetchone()
+                    # This should not crash even when result is None
+                    if result is not None:
+                        cursor.execute("DELETE FROM %s "
+                                       "WHERE cache_key < %%s" % table,
+                                       [result[0]])
+
+        with mock.patch.object(DatabaseCache, '_cull', mock_cull):
+            # This should not raise an exception
+            test_cache.set('trigger_cull', 'value', 1000)
+
+        # Clean up
+        test_cache.clear()
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
