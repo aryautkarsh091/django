@@ -1,4 +1,4 @@
-from django.forms import ChoiceField, Field, Form, Select
+from django.forms import CharField, ChoiceField, Field, Form, Select
 from django.test import SimpleTestCase
 
 
@@ -34,6 +34,33 @@ class BasicFieldsTests(SimpleTestCase):
         f.fields['field2'].choices = [('2', '2')]
         self.assertEqual(f.fields['field1'].widget.choices, [('1', '1')])
         self.assertEqual(f.fields['field2'].widget.choices, [('2', '2')])
+
+    def test_field_deepcopies_error_messages(self):
+        """
+        Test that error_messages are deep copied when creating form instances,
+        so that modifications to one form's error messages don't affect other forms.
+        """
+        class TestForm(Form):
+            name = CharField(required=True)
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Simulate dynamically modifying error messages
+                self.fields['name'].error_messages['required'] = 'Custom message for this instance'
+
+        # Create two form instances
+        form1 = TestForm()
+        form2 = TestForm()
+
+        # Modify error message on form2
+        form2.fields['name'].error_messages['required'] = 'Different message for form2'
+
+        # Each form should have its own error_messages
+        self.assertEqual(form1.fields['name'].error_messages['required'], 'Custom message for this instance')
+        self.assertEqual(form2.fields['name'].error_messages['required'], 'Different message for form2')
+
+        # The error_messages dictionaries should be different objects
+        self.assertIsNot(form1.fields['name'].error_messages, form2.fields['name'].error_messages)
 
 
 class DisabledFieldTests(SimpleTestCase):
