@@ -403,6 +403,51 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII DNS names with non-unicode encoding.
+        When the DNS_NAME contains non-ASCII characters and email encoding
+        is non-unicode (like iso-8859-1), the Message-ID header should be
+        properly encoded using punycode (IDNA).
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with Chinese characters (漢字)
+        mock_dns = CachedDnsName()
+        mock_dns._fqdn = '漢字.example.com'
+
+        with patch('django.core.mail.message.DNS_NAME', mock_dns):
+            email = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The domain should be converted to punycode (xn--p8s937b is the punycode for 漢字)
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+            # Make sure the message can be created without errors
+            self.assertIsNotNone(message['Message-ID'])
+
+        # Test with the specific example from the bug report (正宗)
+        mock_dns2 = CachedDnsName()
+        mock_dns2._fqdn = '正宗'
+
+        with patch('django.core.mail.message.DNS_NAME', mock_dns2):
+            email2 = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+            email2.encoding = 'iso-8859-1'
+            message2 = email2.message()
+            # The domain should be converted to punycode
+            self.assertIn('xn--', message2['Message-ID'])
+            # Make sure the message can be created without errors
+            self.assertIsNotNone(message2['Message-ID'])
+
+        # Test with UTF-8 encoding (should also work)
+        with patch('django.core.mail.message.DNS_NAME', mock_dns):
+            email3 = EmailMessage('subject', 'body', 'from@example.com', ['to@example.com'])
+            # Default UTF-8 encoding
+            message3 = email3.message()
+            # The domain should still be converted to punycode for ASCII compatibility
+            self.assertIn('xn--p8s937b', message3['Message-ID'])
+            self.assertIsNotNone(message3['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
