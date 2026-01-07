@@ -893,6 +893,60 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_with_isnull_lookup(self):
+        """Test that ordering by __isnull lookup on related fields works."""
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_lookups_on_related_fields(self):
+        """Test that ordering allows various lookups on related fields."""
+        class Author(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Article(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+            title = models.CharField(max_length=100)
+
+            class Meta:
+                # Test both isnull and other field lookups
+                ordering = ('author__isnull', 'title__lower')
+
+        # Lower is a transform, not a lookup, so it still needs registration
+        # But isnull is a built-in lookup and should work without registration
+        with register_lookup(models.CharField, Lower):
+            self.assertEqual(Article.check(), [])
+
+    def test_ordering_with_invalid_lookup_still_fails(self):
+        """Test that ordering still rejects invalid lookups."""
+        class Author(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Article(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+            class Meta:
+                ordering = ('author__invalid_lookup',)
+
+        self.assertEqual(Article.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'author__invalid_lookup'.",
+                obj=Article,
+                id='models.E015',
+            )
+        ])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
