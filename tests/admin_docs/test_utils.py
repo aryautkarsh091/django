@@ -106,6 +106,19 @@ class TestUtils(AdminDocsSimpleTestCase):
         self.assertEqual(parse_rst('`title`', 'filter'), markup % 'filters/#title')
         self.assertEqual(parse_rst('`title`', 'tag'), markup % 'tags/#title')
 
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line
+        contains content (common docstring format).
+        """
+        docstring = """test tests something.
+
+        More details here.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\n\nMore details here."
+        self.assertEqual(trimmed, expected)
+
     def test_publish_parts(self):
         """
         Django shouldn't break the default role for interpreted text
