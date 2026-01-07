@@ -892,12 +892,22 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
-        self.assertEqual(mode, 0o666 & ~self.umask)
+        self.assertEqual(mode, 0o644)
+
+    def test_file_upload_default_permissions_with_temporary_file(self):
+        self.storage = FileSystemStorage(self.storage_dir)
+        # Test with TemporaryUploadedFile to ensure consistent permissions
+        tmp_file = TemporaryUploadedFile("temp_file", "text/plain", 100, "utf-8")
+        tmp_file.write(b"test data")
+        tmp_file.seek(0)
+        fname = self.storage.save("temp_uploaded_file", tmp_file)
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        # Should have same permissions as ContentFile (0o644)
+        self.assertEqual(mode, 0o644)
 
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
