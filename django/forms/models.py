@@ -1185,7 +1185,18 @@ class ModelChoiceField(ChoiceField):
                  required=True, widget=None, label=None, initial=None,
                  help_text='', to_field_name=None, limit_choices_to=None,
                  **kwargs):
-        if required and (initial is not None):
+        # Empty labels are not idiomatic for RadioSelect widgets
+        from django.forms.widgets import RadioSelect
+        if isinstance(widget, type) and issubclass(widget, RadioSelect):
+            # widget is a class, not an instance
+            widget_is_radioselect = True
+        elif isinstance(widget, RadioSelect):
+            # widget is an instance
+            widget_is_radioselect = True
+        else:
+            widget_is_radioselect = False
+
+        if required and (initial is not None or widget_is_radioselect):
             self.empty_label = None
         else:
             self.empty_label = empty_label

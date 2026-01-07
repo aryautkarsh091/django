@@ -2942,3 +2942,136 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class RadioSelectBlankOptionTests(TestCase):
+    """
+    Test that RadioSelect widget doesn't present a blank option when blank=False
+    on the model field.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        import django.utils.timezone
+        cls.character1 = Character.objects.create(
+            username='test_user1',
+            last_action=django.utils.timezone.now()
+        )
+        cls.character2 = Character.objects.create(
+            username='test_user2',
+            last_action=django.utils.timezone.now()
+        )
+
+    def test_radioselect_no_blank_option_when_blank_false(self):
+        """
+        RadioSelect widget should not present a blank option
+        when blank=False on the model field (even with null=True).
+        """
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['name', 'character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm()
+        # Get the choices for the character field
+        choices = list(form.fields['character'].widget.choices)
+
+        # The first choice should NOT be an empty string
+        # It should start directly with actual character choices
+        if len(choices) > 0:
+            first_choice_value = choices[0][0]
+            # If our fix works, the first choice value should NOT be empty string
+            self.assertNotEqual(
+                first_choice_value, '',
+                "RadioSelect should not have blank option when blank=False"
+            )
+
+        # Verify we have the expected characters
+        character_values = [choice[0] for choice in choices]
+        self.assertIn(self.character1.pk, character_values)
+        self.assertIn(self.character2.pk, character_values)
+
+    def test_radioselect_with_initial_no_blank_option(self):
+        """
+        RadioSelect widget should not present a blank option when initial is provided.
+        """
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['name', 'character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm(initial={'character': self.character1})
+        choices = list(form.fields['character'].widget.choices)
+
+        if len(choices) > 0:
+            first_choice_value = choices[0][0]
+            self.assertNotEqual(
+                first_choice_value, '',
+                "RadioSelect should not have blank option when initial is set"
+            )
+
+    def test_select_widget_still_has_blank_option(self):
+        """
+        Regular Select widget should still have blank option for consistency.
+        """
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['name', 'character']
+                widgets = {'character': forms.Select()}
+
+        form = AwardForm()
+        choices = list(form.fields['character'].widget.choices)
+
+        if len(choices) > 0:
+            first_choice_value = choices[0][0]
+            # Select widget should still have blank option
+            self.assertEqual(
+                first_choice_value, '',
+                "Select widget should have blank option"
+            )
+
+    def test_radioselect_not_required_has_blank_option(self):
+        """
+        RadioSelect widget should have blank option when field is not required.
+        For this test we'll use the Book model which has author as nullable ForeignKey.
+        """
+        class BookForm(forms.ModelForm):
+            class Meta:
+                model = Book
+                fields = ['title', 'author']
+                widgets = {'author': forms.RadioSelect()}
+
+        # Book.author has blank=True, null=True, so it should not be required
+        form = BookForm()
+        # The author field should not be required
+        self.assertFalse(form.fields['author'].required)
+
+        choices = list(form.fields['author'].widget.choices)
+
+        if len(choices) > 0:
+            first_choice_value = choices[0][0]
+            # When not required, blank option should be present
+            self.assertEqual(
+                first_choice_value, '',
+                "RadioSelect should have blank option when not required"
+            )
+
+    def test_radioselect_class_widget(self):
+        """Test that RadioSelect works when passed as a class (not instance)."""
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['name', 'character']
+                widgets = {'character': forms.RadioSelect}
+
+        form = AwardForm()
+        choices = list(form.fields['character'].widget.choices)
+
+        if len(choices) > 0:
+            first_choice_value = choices[0][0]
+            self.assertNotEqual(
+                first_choice_value, '',
+                "RadioSelect class should not have blank option when blank=False"
+            )
