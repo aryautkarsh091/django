@@ -229,6 +229,31 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_skip_checks_option(self):
+        """
+        The --skip-checks option should skip system checks when running
+        a command from the command line.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test with --skip-checks flag
+            with captured_stderr():
+                management.ManagementUtility(['manage.py', 'dance', '--skip-checks']).execute()
+            self.assertEqual(self.counter, 0)
+
+            # Test without --skip-checks flag (should run checks by default)
+            with captured_stderr():
+                management.ManagementUtility(['manage.py', 'dance']).execute()
+            self.assertEqual(self.counter, 1)
+        finally:
+            BaseCommand.check = saved_check
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
