@@ -254,6 +254,74 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group(self):
+        """
+        call_command() should work when passing arguments from a required
+        mutually exclusive group via kwargs.
+        """
+        out = StringIO()
+        # Test with shop_id
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='test_shop', stdout=out)
+        self.assertIn('shop_name=test_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_positional(self):
+        """
+        call_command() should work when passing arguments from a required
+        mutually exclusive group via positional args (the existing behavior).
+        """
+        out = StringIO()
+        # Test with --shop-id
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with --shop
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=test_shop', stdout=out)
+        self.assertIn('shop_name=test_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_missing(self):
+        """
+        call_command() should raise CommandError when arguments from a required
+        mutually exclusive group are not provided.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive')
+
+    def test_call_command_with_required_mutually_exclusive_group_multiple(self):
+        """
+        call_command() should raise CommandError when multiple arguments from a
+        mutually exclusive group are provided.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test_shop')
+
+    def test_call_command_with_optional_mutually_exclusive_group(self):
+        """
+        call_command() should work when passing arguments from an optional
+        (non-required) mutually exclusive group via kwargs.
+        """
+        out = StringIO()
+        # Test without any options (should not raise an error)
+        management.call_command('optional_mutually_exclusive', stdout=out)
+        self.assertIn('no options', out.getvalue())
+
+        # Test with opt_a
+        out = StringIO()
+        management.call_command('optional_mutually_exclusive', opt_a=1, stdout=out)
+        self.assertIn('opt_a=1', out.getvalue())
+
+        # Test with opt_b
+        out = StringIO()
+        management.call_command('optional_mutually_exclusive', opt_b='test', stdout=out)
+        self.assertIn('opt_b=test', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
