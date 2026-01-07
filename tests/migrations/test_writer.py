@@ -341,6 +341,23 @@ class WriterTests(SimpleTestCase):
             "default=migrations.test_writer.IntEnum['A'])"
         )
 
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes (issue #XXXXX).
+        Nested classes should use __qualname__ to preserve the full path.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass",
+                {"import migrations.test_writer"},
+            ),
+        )
+
     def test_serialize_choices(self):
         class TextChoices(models.TextChoices):
             A = 'A', 'A value'
@@ -731,7 +748,11 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests."
+            "test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
