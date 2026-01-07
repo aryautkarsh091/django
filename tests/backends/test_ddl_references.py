@@ -1,5 +1,5 @@
 from django.db.backends.ddl_references import (
-    Columns, ForeignKeyName, IndexName, Statement, Table,
+    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
 )
 from django.test import SimpleTestCase
 
@@ -55,6 +55,57 @@ class ColumnsTests(TableTests):
 
     def test_str(self):
         self.assertEqual(str(self.reference), 'FIRST_COLUMN, SECOND_COLUMN')
+
+    def test_str_with_col_suffixes_ascending(self):
+        # Empty suffix should not add trailing whitespace
+        reference = Columns(
+            'table', ['first_column'], lambda column: column.upper(), col_suffixes=['']
+        )
+        self.assertEqual(str(reference), 'FIRST_COLUMN')
+
+    def test_str_with_col_suffixes_descending(self):
+        # Descending suffix should have proper whitespace
+        reference = Columns(
+            'table', ['first_column'], lambda column: column.upper(), col_suffixes=['DESC']
+        )
+        self.assertEqual(str(reference), 'FIRST_COLUMN DESC')
+
+    def test_str_with_multiple_col_suffixes(self):
+        # Mixed ascending and descending
+        reference = Columns(
+            'table', ['first_column', 'second_column'], lambda column: column.upper(),
+            col_suffixes=['', 'DESC']
+        )
+        self.assertEqual(str(reference), 'FIRST_COLUMN, SECOND_COLUMN DESC')
+
+
+class IndexColumnsTests(SimpleTestCase):
+    def test_str_with_opclass_no_suffix(self):
+        # Opclass without suffix should not have trailing whitespace
+        reference = IndexColumns(
+            'table', ['first_column'], lambda column: column.upper(),
+            col_suffixes=[''], opclasses=['text_pattern_ops']
+        )
+        self.assertEqual(str(reference), 'FIRST_COLUMN text_pattern_ops')
+
+    def test_str_with_opclass_and_suffix(self):
+        # Opclass with DESC suffix should have proper whitespace
+        reference = IndexColumns(
+            'table', ['first_column'], lambda column: column.upper(),
+            col_suffixes=['DESC'], opclasses=['text_pattern_ops']
+        )
+        self.assertEqual(str(reference), 'FIRST_COLUMN text_pattern_ops DESC')
+
+    def test_str_with_multiple_opclasses(self):
+        # Multiple columns with mixed suffixes
+        reference = IndexColumns(
+            'table', ['first_column', 'second_column'], lambda column: column.upper(),
+            col_suffixes=['', 'DESC'], opclasses=['text_pattern_ops', 'varchar_pattern_ops']
+        )
+        self.assertEqual(
+            str(reference),
+            'FIRST_COLUMN text_pattern_ops, SECOND_COLUMN varchar_pattern_ops DESC'
+        )
 
 
 class IndexNameTests(ColumnsTests):
