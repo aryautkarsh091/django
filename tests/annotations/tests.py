@@ -9,6 +9,7 @@ from django.db.models import (
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Length, Lower
 from django.test import TestCase, skipUnlessDBFeature
+from django.utils.functional import SimpleLazyObject
 
 from .models import (
     Author, Book, Company, DepartmentStore, Employee, Publisher, Store, Ticket,
@@ -619,3 +620,31 @@ class NonAggregateAnnotationTestCase(TestCase):
             total_books=Subquery(long_books_qs, output_field=IntegerField()),
         ).values('name')
         self.assertCountEqual(publisher_books_qs, [{'name': 'Sams'}, {'name': 'Morgan Kaufmann'}])
+
+    def test_annotation_filter_with_subquery_and_simplelazyobject(self):
+        """
+        Regression test for using SimpleLazyObject with nested subquery
+        annotation. Previously, this would fail with TypeError when trying
+        to convert SimpleLazyObject to int.
+        """
+        # Create test data
+        author = Author.objects.create(name='Test Author', age=30)
+
+        # Construct a nested subquery similar to the bug report
+        # Inner subquery: get author id from books
+        inner_subquery = Book.objects.filter(
+            publisher=OuterRef('pk')
+        ).values('contact')[:1]
+
+        # Outer query: use subquery in annotation and filter with SimpleLazyObject
+        # Use SimpleLazyObject wrapping the author's pk (int)
+        lazy_author_id = SimpleLazyObject(lambda: author.pk)
+
+        # This should not raise TypeError: int() argument must be a string,
+        # a bytes-like object or a number, not 'SimpleLazyObject'
+        result = Publisher.objects.annotate(
+            author_id=Subquery(inner_subquery, output_field=IntegerField())
+        ).filter(author_id=lazy_author_id)
+
+        # Just verify the query can be executed without errors
+        list(result)
