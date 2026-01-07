@@ -204,7 +204,15 @@ class ModelBase(type):
             for field in base._meta.local_fields:
                 if isinstance(field, OneToOneField):
                     related = resolve_relation(new_class, field.remote_field.model)
-                    parent_links[make_model_tuple(related)] = field
+                    related_key = make_model_tuple(related)
+                    if related_key not in parent_links:
+                        # First OneToOneField to this parent
+                        parent_links[related_key] = field
+                    elif field.remote_field.parent_link:
+                        # Found a field with parent_link=True, prefer it over any previous field
+                        parent_links[related_key] = field
+                    # else: Multiple OneToOneFields to same parent - keep first one,
+                    # error will be raised in Options._prepare() if none have parent_link=True
 
         # Track fields inherited from base models.
         inherited_attributes = set()

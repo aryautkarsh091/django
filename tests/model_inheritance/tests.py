@@ -6,9 +6,9 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, CommonInfo, Document, GrandChild, GrandParent, ItalianRestaurant,
+    MixinModel, ParkingLot, PickingWithExplicitParentLink, Place, Post, Restaurant,
+    Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,22 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_parent_link_field_ordering(self):
+        """
+        Test that parent_link=True field is always used as the parent link,
+        regardless of field declaration order. Regression test for the issue
+        where having multiple OneToOneFields to the parent model would use
+        the wrong field as the parent link depending on declaration order.
+        """
+        # Verify that document_ptr (with parent_link=True) is used as the primary key
+        self.assertEqual(PickingWithExplicitParentLink._meta.pk.name, 'document_ptr')
+        # Verify that origin is not the primary key
+        self.assertNotEqual(PickingWithExplicitParentLink._meta.pk.name, 'origin')
+        # Verify that the model can be instantiated and saved
+        doc = Document.objects.create()
+        picking = PickingWithExplicitParentLink.objects.create(
+            document_ptr=doc,
+            origin=doc
+        )
+        self.assertEqual(picking.pk, doc.pk)

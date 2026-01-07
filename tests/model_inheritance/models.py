@@ -194,3 +194,28 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Test for parent_link field ordering (regression test for ticket #XXXXX)
+class Document(models.Model):
+    """Model for testing multiple OneToOneFields with parent_link."""
+    pass
+
+
+class PickingWithExplicitParentLink(Document):
+    """
+    Test that parent_link=True field is always used as the parent link,
+    regardless of field declaration order.
+    """
+    document_ptr = models.OneToOneField(
+        Document,
+        on_delete=models.CASCADE,
+        parent_link=True,
+        related_name='+'
+    )
+    # This field should NOT be used as the parent link
+    origin = models.OneToOneField(
+        Document,
+        related_name='picking_origin',
+        on_delete=models.PROTECT
+    )
