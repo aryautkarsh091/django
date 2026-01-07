@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,18 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_field_accessible_via_instance(self):
+        """
+        Regression test for #30427: Fields that are only accessible via
+        instances (e.g., fields with descriptors that raise AttributeError
+        when accessed on the model class) should still be allowed in
+        list_display if they are valid model fields.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ['name', 'order']
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

@@ -52,3 +52,40 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class PositionDescriptor:
+    """
+    Simulates a descriptor that raises an exception when accessed on the model class,
+    similar to django-positions PositionField. This is used to test the fix for #30427.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing on the class raises an exception (hasattr returns False)
+            raise AttributeError("PositionField is only accessible via instances")
+        return instance.__dict__.get(self.field.name, 0)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class PositionField(models.IntegerField):
+    """
+    Simulates django-positions PositionField for testing purposes.
+    This field's descriptor raises AttributeError when accessed on the model class.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        setattr(cls, self.name, PositionDescriptor(self))
+
+
+class DescriptorModel(models.Model):
+    """
+    Model to test fields that use descriptors which raise exceptions
+    when accessed on the model class (like django-positions PositionField).
+    """
+    name = models.CharField(max_length=100)
+    order = PositionField()
