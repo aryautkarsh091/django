@@ -6,9 +6,10 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, CommonInfo, Company, GrandChild, GrandParent, ItalianRestaurant,
+    MixedOrderingModel, MixinModel, ParkingLot, Place, Post, Profile,
+    ProfileUser, RelatedToMixedOrdering, Restaurant, Student, SubBase, Supplier,
+    Title, Worker,
 )
 
 
@@ -522,3 +523,74 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritanceOrderingTests(TestCase):
+    """
+    Test ordering of models with expression-based ordering in parent models.
+    Regression test for bug where Meta.ordering containing expressions
+    crashes during multi-table inheritance.
+    """
+    def test_expression_based_ordering_in_parent(self):
+        """
+        Test that a child model can be queried when the parent model
+        has Meta.ordering with F() expressions.
+        """
+        # Create test data
+        profile1 = Profile.objects.create(username='alice', display_priority=1)
+        profile2 = Profile.objects.create(username='bob', display_priority=3)
+        profile3 = Profile.objects.create(username='charlie', display_priority=2)
+
+        user1 = ProfileUser.objects.create(username='dave', display_priority=5, about='Developer')
+        user2 = ProfileUser.objects.create(username='eve', display_priority=4, about='Designer')
+
+        # Test that we can query ProfileUser (child model) without errors
+        # The parent Profile model has ordering = [F('display_priority').desc()]
+        users = list(ProfileUser.objects.all())
+
+        # Should be ordered by display_priority descending
+        self.assertEqual(len(users), 2)
+        self.assertEqual(users[0].username, 'dave')  # priority 5
+        self.assertEqual(users[1].username, 'eve')   # priority 4
+
+    def test_expression_based_ordering_in_related_model(self):
+        """
+        Test that ordering by a relation to a model with expression-based
+        Meta.ordering doesn't crash.
+        """
+        # Create profiles (parent model with expression ordering)
+        profile1 = Profile.objects.create(username='alice', display_priority=1)
+        profile2 = Profile.objects.create(username='bob', display_priority=3)
+
+        # Create companies with foreign key to Profile
+        company1 = Company.objects.create(name='Acme Corp', ceo=profile1)
+        company2 = Company.objects.create(name='TechCo', ceo=profile2)
+
+        # Order by the ceo field (which has expression-based ordering)
+        # This should trigger the recursive ordering in find_ordering_name
+        companies = list(Company.objects.order_by('ceo'))
+
+        # Should complete without errors
+        self.assertEqual(len(companies), 2)
+
+    def test_expression_ordering_with_mixed_string_and_expressions(self):
+        """
+        Test a model with both string fields and expressions in Meta.ordering
+        when accessed through a relation.
+        """
+        # Create models with mixed ordering (both strings and expressions)
+        mixed1 = MixedOrderingModel.objects.create(name='Alpha', priority=1)
+        mixed2 = MixedOrderingModel.objects.create(name='Beta', priority=2)
+
+        # Create related models
+        related1 = RelatedToMixedOrdering.objects.create(title='Item 1', mixed=mixed1)
+        related2 = RelatedToMixedOrdering.objects.create(title='Item 2', mixed=mixed2)
+
+        # Order by the 'mixed' field which has both string and expression ordering
+        # The string field ('name') should be used, and the expression should be skipped
+        # This should work without raising TypeError about OrderBy subscripting
+        items = list(RelatedToMixedOrdering.objects.order_by('mixed'))
+        self.assertEqual(len(items), 2)
+        # Should be ordered by mixed.name (Alpha comes before Beta)
+        self.assertEqual(items[0].title, 'Item 1')
+        self.assertEqual(items[1].title, 'Item 2')

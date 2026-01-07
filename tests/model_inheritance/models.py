@@ -194,3 +194,54 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+#
+# Multi-table inheritance with expression-based ordering
+#
+
+class Profile(models.Model):
+    username = models.CharField(max_length=50)
+    display_priority = models.IntegerField()
+
+    class Meta:
+        ordering = [models.F('display_priority').desc()]
+
+    def __str__(self):
+        return self.username
+
+
+class ProfileUser(Profile):
+    about = models.TextField()
+
+    def __str__(self):
+        return f"{self.username} (User)"
+
+
+class Company(models.Model):
+    name = models.CharField(max_length=100)
+    ceo = models.ForeignKey(Profile, models.CASCADE, null=True, related_name='companies')
+
+    def __str__(self):
+        return self.name
+
+
+class MixedOrderingModel(models.Model):
+    name = models.CharField(max_length=100)
+    priority = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        # Mixed ordering: both string field and expression
+        ordering = ['name', models.F('priority').desc()]
+
+    def __str__(self):
+        return self.name
+
+
+class RelatedToMixedOrdering(models.Model):
+    title = models.CharField(max_length=100)
+    mixed = models.ForeignKey(MixedOrderingModel, models.CASCADE, related_name='related_items')
+
+    def __str__(self):
+        return self.title
