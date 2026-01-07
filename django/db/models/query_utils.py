@@ -138,6 +138,32 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value on the instance, converting enum members to their values.
+        """
+        # Convert enum members to their underlying values to ensure consistency
+        # between freshly created instances and instances retrieved from the database.
+        if value is not None and hasattr(value, '__class__'):
+            # Check if this is an enum member by looking for both 'value' attribute
+            # and verifying it's an actual enum (has __members__)
+            value_class = value.__class__
+            if (hasattr(value, 'value') and
+                hasattr(value_class, '__members__') and
+                hasattr(value_class, '__mro__')):
+                # This is an enum member, extract its value
+                value = value.value
+        instance.__dict__[self.field.attname] = value
+
+    def __delete__(self, instance):
+        """
+        Delete the cached value from the instance to force a reload from the database.
+        """
+        try:
+            del instance.__dict__[self.field.attname]
+        except KeyError:
+            pass
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
