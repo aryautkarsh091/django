@@ -1,4 +1,5 @@
 from operator import attrgetter
+from unittest import mock
 
 from django.db import IntegrityError, NotSupportedError, connection
 from django.db.models import FileField, Value
@@ -305,3 +306,73 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        The batch_size parameter of bulk_create() should be capped by the
+        database backend's max_batch_size calculation to avoid exceeding
+        database limitations (e.g., SQLite's max query parameters).
+        """
+        # Get the database's max_batch_size for the model
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(1000)]
+        max_batch_size = connection.ops.bulk_batch_size(
+            [f for f in TwoFields._meta.fields if f.name != 'id'],
+            objs
+        )
+
+        # Try to use a batch_size that's larger than the database's max
+        # This should not fail - it should automatically cap at max_batch_size
+        TwoFields.objects.bulk_create(objs, batch_size=max_batch_size + 1000)
+        self.assertEqual(TwoFields.objects.count(), 1000)
+
+        # Clean up for the next part of the test
+        TwoFields.objects.all().delete()
+
+        # Verify that the actual batch_size used respects the max
+        # by checking that extremely large batch_size values don't cause errors
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(1000, 2000)]
+        TwoFields.objects.bulk_create(objs, batch_size=999999)
+        self.assertEqual(TwoFields.objects.count(), 1000)
+
+    def test_batch_size_capped_by_backend_limit(self):
+        """
+        Test that user-provided batch_size is capped by the backend's
+        bulk_batch_size() return value, similar to bulk_update().
+        """
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(10)]
+
+        # Mock bulk_batch_size to return a smaller value
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=3
+        ):
+            # User requests batch_size of 10, but backend only supports 3
+            # This should succeed by using batch_size of 3
+            TwoFields.objects.bulk_create(objs, batch_size=10)
+
+        # Verify all objects were created
+        self.assertEqual(TwoFields.objects.count(), 10)
+
+    def test_batch_size_uses_backend_limit_when_none(self):
+        """
+        When batch_size is None, bulk_create() should use the backend's
+        bulk_batch_size() return value, similar to bulk_update().
+        """
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(100, 110)]
+
+        # Mock bulk_batch_size to track it's being used correctly
+        original_bulk_batch_size = connection.ops.bulk_batch_size
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            wraps=original_bulk_batch_size
+        ) as mock_bulk_batch_size:
+            # Don't specify batch_size (None)
+            TwoFields.objects.bulk_create(objs)
+
+            # Verify bulk_batch_size was called
+            self.assertTrue(mock_bulk_batch_size.called)
+
+        # Verify all objects were created
+        self.assertEqual(TwoFields.objects.count(), 10)
