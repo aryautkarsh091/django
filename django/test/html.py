@@ -203,7 +203,12 @@ class Parser(HTMLParser):
         self.current.append(data)
 
     def handle_charref(self, name):
-        self.current.append('&%s;' % name)
+        # Normalize character references to a consistent format
+        # &#39; and &#x27; both represent single quote
+        if name in ('39', 'x27'):
+            self.current.append('&#x27;')
+        else:
+            self.current.append('&#%s;' % name)
 
     def handle_entityref(self, name):
         self.current.append('&%s;' % name)
