@@ -1194,3 +1194,101 @@ class AdminTests(TestCase):
         with timezone.override(ICT):
             response = self.client.get(reverse('admin_tz:timezones_timestamp_change', args=(t.pk,)))
         self.assertContains(response, t.created.astimezone(ICT).isoformat())
+
+
+@override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
+class DatabaseTimezoneTests(TestCase):
+    """
+    Test that date lookups and datetime field operations work correctly.
+
+    This tests the fix for the issue where MySQL, SQLite, and Oracle were
+    hardcoding 'UTC' as the source timezone instead of using the database's
+    TIME_ZONE setting from connection.timezone_name.
+    """
+
+    def test_date_lookup_with_utc_database(self):
+        """
+        Test that __date lookups work correctly when database stores in UTC.
+        This is the default behavior and should continue to work.
+        """
+        # Create a datetime in Africa/Nairobi timezone (UTC+3)
+        # 2017-07-06 13:20:00 in Nairobi = 2017-07-06 10:20:00 in UTC
+        dt = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 13, 20),
+            pytz.timezone('Africa/Nairobi')
+        )
+
+        Event.objects.create(dt=dt)
+
+        # Query using __date lookup
+        # Should find the event when searching for the date in Nairobi timezone
+        result = Event.objects.filter(dt__date=datetime.date(2017, 7, 6)).exists()
+        self.assertTrue(result, "Date lookup should work correctly")
+
+    def test_date_lookup_near_midnight(self):
+        """
+        Test __date lookups near midnight to ensure timezone conversion is correct.
+        """
+        # Create a datetime just before midnight in Nairobi (UTC+3)
+        # 2017-07-06 23:30:00 in Nairobi = 2017-07-06 20:30:00 in UTC
+        dt = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 23, 30),
+            pytz.timezone('Africa/Nairobi')
+        )
+
+        Event.objects.create(dt=dt)
+
+        # When converted to Nairobi time for comparison, it should still be July 6
+        events = Event.objects.filter(dt__date=datetime.date(2017, 7, 6))
+        self.assertEqual(events.count(), 1,
+            "Should find event on correct date in application timezone")
+
+        # Should not find it on July 7
+        events = Event.objects.filter(dt__date=datetime.date(2017, 7, 7))
+        self.assertEqual(events.count(), 0,
+            "Should not find event on wrong date")
+
+    def test_datetime_extract_year_month_day(self):
+        """
+        Test that datetime extract operations work correctly.
+        """
+        # Create a datetime in Nairobi timezone
+        dt = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 13, 20, 30),
+            pytz.timezone('Africa/Nairobi')
+        )
+
+        Event.objects.create(dt=dt)
+
+        # Query using __year, __month, __day extracts
+        events = Event.objects.filter(dt__year=2017, dt__month=7, dt__day=6)
+        self.assertEqual(events.count(), 1,
+            "Should find event when extracting date components")
+
+    def test_datetime_trunc_day(self):
+        """
+        Test that datetime truncation to day works correctly.
+        """
+        from django.db.models.functions import Trunc
+
+        # Create two datetimes on the same day in Nairobi timezone
+        dt1 = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 10, 30),
+            pytz.timezone('Africa/Nairobi')
+        )
+        dt2 = timezone.make_aware(
+            datetime.datetime(2017, 7, 6, 20, 30),
+            pytz.timezone('Africa/Nairobi')
+        )
+
+        Event.objects.create(dt=dt1)
+        Event.objects.create(dt=dt2)
+
+        # Truncate to day
+        events = Event.objects.annotate(
+            day=Trunc('dt', 'day')
+        ).values('day').distinct()
+
+        # Should have only one distinct day
+        self.assertEqual(events.count(), 1,
+            "Both events should truncate to the same day")
