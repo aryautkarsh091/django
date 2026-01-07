@@ -1759,6 +1759,36 @@ class OperationTests(OperationTestBase):
         operation = migrations.AlterIndexTogether("Pony", None)
         self.assertEqual(operation.describe(), "Alter index_together for Pony (0 constraint(s))")
 
+    def test_alter_index_together_remove_with_unique_together(self):
+        """
+        Tests removing index_together when unique_together exists on the same fields.
+        Regression test for #28862.
+        """
+        # Create model with both index_together and unique_together on same fields
+        project_state = self.set_up_test_model("test_alintoremove", unique_together=True, index_together=True)
+        # Ensure both constraints exist
+        self.assertIndexExists("test_alintoremove_pony", ["pink", "weight"])
+        # Note: unique constraints are also indexes in most databases
+
+        # Remove index_together while keeping unique_together
+        operation = migrations.AlterIndexTogether("Pony", set())
+        new_state = project_state.clone()
+        operation.state_forwards("test_alintoremove", new_state)
+
+        # This should not raise ValueError about finding wrong number of constraints
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_alintoremove", editor, project_state, new_state)
+
+        # Unique constraint should still exist (it's also an index)
+        # The regular index should be removed
+        # Most databases implement unique constraints as indexes, so we check the constraint still works
+        Pony = new_state.apps.get_model("test_alintoremove", "Pony")
+        obj1 = Pony.objects.create(pink=1, weight=1.0)
+        # This should fail due to unique_together constraint
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Pony.objects.create(pink=1, weight=1.0)
+        obj1.delete()
+
     @skipUnlessDBFeature('supports_table_check_constraints')
     def test_add_constraint(self):
         project_state = self.set_up_test_model("test_addconstraint")
