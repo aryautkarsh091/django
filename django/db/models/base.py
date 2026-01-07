@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If true, the primary key was explicitly set in __init__,
+    # rather than being populated by a default value.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -422,6 +425,17 @@ class Model(metaclass=ModelBase):
         if len(args) > len(opts.concrete_fields):
             # Daft, but matches old exception sans the err msg.
             raise IndexError("Number of args exceeds number of fields")
+
+        # Check if pk was provided in args
+        pk_arg_index = None
+        if args and opts.pk:
+            for i, field in enumerate(opts.concrete_fields):
+                if field == opts.pk:
+                    pk_arg_index = i
+                    break
+            if pk_arg_index is not None and pk_arg_index < len(args):
+                if args[pk_arg_index] is not _DEFERRED:
+                    self._state.pk_explicitly_set = True
 
         if not kwargs:
             fields_iter = iter(opts.concrete_fields)
@@ -456,15 +470,21 @@ class Model(metaclass=ModelBase):
                         # Assume object instance was passed in.
                         rel_obj = kwargs.pop(field.name)
                         is_related_object = True
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            if field.primary_key:
+                                self._state.pk_explicitly_set = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -847,12 +867,14 @@ class Model(metaclass=ModelBase):
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default,
+        # but only if the pk wasn't explicitly set by the user.
         if (
             not force_insert and
             self._state.adding and
             self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            self._meta.pk.default is not NOT_PROVIDED and
+            not self._state.pk_explicitly_set
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.

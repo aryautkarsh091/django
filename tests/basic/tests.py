@@ -139,6 +139,68 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        """
+        When saving an instance with an explicit pk value that already exists,
+        Django should attempt an UPDATE before INSERT, even if the pk field has a default.
+        Regression test for #29260.
+        """
+        # Create an object
+        s0 = PrimaryKeyWithDefault.objects.create()
+        original_pk = s0.uuid
+
+        # Create a new instance with the same pk (explicit pk value)
+        s1 = PrimaryKeyWithDefault(uuid=s0.uuid)
+
+        # This should do an UPDATE, not an INSERT
+        # Before the fix, this would raise IntegrityError because it tries to INSERT
+        s1.save()
+
+        # Verify the object was updated, not created
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get(uuid=original_pk).uuid, original_pk)
+
+    def test_loaddata_with_explicit_pk_and_default(self):
+        """
+        Loading fixtures with explicit pk values should work correctly when the
+        pk field has a default. This is important for loaddata command when
+        loading the same fixture multiple times.
+        Regression test for #29260.
+        """
+        import uuid
+        # Create an object with a specific UUID
+        test_uuid = uuid.UUID('12345678-1234-5678-1234-567812345678')
+        s0 = PrimaryKeyWithDefault(uuid=test_uuid)
+        s0.save()
+
+        # Simulate loading a fixture with the same pk (like loaddata does)
+        s1 = PrimaryKeyWithDefault(uuid=test_uuid)
+        s1.save()
+
+        # Should still have only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get(uuid=test_uuid).uuid, test_uuid)
+
+    def test_save_from_db_with_pk_default(self):
+        """
+        Saving an instance loaded from the database should do an UPDATE,
+        even when the pk field has a default.
+        Regression test for #29260.
+        """
+        # Create an object
+        s0 = PrimaryKeyWithDefault.objects.create()
+        original_pk = s0.uuid
+
+        # Load it from the database
+        s1 = PrimaryKeyWithDefault.objects.get(uuid=original_pk)
+
+        # Modify and save it
+        s1.save()
+
+        # Should still have only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get(uuid=original_pk).uuid, original_pk)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
