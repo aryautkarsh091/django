@@ -1,6 +1,7 @@
 import uuid
 
 from django.conf import settings
+from django.db import DatabaseError
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils import timezone
 from django.utils.duration import duration_microseconds
@@ -287,6 +288,20 @@ class DatabaseOperations(BaseDatabaseOperations):
             lhs, rhs = sub_expressions
             return 'FLOOR(%(lhs)s / POW(2, %(rhs)s))' % {'lhs': lhs, 'rhs': rhs}
         return super().combine_expression(connector, sub_expressions)
+
+    def combine_duration_expression(self, connector, sub_expressions):
+        if connector not in ['+', '-']:
+            raise DatabaseError('Invalid connector for timedelta: %s.' % connector)
+        # MySQL's INTERVAL arithmetic doesn't directly return microseconds.
+        # We need to cast the result to ensure we get a numeric value.
+        lhs, rhs = sub_expressions
+        # Each sub_expression is already wrapped as INTERVAL X MICROSECOND
+        # Combine them and convert result to microseconds using a base timestamp
+        sql = (
+            "TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', "
+            "%(lhs)s %(conn)s %(rhs)s + TIMESTAMP('1970-01-01 00:00:00'))"
+        ) % {'lhs': lhs, 'conn': connector, 'rhs': rhs}
+        return sql
 
     def get_db_converters(self, expression):
         converters = super().get_db_converters(expression)
