@@ -79,6 +79,74 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_sql_with_or_operator(self):
+        """
+        Test that CheckConstraint with OR operator generates correct SQL
+        without fully qualified table names.
+        Regression test for #31335.
+        """
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        class TestModel(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+
+        # Create a CheckConstraint with OR operator
+        check_q = models.Q(flag__exact=True, field_1__isnull=False) | models.Q(flag__exact=False)
+
+        # Build the WHERE clause using the Query.build_where method
+        query = Query(model=TestModel)
+        where = query.build_where(check_q)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table names anywhere
+        # It should look like: ((("field_1" IS NOT NULL AND "flag" = 1) OR "flag" = 0))
+        # Not like: ((("testmodel"."field_1" IS NOT NULL AND "testmodel"."flag" = 1) OR "flag" = 0))
+        # Check that no table qualification exists in the SQL
+        table_ref = f'"{TestModel._meta.db_table}".'
+        self.assertNotIn(table_ref, sql, f"Check constraint SQL should not contain table qualifications like {table_ref}")
+        # Also check for alias patterns
+        self.assertNotIn('"new__', sql, "Check constraint SQL should not contain new table patterns")
+
+    def test_check_constraint_sql_with_nested_q_objects(self):
+        """
+        Test that CheckConstraint with deeply nested Q objects generates
+        correct SQL without fully qualified table names.
+        Regression test for #31335.
+        """
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        class TestModel2(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            field_2 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+
+        # Create a CheckConstraint with multiple levels of nesting
+        check_q = (
+            models.Q(flag__exact=True, field_1__isnull=False, field_2__gt=0) |
+            models.Q(flag__exact=False, field_1__isnull=True) |
+            models.Q(field_2__isnull=True)
+        )
+
+        # Build the WHERE clause using the Query.build_where method
+        query = Query(model=TestModel2)
+        where = query.build_where(check_q)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table names anywhere
+        table_ref = f'"{TestModel2._meta.db_table}".'
+        self.assertNotIn(table_ref, sql, f"Check constraint SQL should not contain table qualifications like {table_ref}")
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
