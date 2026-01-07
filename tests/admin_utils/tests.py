@@ -14,7 +14,7 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -196,6 +196,39 @@ class UtilsTests(SimpleTestCase):
 
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12,345')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are properly displayed as valid JSON.
+        """
+        tests = [
+            # Test dict with string values
+            ({"foo": "bar"}, '{"foo": "bar"}'),
+            # Test dict with various types
+            ({"a": 1, "b": True, "c": None}, '{"a": 1, "b": true, "c": null}'),
+            # Test list
+            ([1, 2, 3], '[1, 2, 3]'),
+            # Test nested structure
+            ({"nested": {"key": "value"}}, '{"nested": {"key": "value"}}'),
+            # Test empty dict
+            ({}, '{}'),
+            # Test empty list
+            ([], '[]'),
+            # Test string value
+            ("just a string", '"just a string"'),
+            # Test number
+            (42, '42'),
+            # Test boolean
+            (True, 'true'),
+            # Test null (Python None)
+            (None, self.empty_value),
+        ]
+
+        json_field = models.JSONField()
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, json_field, self.empty_value)
+                self.assertEqual(display_value, expected)
 
     def test_list_display_for_value(self):
         display_value = display_for_value([1, 2, 3], self.empty_value)
