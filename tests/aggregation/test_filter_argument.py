@@ -87,3 +87,14 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_distinct_and_case(self):
+        # Regression test for #30188 - Count with distinct and Case should
+        # produce valid SQL with a space between DISTINCT and CASE.
+        agg = Count(
+            Case(When(age__gte=40, then='name')),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(distinct_count=agg)
+        # Should execute without SQL syntax error
+        self.assertIsNotNone(result['distinct_count'])
