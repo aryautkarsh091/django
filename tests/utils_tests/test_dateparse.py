@@ -116,6 +116,9 @@ class DurationParseTests(unittest.TestCase):
             ('-15:30', timedelta(minutes=-15, seconds=30)),
             ('-1:15:30', timedelta(hours=-1, minutes=15, seconds=30)),
             ('-30.1', timedelta(seconds=-30, milliseconds=-100)),
+            ('-10:-15:30', timedelta(hours=-10, minutes=-15, seconds=30)),
+            ('-1:-15:-30', timedelta(hours=-1, minutes=-15, seconds=-30)),
+            ('-5:-30:-45', timedelta(hours=-5, minutes=-30, seconds=-45)),
         )
         for source, expected in test_values:
             with self.subTest(source=source):
