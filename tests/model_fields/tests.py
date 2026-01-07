@@ -168,6 +168,18 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertIsInstance(val, str)
         self.assertEqual(val, 'translated')
 
+    def test_overridden_get_FIELD_display(self):
+        """
+        Model methods to override get_FIELD_display() should be respected.
+        """
+        from .models import FooBar
+        # Test that the overridden method is used
+        self.assertEqual(FooBar(foo_bar='1').get_foo_bar_display(), 'something')
+        self.assertEqual(FooBar(foo_bar='2').get_foo_bar_display(), 'something')
+        # Verify that default behavior still works for other models
+        self.assertEqual(Whiz(c=1).get_c_display(), 'First')
+        self.assertEqual(Whiz(c=2).get_c_display(), 'Second')
+
     def test_iterator_choices(self):
         """
         get_choices() works with Iterators.
