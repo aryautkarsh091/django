@@ -94,3 +94,86 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db({})
         # dbshell restores the original handler.
         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+
+    def test_ssl_certificate(self):
+        """SSL certificates are passed via environment variables."""
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.sslmode = env.get('PGSSLMODE')
+            self.sslrootcert = env.get('PGSSLROOTCERT')
+            self.sslcert = env.get('PGSSLCERT')
+            self.sslkey = env.get('PGSSLKEY')
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': '/path/to/ca.crt',
+                'sslcert': '/path/to/client.crt',
+                'sslkey': '/path/to/client.key',
+            })
+
+        self.assertEqual(self.subprocess_args, ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'])
+        self.assertEqual(self.sslmode, 'verify-ca')
+        self.assertEqual(self.sslrootcert, '/path/to/ca.crt')
+        self.assertEqual(self.sslcert, '/path/to/client.crt')
+        self.assertEqual(self.sslkey, '/path/to/client.key')
+
+    def test_ssl_certificate_without_password(self):
+        """SSL certificates work without password."""
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.pgpassword = env.get('PGPASSWORD')
+            self.sslmode = env.get('PGSSLMODE')
+            self.sslrootcert = env.get('PGSSLROOTCERT')
+            self.sslcert = env.get('PGSSLCERT')
+            self.sslkey = env.get('PGSSLKEY')
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-full',
+                'sslrootcert': 'ca.crt',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            })
+
+        self.assertEqual(self.subprocess_args, ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'])
+        self.assertIsNone(self.pgpassword)
+        self.assertEqual(self.sslmode, 'verify-full')
+        self.assertEqual(self.sslrootcert, 'ca.crt')
+        self.assertEqual(self.sslcert, 'client.crt')
+        self.assertEqual(self.sslkey, 'client.key')
+
+    def test_ssl_mode_only(self):
+        """SSL mode can be set without certificates."""
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.subprocess_args = list(*args)
+            self.sslmode = env.get('PGSSLMODE')
+            self.sslrootcert = env.get('PGSSLROOTCERT')
+            self.sslcert = env.get('PGSSLCERT')
+            self.sslkey = env.get('PGSSLKEY')
+            return subprocess.CompletedProcess(self.subprocess_args, 0)
+
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'require',
+            })
+
+        self.assertEqual(self.subprocess_args, ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'])
+        self.assertEqual(self.sslmode, 'require')
+        self.assertIsNone(self.sslrootcert)
+        self.assertIsNone(self.sslcert)
+        self.assertIsNone(self.sslkey)
