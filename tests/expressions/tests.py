@@ -99,6 +99,54 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expressionwrapper_with_constant_in_group_by(self):
+        # Constant expressions wrapped in ExpressionWrapper should not be
+        # included in the GROUP BY clause - they should delegate to their
+        # wrapped expression's get_group_by_cols().
+        expr = Value(3, output_field=IntegerField())
+        expr_wrapped = ExpressionWrapper(expr, output_field=IntegerField())
+        qs = Company.objects.annotate(
+            expr_res=expr_wrapped
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+
+        # Check that get_group_by_cols() is properly delegated
+        # Value should return empty list, ExpressionWrapper should delegate to it
+        self.assertEqual(expr.get_group_by_cols(), [])
+        # After fix, ExpressionWrapper should also return []
+        self.assertEqual(expr_wrapped.get_group_by_cols(), [])
+
+        # This should not raise an error about aggregates in GROUP BY
+        result = list(qs.order_by('name'))
+
+        # Verify the query works and returns correct results
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0]['expr_res'], 3)
+        self.assertEqual(result[0]['name'], 'Example Inc.')
+        self.assertEqual(result[0]['sum'], 5)
+
+    def test_expressionwrapper_with_non_constant_in_group_by(self):
+        # Non-constant expressions wrapped in ExpressionWrapper should still
+        # be included in the GROUP BY clause when appropriate.
+        # CombinedExpression with F() should be in GROUP BY.
+        expr = F('num_employees') + Value(1, output_field=IntegerField())
+        expr_wrapped = ExpressionWrapper(expr, output_field=IntegerField())
+
+        # The query should work correctly - it groups by the expression result
+        qs = Company.objects.annotate(
+            expr_res=expr_wrapped
+        ).values('expr_res').annotate(count=Count('id'))
+
+        result = list(qs.order_by('expr_res'))
+        # Should have one row per distinct num_employees+1 value
+        self.assertEqual(len(result), 3)  # 4, 33, 2301
+        # Verify the actual values
+        self.assertEqual(result[0]['expr_res'], 4)
+        self.assertEqual(result[0]['count'], 1)
+        self.assertEqual(result[1]['expr_res'], 33)
+        self.assertEqual(result[1]['count'], 1)
+        self.assertEqual(result[2]['expr_res'], 2301)
+        self.assertEqual(result[2]['count'], 1)
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater
