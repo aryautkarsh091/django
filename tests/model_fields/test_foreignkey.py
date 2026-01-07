@@ -147,3 +147,30 @@ class ForeignKeyTests(TestCase):
         )
         with self.assertRaisesMessage(FieldError, msg):
             Related._meta.get_field('child').related_fields
+
+    def test_foreign_key_deconstruct_with_mixed_case_app_label(self):
+        """
+        ForeignKey.deconstruct() should preserve the original case of the
+        app_label when the model is specified as a string with an app_label
+        (e.g., 'MixedCaseApp.Model').
+        """
+        # Test the deconstruct method directly with a mock field that has
+        # a string model reference with mixed-case app label
+        from django.db.models.fields.related import ForeignObject, ManyToOneRel
+
+        # Create a mock ForeignObject with a string model reference
+        field = ForeignObject(
+            to='MixedCaseApp.Model1',
+            on_delete=models.CASCADE,
+            from_fields=['test'],
+            to_fields=['id'],
+        )
+        # Simulate the field being contributed to a model
+        field.name = 'test_field'
+        field.model = Foo  # Use existing model for testing
+
+        # Deconstruct the field
+        name, path, args, kwargs = field.deconstruct()
+
+        # The app label case should be preserved, only model name should be lowercase
+        self.assertEqual(kwargs['to'], 'MixedCaseApp.model1')
