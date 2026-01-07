@@ -1130,3 +1130,33 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_attrs_not_mutated(self):
+        """
+        Test that CheckboxInput widgets don't have their attrs mutated
+        across iterations when rendering multiple checkboxes.
+
+        Regression test for a bug where after the first True value, all
+        subsequent checkboxes were checked regardless of their actual value.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Mix of True and False values to ensure proper isolation
+        context = widget.get_context('field', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        expected_checked = [True, False, True, False, False]
+        for i, (subwidget, expected) in enumerate(zip(subwidgets, expected_checked)):
+            attrs = subwidget.get('attrs', {})
+            is_checked = attrs.get('checked', False)
+            with self.subTest(widget_index=i, expected=expected):
+                if expected:
+                    self.assertTrue(
+                        is_checked,
+                        f"Widget {i} should be checked but isn't"
+                    )
+                else:
+                    self.assertFalse(
+                        is_checked,
+                        f"Widget {i} should not be checked but is"
+                    )
