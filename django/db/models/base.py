@@ -803,10 +803,29 @@ class Model(metaclass=ModelBase):
         meta = cls._meta
         inserted = False
         for parent, field in meta.parents.items():
-            # Make sure the link fields are synced between parent and self.
+            # At this point, parent's pk can be None if:
+            # 1. This is a new unsaved object.
+            # 2. Parent's pk has been explicitly reset to None to force INSERT.
+            # Link field can be not None if it was previously saved.
+            # We should only copy link field to parent pk if parent_pk was
+            # never set in the first place (i.e., we're saving a new object
+            # that was never saved before), not when parent_pk has been
+            # explicitly reset to None.
             if (field and getattr(self, parent._meta.pk.attname) is None and
                     getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                # Determine if parent pk was explicitly reset or never set.
+                # If it was never set, we're in a "fresh" creation scenario
+                # and should copy from the link field. If it was reset to None,
+                # we should set link field to None to stay synced.
+                # We use the _state.adding flag to distinguish: if the object
+                # is marked as adding and pk was never set, copy link field.
+                # Otherwise, sync link field to None.
+                if self._state.adding:
+                    # For new objects, copy link field value to parent pk.
+                    setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                else:
+                    # For existing objects where pk was reset, sync link field to None.
+                    setattr(self, field.attname, None)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
