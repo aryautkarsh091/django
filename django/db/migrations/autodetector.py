@@ -563,6 +563,23 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # Check if any fields in this model were removed from the base class.
+                    # If so, we need to depend on the RemoveField operation to avoid
+                    # FieldError: Local field 'X' in class 'Y' clashes with field of
+                    # the same name from base class 'Z'.
+                    base_key = (base_app_label, base_name.lower())
+                    if base_key in self.kept_model_keys:
+                        # Check all fields being added in this CreateModel
+                        for field_name, _field in model_state.fields.items():
+                            # Skip the auto-created OneToOneField for MTI
+                            if field_name == model_name.lower() + '_ptr':
+                                continue
+                            # Check if this field existed in the old state of the base model
+                            old_base_model_state = self.from_state.models.get(base_key)
+                            if old_base_model_state and field_name in old_base_model_state.fields:
+                                # This field is being moved from the base to the subclass
+                                # Add a dependency on the RemoveField operation
+                                dependencies.append((base_app_label, base_name.lower(), field_name, False))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((

@@ -2454,3 +2454,38 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_mti_inheritance_field_moved_to_subclass(self):
+        """
+        Test that when moving a field from a model to a new subclass,
+        the RemoveField operation is ordered before the CreateModel operation
+        to avoid FieldError: Local field 'X' in class 'Y' clashes with field
+        of the same name from base class 'Z'.
+        Analogous to #21890.
+        """
+        # Before: Readable model with title field
+        Readable = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # After: Readable model without title, Book subclass with title
+        ReadableAfter = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        Book = ModelState('app', 'Book', [
+            ("readable_ptr", models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                parent_link=True,
+                auto_created=True,
+                primary_key=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+        changes = self.get_changes([Readable], [ReadableAfter, Book])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # The operations should be ordered as: RemoveField, CreateModel
+        # RemoveField must come before CreateModel to avoid field clash
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
