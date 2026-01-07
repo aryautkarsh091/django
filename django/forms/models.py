@@ -42,15 +42,39 @@ def construct_instance(form, instance, fields=None, exclude=None):
         if not f.editable or isinstance(f, models.AutoField) \
                 or f.name not in cleaned_data:
             continue
+        # Allow overriding via cleaned_data for fields not in the form
         if fields is not None and f.name not in fields:
-            continue
+            # Only allow override if the field is also not in form.fields
+            # (i.e., it was added to cleaned_data programmatically)
+            if f.name not in form.fields:
+                # If it has a default and cleaned_data has the default value, skip it
+                if f.has_default() and cleaned_data[f.name] == f.get_default():
+                    continue
+                # Otherwise, allow the cleaned_data value to be used
+            else:
+                # Field is in form.fields but not in the construct fields list - skip it
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+        if f.has_default():
+            # Check if the field was omitted from the data
+            if f.name in form.fields:
+                # Field is in the form, check if it was omitted from POST data
+                value_omitted = form[f.name].field.widget.value_omitted_from_data(
+                    form.data, form.files, form.add_prefix(f.name)
+                )
+                if value_omitted:
+                    # Original behavior: skip to leave the default
+                    continue
+            else:
+                # Field is not in the form, so it was definitely omitted
+                # For these fields, allow cleaned_data to override the default
+                # only if the value differs from the default
+                default_value = f.get_default()
+                if cleaned_data[f.name] == default_value:
+                    continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):
