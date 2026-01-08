@@ -893,6 +893,53 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_allows_builtin_lookups(self):
+        class Model(models.Model):
+            test = models.IntegerField()
+
+            class Meta:
+                ordering = ('test__isnull',)
+
+        self.assertEqual(Model.check(), [])
+
+    def test_ordering_allows_builtin_lookups_on_related_field(self):
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
+
+            class Meta:
+                ordering = ('parent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_allows_builtin_lookups_multiple_relations(self):
+        class Product(models.Model):
+            parent = models.ForeignKey(
+                'self',
+                models.CASCADE,
+                null=True,
+            )
+
+            class Meta:
+                app_label = 'invalid_models_tests'
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+            class Meta:
+                app_label = 'invalid_models_tests'
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                app_label = 'invalid_models_tests'
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
