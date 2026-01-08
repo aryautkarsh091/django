@@ -759,6 +759,18 @@ class RadioSelect(ChoiceWidget):
     template_name = 'django/forms/widgets/radio.html'
     option_template_name = 'django/forms/widgets/radio_option.html'
 
+    def format_value(self, value):
+        """
+        Return the value formatted for use in widgets.
+
+        RadioSelect should not auto-select the blank choice when the value
+        is None. This prevents the blank option from appearing checked when
+        rendering a form for a model instance with blank=False.
+        """
+        if value is None:
+            return []
+        return super().format_value(value)
+
 
 class CheckboxSelectMultiple(ChoiceWidget):
     allow_multiple_selected = True

@@ -143,3 +143,37 @@ class RadioSelectTest(WidgetTest):
             <li><label><input type="radio" name="beatle_0" value="R"> Ringo</label></li>
             </ul>"""
         ))
+
+    def test_no_select_blank_option_with_none_value(self):
+        """
+        When the value is None (form not initialized), the blank option
+        should not be automatically selected.
+        """
+        choices = (('', '------'),) + self.beatles
+        html = """
+        <ul>
+        <li><label><input type="radio" name="beatle" value=""> ------</label></li>
+        <li><label><input type="radio" name="beatle" value="J"> John</label></li>
+        <li><label><input type="radio" name="beatle" value="P"> Paul</label></li>
+        <li><label><input type="radio" name="beatle" value="G"> George</label></li>
+        <li><label><input type="radio" name="beatle" value="R"> Ringo</label></li>
+        </ul>
+        """
+        self.check_html(self.widget(choices=choices), 'beatle', None, html=html)
+
+    def test_select_blank_option_with_empty_string_value(self):
+        """
+        When the value is explicitly the empty string, the blank option
+        should be selected.
+        """
+        choices = (('', '------'),) + self.beatles
+        html = """
+        <ul>
+        <li><label><input checked type="radio" name="beatle" value=""> ------</label></li>
+        <li><label><input type="radio" name="beatle" value="J"> John</label></li>
+        <li><label><input type="radio" name="beatle" value="P"> Paul</label></li>
+        <li><label><input type="radio" name="beatle" value="G"> George</label></li>
+        <li><label><input type="radio" name="beatle" value="R"> Ringo</label></li>
+        </ul>
+        """
+        self.check_html(self.widget(choices=choices), 'beatle', '', html=html)
