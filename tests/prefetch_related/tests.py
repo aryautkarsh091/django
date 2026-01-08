@@ -10,7 +10,7 @@ from .models import (
     Author, Author2, AuthorAddress, AuthorWithAge, Bio, Book, Bookmark,
     BookReview, BookWithYear, Comment, Department, Employee, FavoriteAuthors,
     House, LessonEntry, ModelIterableSubclass, Person, Qualification, Reader,
-    Room, TaggedItem, Teacher, WordEntry,
+    Room, TaggedItem, Teacher, UUIDTagged, UUIDTaggedItem, WordEntry,
 )
 
 
@@ -884,6 +884,39 @@ class GenericRelationTests(TestCase):
         with self.assertNumQueries(2):
             qs = Comment.objects.prefetch_related('content_object')
             [c.content_object for c in qs]
+
+    def test_prefetch_GFK_with_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly with GenericForeignKey
+        when the related model has a UUID primary key.
+        """
+        obj = UUIDTagged.objects.create(name="test")
+        UUIDTaggedItem.objects.create(tag="awesome", content_object=obj)
+
+        # 1 for UUIDTaggedItem table, 1 for UUIDTagged table
+        with self.assertNumQueries(2):
+            qs = UUIDTaggedItem.objects.prefetch_related('content_object')
+            items = list(qs)
+            # The content_object should be properly retrieved and not None
+            self.assertEqual(items[0].content_object, obj)
+
+    def test_prefetch_GFK_with_uuid_pk_multiple_objects(self):
+        """
+        Test that prefetch_related works correctly with GenericForeignKey
+        when the related model has a UUID primary key with multiple objects.
+        """
+        obj1 = UUIDTagged.objects.create(name="test1")
+        obj2 = UUIDTagged.objects.create(name="test2")
+        UUIDTaggedItem.objects.create(tag="awesome", content_object=obj1)
+        UUIDTaggedItem.objects.create(tag="great", content_object=obj2)
+
+        # 1 for UUIDTaggedItem table, 1 for UUIDTagged table
+        with self.assertNumQueries(2):
+            qs = UUIDTaggedItem.objects.prefetch_related('content_object')
+            items = list(qs)
+            items_dict = {item.tag: item.content_object for item in items}
+            self.assertEqual(items_dict["awesome"], obj1)
+            self.assertEqual(items_dict["great"], obj2)
 
     def test_traverse_GFK(self):
         """
