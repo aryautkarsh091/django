@@ -377,7 +377,7 @@ class BaseDatabaseSchemaEditor:
         news = {tuple(fields) for fields in new_unique_together}
         # Deleted uniques
         for fields in olds.difference(news):
-            self._delete_composed_index(model, fields, {'unique': True}, self.sql_delete_unique)
+            self._delete_composed_index(model, fields, {'unique': True}, self.sql_delete_unique, suffix='_uniq')
         # Created uniques
         for fields in news.difference(olds):
             columns = [model._meta.get_field(field).column for field in fields]
@@ -393,13 +393,13 @@ class BaseDatabaseSchemaEditor:
         news = {tuple(fields) for fields in new_index_together}
         # Deleted indexes
         for fields in olds.difference(news):
-            self._delete_composed_index(model, fields, {'index': True}, self.sql_delete_index)
+            self._delete_composed_index(model, fields, {'index': True}, self.sql_delete_index, suffix='_idx')
         # Created indexes
         for field_names in news.difference(olds):
             fields = [model._meta.get_field(field) for field in field_names]
             self.execute(self._create_index_sql(model, fields, suffix="_idx"))
 
-    def _delete_composed_index(self, model, fields, constraint_kwargs, sql):
+    def _delete_composed_index(self, model, fields, constraint_kwargs, sql, suffix=''):
         meta_constraint_names = {constraint.name for constraint in model._meta.constraints}
         meta_index_names = {constraint.name for constraint in model._meta.indexes}
         columns = [model._meta.get_field(field).column for field in fields]
@@ -408,11 +408,23 @@ class BaseDatabaseSchemaEditor:
             **constraint_kwargs
         )
         if len(constraint_names) != 1:
-            raise ValueError("Found wrong number (%s) of constraints for %s(%s)" % (
-                len(constraint_names),
-                model._meta.db_table,
-                ", ".join(columns),
-            ))
+            # If we have multiple constraints on the same columns, try filtering by suffix
+            if suffix and len(constraint_names) > 1:
+                # Generate the expected constraint name with the suffix
+                expected_name = self._create_index_name(model._meta.db_table, columns, suffix=suffix)
+                # Check if it's in the list
+                if expected_name in constraint_names:
+                    constraint_names = [expected_name]
+                else:
+                    # Filter by suffix - keep only constraints whose names contain the suffix
+                    constraint_names = [name for name in constraint_names if suffix in name]
+
+            if len(constraint_names) != 1:
+                raise ValueError("Found wrong number (%s) of constraints for %s(%s)" % (
+                    len(constraint_names),
+                    model._meta.db_table,
+                    ", ".join(columns),
+                ))
         self.execute(self._delete_constraint_sql(sql, model, constraint_names[0]))
 
     def alter_db_table(self, model, old_db_table, new_db_table):

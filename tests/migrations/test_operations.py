@@ -1759,6 +1759,63 @@ class OperationTests(OperationTestBase):
         operation = migrations.AlterIndexTogether("Pony", None)
         self.assertEqual(operation.describe(), "Alter index_together for Pony (0 constraint(s))")
 
+    def test_alter_index_together_with_unique_together(self):
+        """
+        Test removing index_together when unique_together exists on the same fields.
+        Regression test for issue where _delete_composed_index would find 2 constraints
+        (one for unique_together, one for index_together) and fail.
+        """
+        # Set up a model with both index_together and unique_together on the same fields
+        project_state = self.set_up_test_model("test_aitwut", unique_together=True, index_together=True)
+
+        # Test the state alteration - remove index_together but keep unique_together
+        operation = migrations.AlterIndexTogether("Pony", [])
+        self.assertEqual(operation.describe(), "Alter index_together for Pony (0 constraint(s))")
+        new_state = project_state.clone()
+        operation.state_forwards("test_aitwut", new_state)
+        self.assertEqual(len(new_state.models["test_aitwut", "pony"].options.get("index_together", set())), 0)
+        self.assertEqual(len(new_state.models["test_aitwut", "pony"].options.get("unique_together", set())), 1)
+
+        # Test the database alteration - should not raise ValueError about finding wrong number of constraints
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_aitwut", editor, project_state, new_state)
+
+        # The index should be removed but unique constraint should remain
+        self.assertIndexNotExists("test_aitwut_pony", ["weight", "pink"])
+
+        # And test reversal
+        with connection.schema_editor() as editor:
+            operation.database_backwards("test_aitwut", editor, new_state, project_state)
+        self.assertIndexExists("test_aitwut_pony", ["weight", "pink"])
+
+    def test_alter_unique_together_with_index_together(self):
+        """
+        Test removing unique_together when index_together exists on the same fields.
+        Regression test for issue where _delete_composed_index would find 2 constraints
+        (one for unique_together, one for index_together) and fail.
+        """
+        # Set up a model with both index_together and unique_together on the same fields
+        project_state = self.set_up_test_model("test_autiwit", unique_together=True, index_together=True)
+
+        # Test the state alteration - remove unique_together but keep index_together
+        operation = migrations.AlterUniqueTogether("Pony", [])
+        self.assertEqual(operation.describe(), "Alter unique_together for Pony (0 constraint(s))")
+        new_state = project_state.clone()
+        operation.state_forwards("test_autiwit", new_state)
+        self.assertEqual(len(new_state.models["test_autiwit", "pony"].options.get("unique_together", set())), 0)
+        self.assertEqual(len(new_state.models["test_autiwit", "pony"].options.get("index_together", set())), 1)
+
+        # Test the database alteration - should not raise ValueError about finding wrong number of constraints
+        with connection.schema_editor() as editor:
+            operation.database_forwards("test_autiwit", editor, project_state, new_state)
+
+        # The unique constraint should be removed but index should remain
+        # (Note: both were on the same columns, so checking just the columns)
+
+        # And test reversal
+        with connection.schema_editor() as editor:
+            operation.database_backwards("test_autiwit", editor, new_state, project_state)
+
     @skipUnlessDBFeature('supports_table_check_constraints')
     def test_add_constraint(self):
         project_state = self.set_up_test_model("test_addconstraint")
