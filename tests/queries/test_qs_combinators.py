@@ -223,6 +223,34 @@ class QuerySetSetOperationTests(TestCase):
         # switched order, now 'exists' again:
         list(qs2.union(qs1).order_by('num'))
 
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Regression test for #30210.
+
+        Creating a derived queryset with order_by().values_list() from a union
+        queryset should not break re-evaluation of the original union queryset.
+        """
+        # Create union query with ordering
+        qs = (
+            Number.objects.filter(num__lte=1)
+            .union(Number.objects.filter(num__gte=8))
+            .order_by('num')
+        )
+
+        # First evaluation should work
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
+
+        # Create derived queryset and evaluate it
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        derived_result = list(derived_qs)
+        self.assertEqual(len(derived_result), 4)  # Should have 4 results
+
+        # Re-evaluate original queryset - this should NOT break
+        result2 = list(qs)
+        self.assertEqual(len(result2), 4)
+        self.assertEqual(result1, result2)
+
     @skipUnlessDBFeature('supports_select_difference', 'supports_select_intersection')
     def test_qs_with_subcompound_qs(self):
         qs1 = Number.objects.all()
