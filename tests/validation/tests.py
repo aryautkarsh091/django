@@ -6,7 +6,7 @@ from django.utils.functional import lazy
 from . import ValidationAssertions
 from .models import (
     Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
-    ModelToValidate,
+    ModelToValidate, ArchivedArticle, FavoriteArchivedArticle,
 )
 
 
@@ -194,3 +194,70 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyValidationBaseManagerTests(ValidationAssertions, TestCase):
+    """
+    Tests for ForeignKey.validate() using the base manager instead of
+    the default manager. This ensures that validation works correctly
+    when the default manager filters out records that should still be
+    valid foreign key targets.
+    """
+
+    def test_fk_validation_with_custom_manager_excludes_record(self):
+        """
+        Test that ForeignKey validation uses base_manager to validate
+        archived articles. When the custom manager filters out archived
+        articles, validation should still pass because it uses the base
+        manager which includes all records.
+        """
+        # Create an archived article (which is filtered out by objects manager)
+        archived_article = ArchivedArticle.objects.create(
+            title='Archived Article', archived=True
+        )
+
+        # Create a FavoriteArchivedArticle referencing the archived article
+        favorite = FavoriteArchivedArticle(article_id=archived_article.pk)
+
+        # Validation should pass because we use the base manager
+        # The base manager should see the archived article even though
+        # the default manager filters it out
+        self.assertIsNone(favorite.full_clean())
+
+    def test_fk_validation_with_nonexistent_record_fails(self):
+        """
+        Test that ForeignKey validation still fails for truly
+        nonexistent records, even with base manager.
+        """
+        # Create a FavoriteArchivedArticle with a non-existent article ID
+        favorite = FavoriteArchivedArticle(article_id=9999)
+
+        # Validation should fail because the article truly doesn't exist
+        self.assertFailsValidation(favorite.full_clean, ['article'])
+
+    def test_fk_validation_with_null_value(self):
+        """
+        Test that ForeignKey validation passes with null values
+        when the field is nullable.
+        """
+        # Create a FavoriteArchivedArticle with null article
+        favorite = FavoriteArchivedArticle(article_id=None)
+
+        # Validation should pass because the field allows null
+        self.assertIsNone(favorite.full_clean())
+
+    def test_fk_validation_with_existing_unarchived_record(self):
+        """
+        Test that ForeignKey validation passes with existing,
+        unarchived records.
+        """
+        # Create an unarchived article
+        article = ArchivedArticle.objects.create(
+            title='Active Article', archived=False
+        )
+
+        # Create a FavoriteArchivedArticle referencing it
+        favorite = FavoriteArchivedArticle(article_id=article.pk)
+
+        # Validation should pass
+        self.assertIsNone(favorite.full_clean())
