@@ -149,6 +149,30 @@ class ChoicesTests(SimpleTestCase):
                 with self.subTest(member=member):
                     self.assertEqual(str(test[member.name]), str(member.value))
 
+    def test_do_not_call_in_templates(self):
+        """Test that Choices can be used in templates without being called."""
+        from django.template import Context, Engine
+
+        engine = Engine()
+
+        # Test TextChoices
+        context = Context({'YearInSchool': YearInSchool})
+        template_str = '{% if YearInSchool.FRESHMAN %}FOUND{% endif %}'
+        template = engine.from_string(template_str)
+        self.assertEqual(template.render(context), 'FOUND')
+
+        # Test IntegerChoices
+        context = Context({'Suit': Suit})
+        template_str = '{% if Suit.DIAMOND %}FOUND{% endif %}'
+        template = engine.from_string(template_str)
+        self.assertEqual(template.render(context), 'FOUND')
+
+        # Test that do_not_call_in_templates attribute is set
+        self.assertTrue(hasattr(YearInSchool, 'do_not_call_in_templates'))
+        self.assertTrue(YearInSchool.do_not_call_in_templates)
+        self.assertTrue(hasattr(Suit, 'do_not_call_in_templates'))
+        self.assertTrue(Suit.do_not_call_in_templates)
+
 
 class Separator(bytes, models.Choices):
     FS = b'\x1c', 'File Separator'
