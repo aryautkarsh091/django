@@ -181,8 +181,46 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        Widget in formfield_for_manytomany is overridden when explicitly provided in kwargs.
+        """
+        class CustomWidget(forms.CheckboxSelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = CustomWidget()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        f = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget wrapper if needed
+        if isinstance(f.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = f.widget.widget
+        else:
+            widget = f.widget
+        self.assertIsInstance(widget, CustomWidget)
+
+    def test_formfield_for_manytomany_default_widget(self):
+        """
+        Default behavior of formfield_for_manytomany when no widget override is provided.
+        """
+        class BandAdmin(admin.ModelAdmin):
+            pass
+
+        ma = BandAdmin(Band, admin.site)
+        f = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget wrapper if needed
+        if isinstance(f.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = f.widget.widget
+        else:
+            widget = f.widget
+        self.assertIsInstance(widget, forms.SelectMultiple)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
