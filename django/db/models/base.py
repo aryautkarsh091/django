@@ -8,8 +8,8 @@ from django.apps import apps
 from django.conf import settings
 from django.core import checks
 from django.core.exceptions import (
-    NON_FIELD_ERRORS, FieldDoesNotExist, FieldError, MultipleObjectsReturned,
-    ObjectDoesNotExist, ValidationError,
+    NON_FIELD_ERRORS, FieldDoesNotExist, FieldError, ImproperlyConfigured,
+    MultipleObjectsReturned, ObjectDoesNotExist, ValidationError,
 )
 from django.db import (
     DEFAULT_DB_ALIAS, DJANGO_VERSION_PICKLE_KEY, DatabaseError, connection,
@@ -204,7 +204,15 @@ class ModelBase(type):
             for field in base._meta.local_fields:
                 if isinstance(field, OneToOneField):
                     related = resolve_relation(new_class, field.remote_field.model)
-                    parent_links[make_model_tuple(related)] = field
+                    # Validate that OneToOne fields to direct parent classes have parent_link=True
+                    if related in parents and not field.remote_field.parent_link:
+                        raise ImproperlyConfigured(
+                            'Add parent_link=True to %s.' % field,
+                        )
+                    # Only add fields with parent_link=True to parent_links dict.
+                    # This ensures that only actual parent links are used for MTI setup.
+                    if field.remote_field.parent_link:
+                        parent_links[make_model_tuple(related)] = field
 
         # Track fields inherited from base models.
         inherited_attributes = set()

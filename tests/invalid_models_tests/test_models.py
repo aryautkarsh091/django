@@ -1015,6 +1015,36 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_multiple_onetoone_to_parent_with_parent_link(self):
+        """
+        Test that having both a parent_link OneToOne field and a non-parent-link
+        OneToOne field to the parent raises an error.
+
+        Django requires that all OneToOne fields to parent classes have
+        parent_link=True, as they are part of the multi-table inheritance mechanism.
+        If you need a regular relationship to the parent, use ForeignKey instead.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test that OneToOne to parent without parent_link=True raises error,
+        # regardless of field order
+        msg = 'Add parent_link=True to invalid_models_tests.Picking.origin.'
+
+        with self.assertRaisesMessage(ImproperlyConfigured, msg):
+            class Picking(Document):
+                origin = models.OneToOneField(
+                    Document,
+                    related_name='picking',
+                    on_delete=models.PROTECT
+                )
+                document_ptr = models.OneToOneField(
+                    Document,
+                    on_delete=models.CASCADE,
+                    parent_link=True,
+                    related_name='+'
+                )
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
