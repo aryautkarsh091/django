@@ -1869,6 +1869,34 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, 'testapp', 0, 1, name="publisher_name")
         self.assertOperationAttributes(changes, 'testapp', 0, 2, name="publisher")
 
+    def test_alter_field_to_foreignkey_creates_dependency(self):
+        """
+        Altering a field to a ForeignKey should create a dependency on the
+        target model.
+        """
+        import uuid
+        # App1 has a UUID field that will be changed to a FK
+        before_app1 = ModelState('app1', 'Model1', [
+            ('id', models.UUIDField(primary_key=True, default=uuid.uuid4)),
+            ('field', models.UUIDField(null=True, blank=True)),
+        ])
+        before_app2 = ModelState('app2', 'Model2', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        # App1's field is now a FK to Model2
+        after_app1 = ModelState('app1', 'Model1', [
+            ('id', models.UUIDField(primary_key=True, default=uuid.uuid4)),
+            ('field', models.ForeignKey('app2.Model2', null=True, blank=True, on_delete=models.SET_NULL)),
+        ])
+        after_app2 = ModelState('app2', 'Model2', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        changes = self.get_changes([before_app1, before_app2], [after_app1, after_app2])
+        # The app1 migration should depend on app2
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ["AlterField"])
+        self.assertMigrationDependencies(changes, 'app1', 0, [("app2", "__first__")])
+
     def test_foreign_key_removed_before_target_model(self):
         """
         Removing an FK and the model it targets in the same change must remove
