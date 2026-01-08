@@ -118,3 +118,42 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_with_first_line_content(self):
+        """
+        trim_docstring should properly handle docstrings where content
+        starts on the first line.
+        """
+        # Docstring with content on first line and indented subsequent lines
+        docstring = (
+            'Docstring with content on first line.\n'
+            '    Indented second line.\n'
+            '    Another indented line.\n'
+        )
+        result = trim_docstring(docstring)
+        expected = (
+            'Docstring with content on first line.\n'
+            'Indented second line.\n'
+            'Another indented line.'
+        )
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_with_mixed_indentation(self):
+        """
+        trim_docstring should properly handle docstrings with mixed
+        indentation levels on subsequent lines.
+        """
+        docstring = (
+            'First line.\n'
+            '    Normal indentation.\n'
+            '        Deeper indentation.\n'
+            '    Back to normal.\n'
+        )
+        result = trim_docstring(docstring)
+        expected = (
+            'First line.\n'
+            'Normal indentation.\n'
+            '    Deeper indentation.\n'
+            'Back to normal.'
+        )
+        self.assertEqual(result, expected)
