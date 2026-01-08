@@ -147,6 +147,22 @@ class FilteredRelationTests(TestCase):
             [self.author2]
         )
 
+    def test_exclude_with_filtered_relation(self):
+        # Test that exclude() with annotated FilteredRelation doesn't raise FieldError
+        # Regression test for issue where using exclude on queryset with annotated
+        # FilteredRelation gave a FieldError on the annotation name.
+        Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).exclude(book_alice__isnull=False)
+
+    def test_exclude_with_filtered_relation_and_negated_q(self):
+        # Test that exclude() with ~Q() and annotated FilteredRelation doesn't raise FieldError
+        # Regression test for issue where using exclude on queryset with annotated
+        # FilteredRelation gave a FieldError on the annotation name.
+        Author.objects.annotate(
+            book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+        ).filter(~Q(book_alice__isnull=False))
+
     def test_with_m2m(self):
         qs = Author.objects.annotate(
             favorite_books_written_by_jane=FilteredRelation(
