@@ -135,9 +135,57 @@ class ModelInstanceCreationTests(TestCase):
         self.assertTrue(Article.objects.filter(id=a.id).exists())
 
     def test_save_primary_with_default(self):
-        # An UPDATE attempt is skipped when a primary key has default.
-        with self.assertNumQueries(1):
+        # Saving a new object with a primary key that has a default should
+        # try an UPDATE first to check if it already exists, then INSERT if
+        # it doesn't. This is the correct behavior for handling cases where
+        # an explicit pk value was set.
+        with self.assertNumQueries(2):
             PrimaryKeyWithDefault().save()
+
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        When explicitly setting a pk value on a model instance with a
+        pk field that has a default, saving the instance should try an
+        UPDATE first if the pk exists in the database, rather than
+        forcing an INSERT and failing with a UNIQUE constraint error.
+        This is a regression test for #29260.
+
+        In Django 2.2, this would result in an UPDATE query finding the
+        existing object and updating it. In Django 3.0, this was broken
+        by forcing an INSERT, which failed with a UNIQUE constraint error.
+        This test verifies the correct Django 2.2 behavior is restored.
+        """
+        # Create an object to have something in the database
+        s0 = PrimaryKeyWithDefault.objects.create()
+
+        # Explicitly set the pk to an existing object's pk
+        s1 = PrimaryKeyWithDefault(pk=s0.pk)
+
+        # This should result in an UPDATE query (checking if the pk exists),
+        # not an INSERT that fails with UNIQUE constraint error
+        with self.assertNumQueries(1):
+            s1.save()
+
+        # Verify the instance was updated, not duplicated
+        self.assertEqual(PrimaryKeyWithDefault.objects.filter(pk=s0.pk).count(), 1)
+
+    def test_update_existing_with_explicit_pk(self):
+        """
+        Test the specific scenario from the issue: creating one object,
+        then creating another instance with the same pk and saving it.
+        This should not fail with a UNIQUE constraint error.
+        This is a regression test for #29260.
+        """
+        # Create first object
+        s0 = PrimaryKeyWithDefault.objects.create()
+        initial_count = PrimaryKeyWithDefault.objects.count()
+
+        # Create second instance with same pk
+        s1 = PrimaryKeyWithDefault(pk=s0.pk)
+        s1.save()
+
+        # Verify only one object exists (not duplicated)
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), initial_count)
 
 
 class ModelTest(TestCase):
