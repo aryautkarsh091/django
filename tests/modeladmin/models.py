@@ -34,6 +34,29 @@ class Concert(models.Model):
     ), blank=True)
 
 
+class ProblematicDescriptorField(models.Field):
+    """
+    A field whose descriptor raises AttributeError when accessed on the model class.
+    This is similar to django-positions' PositionField and is used to test
+    the fix for #28490 which broke list_display validation for such fields.
+    """
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._descriptor = None
+
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the default DeferredAttribute with our problematic descriptor
+        class ProblemDescriptor:
+            def __get__(descriptor_self, obj, objtype=None):
+                if obj is None:
+                    raise AttributeError('Cannot access on class')
+                return obj.__dict__.get(self.attname, None)
+            def __set__(descriptor_self, obj, value):
+                obj.__dict__[self.attname] = value
+        setattr(cls, self.attname, ProblemDescriptor())
+
+
 class ValidationTestModel(models.Model):
     name = models.CharField(max_length=100)
     slug = models.SlugField()
@@ -48,6 +71,18 @@ class ValidationTestModel(models.Model):
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"
+
+
+class ProblematicModelForListDisplay(models.Model):
+    """
+    A model with a field that has a descriptor that raises on class access.
+    Used to test the fix for #28490 in list_display validation.
+    """
+    name = models.CharField(max_length=100)
+    order = ProblematicDescriptorField()
+
+    class Meta:
+        pass  # Will be set by the test
 
 
 class ValidationTestInlineModel(models.Model):

@@ -509,6 +509,19 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_field_with_problematic_descriptor(self):
+        """
+        Test that list_display validation works with fields that have descriptors
+        that raise AttributeError when accessed on the model class (like PositionField).
+        This is a regression test for #28490 fix which broke this case.
+        """
+        from .models import ProblematicModelForListDisplay
+
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'order')
+
+        self.assertIsValid(TestModelAdmin, ProblematicModelForListDisplay)
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 
