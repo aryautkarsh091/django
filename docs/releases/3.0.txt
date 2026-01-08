@@ -290,6 +290,11 @@ Miscellaneous
 * ``ContentType.__str__()`` now includes the model's ``app_label`` to
   disambiguate model's with the same name in different apps.
 
+* The default value of :setting:`FILE_UPLOAD_PERMISSIONS` is now ``0o644``.
+  Previously, it was ``None``, which resulted in operating-system dependent
+  behavior. You may need to explicitly set :setting:`FILE_UPLOAD_PERMISSIONS`
+  to ``None`` if you want to preserve the previous behavior.
+
 .. _deprecated-features-3.0:
 
 Features deprecated in 3.0
