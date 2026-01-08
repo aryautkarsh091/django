@@ -1551,3 +1551,33 @@ class SelfReferentialFKTests(TestCase):
             [('t1', 2), ('t2', 0), ('t3', 0)],
             lambda x: (x.name, x.num_children)
         )
+
+
+class CountDistinctCaseTests(AggregationTests):
+    @ignore_warnings(category=RemovedInDjango31Warning)
+    def test_count_distinct_with_case(self):
+        """
+        Regression test for issue with COUNT DISTINCT and CASE.
+        When using Count with both distinct=True and a Case expression,
+        there should be a space between DISTINCT and CASE.
+        """
+        qs = Book.objects.annotate(
+            test=Count(
+                Case(When(rating__gte=4, then=1), output_field=IntegerField()),
+                distinct=True
+            )
+        )
+
+        # Get the SQL query
+        query_sql = str(qs.query)
+
+        # Should not contain DISTINCTCASE (missing space)
+        self.assertNotIn('DISTINCTCASE', query_sql,
+            "Query contains 'DISTINCTCASE' - missing space between DISTINCT and CASE")
+
+        # Should contain proper spacing
+        self.assertIn('DISTINCT', query_sql)
+        self.assertIn('CASE', query_sql)
+
+        # Should be able to execute without syntax error
+        list(qs)
