@@ -43,6 +43,57 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_enum_value_type_when_retrieved_from_db(self):
+        """
+        When retrieving an enum-based choice field from the database,
+        the value should be the plain value (str/int), not the enum member.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST = 'first', 'The first choice'
+            SECOND = 'second', 'The second choice'
+
+        # Create with enum value
+        p1 = Post.objects.create(title=MyChoice.FIRST, body='test')
+
+        # Immediately after create, before refresh, the instance still has the enum
+        # This is expected because it wasn't yet loaded from the database
+        # We can verify this by checking the instance's __dict__
+
+        # After refresh_from_db(), should get plain string
+        p1.refresh_from_db()
+        self.assertIsInstance(p1.title, str)
+        self.assertNotIsInstance(p1.title, models.TextChoices)
+        self.assertEqual(p1.title, 'first')
+        self.assertEqual(type(p1.title).__name__, 'str')
+
+        # Query from database should give plain string
+        p2 = Post.objects.get(id=p1.id)
+        self.assertIsInstance(p2.title, str)
+        self.assertNotIsInstance(p2.title, models.TextChoices)
+        self.assertEqual(p2.title, 'first')
+        self.assertEqual(type(p2.title).__name__, 'str')
+
+        # Most importantly, str() representation should be the value, not the enum name
+        self.assertEqual(str(p2.title), 'first')
+
+    def test_enum_field_str_after_creation(self):
+        """
+        When you create an object with an enum value and access it immediately,
+        str() should still return the value, not the enum member representation.
+        This is the issue reported: str(MyChoice.FIRST_CHOICE) returns
+        'MyChoice.FIRST_CHOICE' instead of 'first'.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST = 'first', 'The first choice'
+
+        # Create with enum value
+        p1 = Post.objects.create(title=MyChoice.FIRST, body='test')
+
+        # The str() should return the value ('first'), not the enum name
+        # This should work whether we use the enum directly or after fetching from db
+        self.assertEqual(str(p1.title), 'first')
+        self.assertNotEqual(str(p1.title), 'MyChoice.FIRST')
+
 
 class ValidationTests(SimpleTestCase):
 

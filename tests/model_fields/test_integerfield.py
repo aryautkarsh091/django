@@ -154,6 +154,35 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_enum_integer_choices_value_type(self):
+        """
+        When creating a model with an IntegerChoices value,
+        the field should store the underlying integer value, not the enum member.
+        """
+        class Status(models.IntegerChoices):
+            PENDING = 1, 'Pending'
+            APPROVED = 2, 'Approved'
+
+        # Create with enum value
+        m = self.model.objects.create(value=Status.PENDING)
+
+        # After refresh_from_db(), should get plain integer
+        m.refresh_from_db()
+        self.assertIsInstance(m.value, int)
+        self.assertNotIsInstance(m.value, models.IntegerChoices)
+        self.assertEqual(m.value, 1)
+        self.assertEqual(type(m.value).__name__, 'int')
+
+        # Query from database should give plain integer
+        m2 = self.model.objects.get(pk=m.pk)
+        self.assertIsInstance(m2.value, int)
+        self.assertNotIsInstance(m2.value, models.IntegerChoices)
+        self.assertEqual(m2.value, 1)
+        self.assertEqual(type(m2.value).__name__, 'int')
+
+        # str() representation should be the value, not the enum name
+        self.assertEqual(str(m2.value), '1')
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel

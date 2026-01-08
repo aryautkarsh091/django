@@ -1,4 +1,5 @@
 import copy
+import enum
 import inspect
 import warnings
 from functools import partialmethod
@@ -500,6 +501,20 @@ class Model(metaclass=ModelBase):
                 raise TypeError("%s() got an unexpected keyword argument '%s'" % (cls.__name__, kwarg))
         super().__init__()
         post_init.send(sender=cls, instance=self)
+
+    def __setattr__(self, name, value):
+        """
+        Normalize Enum field values to their underlying value type.
+
+        When an Enum choice (e.g., TextChoices or IntegerChoices) is assigned
+        to a model field, we extract and store its .value property instead of
+        the enum member itself. This ensures consistent behavior whether the
+        value is set during creation, updated later, or loaded from the database.
+        """
+        # Extract the value from Enum instances
+        if isinstance(value, enum.Enum):
+            value = value.value
+        super().__setattr__(name, value)
 
     @classmethod
     def from_db(cls, db, field_names, values):
