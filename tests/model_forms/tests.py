@@ -209,6 +209,14 @@ class ModelFormBaseTest(TestCase):
         instance = construct_instance(form, Person(), fields=())
         self.assertEqual(instance.name, '')
 
+    def test_empty_fields_to_model_to_dict(self):
+        """
+        An argument of fields=() to model_to_dict should return an empty dictionary.
+        """
+        person = Person.objects.create(name='John Doe')
+        result = model_to_dict(person, fields=())
+        self.assertEqual(result, {})
+
     def test_blank_with_null_foreign_key_field(self):
         """
         #13776 -- ModelForm's with models having a FK set to null=False and
