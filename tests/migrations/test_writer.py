@@ -61,6 +61,27 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+# Inner class definitions for testing
+class OuterClass(object):
+    class InnerField(models.CharField):
+        """Custom CharField as an inner class"""
+        pass
+
+
+class OuterModel:
+    """Test class for inner enum types (not a model for migration purposes)"""
+    @enum.unique
+    class InnerEnum(enum.Enum):
+        OPTION_A = 'a'
+        OPTION_B = 'b'
+
+
+class DeconstructibleInstances:
+    """Test class for deconstruct behavior"""
+    def deconstruct(self):
+        return ('DeconstructibleInstances', [], {})
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -726,12 +747,42 @@ class WriterTests(SimpleTestCase):
         # Yes, it doesn't make sense to use a class as a default for a
         # CharField. It does make sense for custom fields though, for example
         # an enumfield that takes the enum class as an argument.
-        class DeconstructibleInstances:
-            def deconstruct(self):
-                return ('DeconstructibleInstances', [], {})
-
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
         self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+
+    def test_serialize_inner_class_field(self):
+        """
+        Test that inner classes used as field types are serialized with correct paths.
+        Issue: makemigrations produces incorrect path for inner classes
+        """
+        # Test serializing an inner class field
+        inner_field = OuterClass.InnerField(max_length=20)
+        string, imports = MigrationWriter.serialize(inner_field)
+        # Should include the outer class name in the path
+        self.assertIn("OuterClass.InnerField", string)
+        self.assertNotIn("migrations.test_writer.InnerField", string)
+        self.assertIn("migrations.test_writer.OuterClass.InnerField", string)
+
+    def test_serialize_inner_enum_type(self):
+        """
+        Test that inner enum types are serialized with correct paths.
+        """
+        # Test serializing an inner enum type
+        enum_value = OuterModel.InnerEnum.OPTION_A
+        string, imports = MigrationWriter.serialize(enum_value)
+        # Should include the outer class name in the path
+        self.assertIn("OuterModel.InnerEnum", string)
+        self.assertNotIn("migrations.test_writer.InnerEnum", string)
+        self.assertIn("migrations.test_writer.OuterModel.InnerEnum", string)
+
+    def test_deconstruct_inner_class_field(self):
+        """
+        Test that field.deconstruct() returns the correct path for inner class fields.
+        """
+        inner_field = OuterClass.InnerField(max_length=20)
+        name, path, args, kwargs = inner_field.deconstruct()
+        # The path should include the outer class
+        self.assertEqual(path, "migrations.test_writer.OuterClass.InnerField")
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
