@@ -25,6 +25,19 @@ class DecimalFieldTests(TestCase):
         with self.assertRaisesMessage(ValidationError, msg):
             f.to_python('abc')
 
+    def test_to_python_raises_validation_error_for_invalid_type(self):
+        """
+        DecimalField.to_python() raises ValidationError for invalid types like
+        dicts and lists (#13023) instead of allowing TypeErrors or ValueErrors
+        to propagate.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number'
+        invalid_values = [{'key': 'value'}, [1, 2, 3], (1, 2, 3)]
+        for invalid_value in invalid_values:
+            with self.assertRaisesMessage(ValidationError, msg):
+                f.to_python(invalid_value)
+
     def test_default(self):
         f = models.DecimalField(default=Decimal('0.00'))
         self.assertEqual(f.get_default(), Decimal('0.00'))
