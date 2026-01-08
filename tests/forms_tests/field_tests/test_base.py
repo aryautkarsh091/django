@@ -35,6 +35,36 @@ class BasicFieldsTests(SimpleTestCase):
         self.assertEqual(f.fields['field1'].widget.choices, [('1', '1')])
         self.assertEqual(f.fields['field2'].widget.choices, [('2', '2')])
 
+    def test_field_deepcopies_error_messages(self):
+        """
+        Test that the __deepcopy__ method properly deep copies error_messages
+        dictionary so that modifications to one field don't affect other fields.
+        """
+        class CustomField(Field):
+            default_error_messages = {
+                'required': 'This field is required.',
+            }
+
+        # Create two field instances through a form to trigger deepcopy
+        class TestForm(Form):
+            field1 = CustomField()
+            field2 = CustomField()
+
+        form = TestForm()
+
+        # Modify error_messages in field1
+        form.fields['field1'].error_messages['required'] = 'Field 1 is required.'
+
+        # Verify that field2's error_messages are not affected
+        self.assertEqual(
+            form.fields['field2'].error_messages['required'],
+            'This field is required.'
+        )
+        self.assertEqual(
+            form.fields['field1'].error_messages['required'],
+            'Field 1 is required.'
+        )
+
 
 class DisabledFieldTests(SimpleTestCase):
     def test_disabled_field_has_changed_always_false(self):
