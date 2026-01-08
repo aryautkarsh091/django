@@ -11,7 +11,10 @@ from django.db.models.sql.where import OR
 from django.test import SimpleTestCase
 from django.test.utils import register_lookup
 
-from .models import Author, Item, ObjectC, Ranking
+from .models import (
+    Author, Item, ModelFilteringByFilterableField, ModelWithFilterableField,
+    ObjectC, Ranking,
+)
 
 
 class TestQuery(SimpleTestCase):
@@ -150,3 +153,29 @@ class TestQuery(SimpleTestCase):
         msg = 'Cannot filter against a non-conditional expression.'
         with self.assertRaisesMessage(TypeError, msg):
             query.build_where(Func(output_field=CharField()))
+
+
+class QueryFilterableFieldTests(SimpleTestCase):
+    """
+    Regression tests for #29816: QuerySet raises NotSupportedError when RHS
+    has filterable=False attribute.
+    """
+
+    def test_model_with_filterable_field_as_filter_value(self):
+        """
+        Filtering with a model instance that has a 'filterable' field should
+        not raise NotSupportedError, even if the field value is False.
+
+        The 'filterable' attribute is meant to be a class attribute on
+        Expression subclasses (like Window) to indicate whether an expression
+        can be used in a WHERE clause. Model instances with a field named
+        'filterable' should not be checked.
+        """
+        # This should not raise NotSupportedError
+        query = Query(ModelFilteringByFilterableField)
+        # Build a filter where the RHS value is a model instance with
+        # a filterable field set to False
+        model_instance = ModelWithFilterableField(name="test", filterable=False)
+        where = query.build_where(Q(filterable_field=model_instance))
+        # If we get here without an exception, the test passes
+        self.assertIsNotNone(where)
