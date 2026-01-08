@@ -231,6 +231,13 @@ class SecurityMiddlewareTest(SimpleTestCase):
         """
         self.assertNotIn('Referrer-Policy', self.process_response())
 
+    def test_referrer_policy_default(self):
+        """
+        With SECURE_REFERRER_POLICY not explicitly set, the middleware adds a
+        "Referrer-Policy" header with the default value to the response.
+        """
+        self.assertEqual(self.process_response()['Referrer-Policy'], 'same-origin')
+
     def test_referrer_policy_on(self):
         """
         With SECURE_REFERRER_POLICY set to a valid value, the middleware adds a

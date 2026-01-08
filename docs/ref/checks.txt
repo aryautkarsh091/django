@@ -432,8 +432,9 @@ The following checks are run if you use the :option:`check --deploy` option:
   :setting:`SECURE_HSTS_PRELOAD` setting to ``True``. Without this, your site
   cannot be submitted to the browser preload list.
 * **security.W022**: You have not set the :setting:`SECURE_REFERRER_POLICY`
-  setting. Without this, your site will not send a Referrer-Policy header. You
-  should consider enabling this header to protect user privacy.
+  setting to a value other than ``None``. Without this, your site will not send
+  a Referrer-Policy header. You should consider setting it to protect user
+  privacy. By default, it is set to ``'same-origin'``.
 * **security.E023**: You have set the :setting:`SECURE_REFERRER_POLICY` setting
   to an invalid value.
 
