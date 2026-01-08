@@ -94,7 +94,8 @@ class URLValidator(RegexValidator):
 
     regex = _lazy_re_compile(
         r'^(?:[a-z0-9\.\-\+]*)://'  # scheme is validated separately
-        r'(?:\S+(?::\S*)?@)?'  # user:pass authentication
+        r"(?:(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9A-Fa-f]{2})+"  # username
+        r"(?::(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*)?@)?"  # password
         r'(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')'
         r'(?::\d{2,5})?'  # port
         r'(?:[/?#][^\s]*)?'  # resource path
