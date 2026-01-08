@@ -1,4 +1,5 @@
 from django.contrib.admin import ModelAdmin, TabularInline
+import django.contrib.admin as admin
 from django.contrib.admin.helpers import InlineAdminForm
 from django.contrib.admin.tests import AdminSeleniumTestCase
 from django.contrib.auth.models import Permission, User
@@ -6,13 +7,18 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from .admin import InnerInline, site as admin_site
+from .admin import (
+    InnerInline, InnerInline2, ReadOnlyInlineInline, GetInlinesHolderAdmin,
+    GetInlinesHolderAdmin2,
+    site as admin_site,
+)
 from .models import (
     Author, BinaryTree, Book, Chapter, Child, ChildModel1, ChildModel2,
     Fashionista, FootNote, Holder, Holder2, Holder3, Holder4, Inner, Inner2,
     Inner3, Inner4Stacked, Inner4Tabular, Novel, OutfitItem, Parent,
     ParentModelWithCustomPk, Person, Poll, Profile, ProfileCollection,
     Question, Sighting, SomeChildModel, SomeParentModel, Teacher,
+    ReadOnlyInline,
 )
 
 INLINE_CHANGELINK_HTML = 'class="inlinechangelink">Change</a>'
@@ -1024,3 +1030,119 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class GetInlinesTests(TestDataMixin, TestCase):
+    """Test the get_inlines() hook."""
+
+    factory = RequestFactory()
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.holder = Holder.objects.create(dummy=13)
+        Inner.objects.create(dummy=42, holder=cls.holder)
+
+    def setUp(self):
+        self.client.force_login(self.superuser)
+
+    def test_get_inlines_default_behavior(self):
+        """
+        Test that get_inlines() returns self.inlines when not overridden.
+        """
+        request = self.factory.get('/')
+        request.user = self.superuser
+        # Use a simple ModelAdmin that doesn't override get_inlines
+        model_admin = admin.ModelAdmin(Holder, admin_site)
+        model_admin.inlines = [InnerInline]
+
+        # Test that get_inlines returns self.inlines
+        inlines = model_admin.get_inlines(request, obj=None)
+        self.assertEqual(inlines, model_admin.inlines)
+
+    def test_get_inlines_called_by_get_inline_instances(self):
+        """
+        Test that get_inline_instances() uses get_inlines().
+        """
+        request = self.factory.get('/')
+        request.user = self.superuser
+        model_admin = GetInlinesHolderAdmin(Holder, admin_site)
+
+        # get_inline_instances should call get_inlines
+        inline_instances = model_admin.get_inline_instances(request, obj=None)
+        # For add view, only InnerInline should be included
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], InnerInline)
+
+    def test_get_inlines_add_view_returns_single_inline(self):
+        """
+        Test that get_inlines() returns only one inline for add views.
+        """
+        request = self.factory.get('/')
+        request.user = self.superuser
+        model_admin = GetInlinesHolderAdmin(Holder, admin_site)
+
+        inlines = model_admin.get_inlines(request, obj=None)
+        self.assertEqual(len(inlines), 1)
+        self.assertEqual(inlines[0], InnerInline)
+
+    def test_get_inlines_change_view_returns_multiple_inlines(self):
+        """
+        Test that get_inlines() returns multiple inlines for change views.
+        """
+        request = self.factory.get('/')
+        request.user = self.superuser
+        model_admin = GetInlinesHolderAdmin(Holder, admin_site)
+
+        inlines = model_admin.get_inlines(request, obj=self.holder)
+        self.assertEqual(len(inlines), 2)
+        self.assertEqual(inlines[0], InnerInline)
+        # Get the actual ReadOnlyInlineInline class from admin module
+        from .admin import ReadOnlyInlineInline
+        self.assertEqual(inlines[1], ReadOnlyInlineInline)
+
+    def test_get_inlines_based_on_user_permission(self):
+        """
+        Test that get_inlines() can return different inlines based on user permissions.
+        """
+        # Create a non-superuser
+        non_superuser = User.objects.create_user(
+            username='user',
+            email='user@example.com',
+            password='password'
+        )
+
+        request = self.factory.get('/')
+        request.user = non_superuser
+        model_admin = GetInlinesHolderAdmin2(Holder, admin_site)
+
+        # Non-superuser should get only one inline
+        inlines = model_admin.get_inlines(request, obj=None)
+        self.assertEqual(len(inlines), 1)
+        self.assertEqual(inlines[0], InnerInline)
+
+        # Superuser should get all three inlines
+        request.user = self.superuser
+        inlines = model_admin.get_inlines(request, obj=None)
+        self.assertEqual(len(inlines), 3)
+        self.assertEqual(inlines[0], InnerInline)
+        from .admin import ReadOnlyInlineInline as TestReadOnlyInlineInline
+        self.assertEqual(inlines[1], TestReadOnlyInlineInline)
+        self.assertEqual(inlines[2], InnerInline2)
+
+    def test_get_inline_instances_respects_get_inlines(self):
+        """
+        Test that get_inline_instances properly instantiates only the inlines
+        returned by get_inlines().
+        """
+        request = self.factory.get('/')
+        request.user = self.superuser
+        model_admin = GetInlinesHolderAdmin(Holder, admin_site)
+
+        # For change view, should have 2 inline instances
+        inline_instances = model_admin.get_inline_instances(request, obj=self.holder)
+        self.assertEqual(len(inline_instances), 2)
+        self.assertIsInstance(inline_instances[0], InnerInline)
+        from .admin import ReadOnlyInlineInline as TestROInline
+        self.assertIsInstance(inline_instances[1], TestROInline)

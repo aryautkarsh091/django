@@ -257,3 +257,36 @@ site.register(BinaryTree, inlines=[BinaryTreeAdmin])
 site.register(ExtraTerrestrial, inlines=[SightingInline])
 site.register(SomeParentModel, inlines=[SomeChildModelInline])
 site.register([Question, Inner4Stacked, Inner4Tabular])
+
+
+# Test get_inlines() hook
+class ReadOnlyInlineInline(admin.TabularInline):
+    """Additional inline for testing get_inlines hook."""
+    model = ReadOnlyInline
+    readonly_fields = ['name']
+
+
+class GetInlinesHolderAdmin(admin.ModelAdmin):
+    """ModelAdmin that uses get_inlines() hook to conditionally include inlines."""
+    inlines = [InnerInline, ReadOnlyInlineInline]
+
+    def get_inlines(self, request, obj=None):
+        """Return only InnerInline for add views, both for change views."""
+        if obj is None:
+            # Adding a new object
+            return [InnerInline]
+        else:
+            # Changing an existing object
+            return [InnerInline, ReadOnlyInlineInline]
+
+
+class GetInlinesHolderAdmin2(admin.ModelAdmin):
+    """ModelAdmin that uses get_inlines() hook to conditionally include based on user."""
+    inlines = [InnerInline, ReadOnlyInlineInline, InnerInline2]
+
+    def get_inlines(self, request, obj=None):
+        """Return different inlines based on whether user is superuser."""
+        if request.user.is_superuser:
+            return [InnerInline, ReadOnlyInlineInline, InnerInline2]
+        else:
+            return [InnerInline]
