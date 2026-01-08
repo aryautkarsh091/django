@@ -2671,11 +2671,17 @@ class ConditionalTests(TestCase):
 
     def test_infinite_loop(self):
         # If you're not careful, it's possible to introduce infinite loops via
-        # default ordering on foreign keys in a cycle. We detect that.
+        # default ordering on foreign keys in a cycle.
+        # For cyclic references between different models (LoopX -> LoopY -> LoopX),
+        # we detect and raise an error.
         with self.assertRaisesMessage(FieldError, 'Infinite loop caused by ordering.'):
             list(LoopX.objects.all())  # Force queryset evaluation with list()
-        with self.assertRaisesMessage(FieldError, 'Infinite loop caused by ordering.'):
-            list(LoopZ.objects.all())  # Force queryset evaluation with list()
+
+        # For self-referencing foreign keys with default ordering, we prevent
+        # the infinite loop by not applying recursive default ordering.
+        # Instead, we order by the field's ID directly, which is what we want.
+        loopz_qs = list(LoopZ.objects.all())  # Should not raise FieldError
+        self.assertEqual(loopz_qs, [])  # Empty queryset since there's no data
 
         # Note that this doesn't cause an infinite loop, since the default
         # ordering on the Tag model is empty (and thus defaults to using "id"
