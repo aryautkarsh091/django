@@ -632,3 +632,39 @@ class NonAggregateAnnotationTestCase(TestCase):
             datetime.date(2008, 6, 23),
             datetime.date(2008, 11, 3),
         ])
+
+    def test_expression_wrapper_with_constant_value(self):
+        """
+        Test that constant expressions wrapped in ExpressionWrapper are
+        correctly excluded from the GROUP BY clause.
+
+        Regression test for issue where wrapping a constant Value in
+        ExpressionWrapper incorrectly included it in GROUP BY clause,
+        causing "aggregate functions are not allowed in GROUP BY" error.
+        """
+        # Test with Value (constant) - this used to fail with:
+        # "aggregate functions are not allowed in GROUP BY"
+        qs = Book.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'publisher').annotate(sum=Sum('pages'))
+        # Execute the query to verify it doesn't raise a ProgrammingError
+        results = list(qs)
+        # Should have one result per publisher that has books
+        publishers_with_books = Book.objects.values('publisher').distinct().count()
+        self.assertEqual(len(results), publishers_with_books)
+        # All results should have expr_res = 3
+        for result in results:
+            self.assertEqual(result['expr_res'], 3)
+
+    def test_expression_wrapper_with_field_expression(self):
+        """
+        Test that ExpressionWrapper correctly handles field expressions
+        that should be included in GROUP BY.
+        """
+        # Test with F() expression - this should still work properly
+        qs = Book.objects.annotate(
+            double_pages=ExpressionWrapper(F('pages') * 2, output_field=IntegerField())
+        ).values('publisher', 'double_pages').annotate(count=Count('id'))
+        results = list(qs)
+        # Verify we get results
+        self.assertGreater(len(results), 0)
