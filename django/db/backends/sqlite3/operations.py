@@ -87,24 +87,34 @@ class DatabaseOperations(BaseDatabaseOperations):
     def _convert_tzname_to_sql(self, tzname):
         return "'%s'" % tzname if settings.USE_TZ else 'NULL'
 
+    def _convert_db_tzname_to_sql(self):
+        """Return the database timezone name as a SQL string."""
+        if settings.USE_TZ:
+            return "'%s'" % self.connection.timezone_name
+        return 'NULL'
+
     def datetime_cast_date_sql(self, field_name, tzname):
-        return "django_datetime_cast_date(%s, %s)" % (
+        return "django_datetime_cast_date(%s, %s, %s)" % (
             field_name, self._convert_tzname_to_sql(tzname),
+            self._convert_db_tzname_to_sql(),
         )
 
     def datetime_cast_time_sql(self, field_name, tzname):
-        return "django_datetime_cast_time(%s, %s)" % (
+        return "django_datetime_cast_time(%s, %s, %s)" % (
             field_name, self._convert_tzname_to_sql(tzname),
+            self._convert_db_tzname_to_sql(),
         )
 
     def datetime_extract_sql(self, lookup_type, field_name, tzname):
-        return "django_datetime_extract('%s', %s, %s)" % (
+        return "django_datetime_extract('%s', %s, %s, %s)" % (
             lookup_type.lower(), field_name, self._convert_tzname_to_sql(tzname),
+            self._convert_db_tzname_to_sql(),
         )
 
     def datetime_trunc_sql(self, lookup_type, field_name, tzname):
-        return "django_datetime_trunc('%s', %s, %s)" % (
+        return "django_datetime_trunc('%s', %s, %s, %s)" % (
             lookup_type.lower(), field_name, self._convert_tzname_to_sql(tzname),
+            self._convert_db_tzname_to_sql(),
         )
 
     def time_extract_sql(self, lookup_type, field_name):
