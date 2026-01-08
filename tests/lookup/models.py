@@ -5,6 +5,7 @@ This demonstrates features of the database API.
 """
 
 from django.db import models
+from django.db.models import Q, UniqueConstraint
 from django.db.models.lookups import IsNull
 
 
@@ -108,3 +109,49 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithConstraint(models.Model):
+    headline = models.CharField(max_length=100)
+    pub_date = models.DateTimeField()
+    slug = models.SlugField(blank=True, null=True)
+
+    class Meta:
+        constraints = [
+            UniqueConstraint(fields=['slug'], name='lookup_articleconstraint_slug_unq'),
+        ]
+
+    def __str__(self):
+        return self.headline
+
+
+class ArticleWithPartialConstraint(models.Model):
+    headline = models.CharField(max_length=100)
+    pub_date = models.DateTimeField()
+    slug = models.SlugField(blank=True, null=True)
+
+    class Meta:
+        constraints = [
+            UniqueConstraint(
+                fields=['slug'],
+                condition=Q(pub_date__isnull=False),
+                name='lookup_articlepartial_slug_unq'
+            ),
+        ]
+
+    def __str__(self):
+        return self.headline
+
+
+class ArticleWithMultiFieldConstraint(models.Model):
+    headline = models.CharField(max_length=100)
+    pub_date = models.DateTimeField()
+    slug = models.SlugField(blank=True, null=True)
+
+    class Meta:
+        constraints = [
+            UniqueConstraint(fields=['slug', 'headline'], name='lookup_articlemulti_slug_headline_unq'),
+        ]
+
+    def __str__(self):
+        return self.headline
