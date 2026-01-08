@@ -563,6 +563,26 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # If the base is in the same app and has fields being removed
+                    # that are in the child model, depend on those field removals.
+                    # This is needed to avoid a FieldError when a field is moved
+                    # from a parent model to a child model in the same migration.
+                    if base_app_label == app_label:
+                        # Model names in ProjectState.models are stored in lowercase
+                        base_name_lower = base_name.lower()
+
+                        old_base_state = self.from_state.models.get((base_app_label, base_name_lower))
+                        new_base_state = self.to_state.models.get((base_app_label, base_name_lower))
+
+                        if old_base_state and new_base_state:
+                            old_base_fields = set(old_base_state.fields)
+                            new_base_fields = set(new_base_state.fields)
+                            removed_from_base = old_base_fields - new_base_fields
+                            # Check which removed fields are in the child model
+                            for field_name in removed_from_base:
+                                if field_name in model_state.fields:
+                                    # Use the lowercase model name for dependency
+                                    dependencies.append((base_app_label, base_name_lower, field_name, False))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((

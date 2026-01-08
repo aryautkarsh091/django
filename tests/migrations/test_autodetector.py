@@ -2454,3 +2454,28 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_mti_move_field_to_child(self):
+        """
+        Test moving a field from a parent model to a child model.
+        This should generate RemoveField before CreateModel to avoid FieldError.
+        Regression test for GH issue about field clash when migrating field to new model subclass.
+        """
+        # Initial state: Readable has title field
+        Readable_before = ModelState('app', 'Readable', [
+            ('title', models.CharField(max_length=200)),
+        ])
+
+        # Final state: Readable is empty, Book inherits from Readable with title field
+        Readable_after = ModelState('app', 'Readable', [])
+        Book = ModelState('app', 'Book', [
+            ('title', models.CharField(max_length=200)),
+        ], bases=['app.Readable'])
+
+        changes = self.get_changes([Readable_before], [Readable_after, Book])
+        # Should generate 1 migration with both RemoveField and CreateModel
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        # RemoveField should come before CreateModel
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
