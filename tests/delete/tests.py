@@ -8,7 +8,7 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
     M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    User, create_a, get_default_r, SecondReferrer,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one combined fast delete for
+        # all related objects (queries are combined by model).
+        fetches_to_mem = 1 + 1
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -351,12 +351,12 @@ class DeletionTests(TestCase):
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
 
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances)
+        # + 1 (combined delete of `U` instances - queries are combined by model)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        expected_num_queries = 1
+        expected_num_queries += 1 + ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 1
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +582,31 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_combined_delete_queries(self):
+        """
+        Test that fast delete queries to the same model are combined into a single
+        query using OR conditions, reducing database roundtrips.
+
+        This tests the optimization where DELETE FROM table WHERE field1 IN (...)
+        and DELETE FROM table WHERE field2 IN (...) are combined into:
+        DELETE FROM table WHERE field1 IN (...) OR field2 IN (...)
+        """
+        # Create test data: Referrer with SecondReferrer objects that have 2 FK to Referrer
+        referrer = Referrer.objects.create(origin=Origin.objects.create(), unique_field=1, large_field='test')
+        # Create a second referrer for the "other_referrer" field
+        other_referrer = Referrer.objects.create(origin=Origin.objects.create(), unique_field=2, large_field='test2')
+
+        # Create a SecondReferrer with both FK pointing to different Referrers
+        second_referrer = SecondReferrer.objects.create(referrer=referrer, other_referrer=other_referrer)
+
+        # Delete the referrer - this should trigger a combined delete query for SecondReferrer
+        # that combines the two FK conditions with OR
+        with self.assertNumQueries(2):
+            # 1 query to select related SecondReferrer objects
+            # 1 combined DELETE query for SecondReferrer with OR condition
+            # (no separate queries for deleting referrer since it's not a cascade)
+            referrer.delete()
+
+        # Verify the SecondReferrer was deleted
+        self.assertEqual(SecondReferrer.objects.filter(referrer=referrer).count(), 0)

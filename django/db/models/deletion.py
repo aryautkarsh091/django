@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -257,6 +257,59 @@ class Collector:
             **{"%s__in" % related.field.name: objs}
         )
 
+    def _combine_fast_deletes(self, fast_deletes):
+        """
+        Combine fast delete queries for the same model but different foreign key
+        fields into a single query using OR conditions.
+
+        Returns a list of combined querysets.
+        """
+        # Group querysets by their model
+        grouped = defaultdict(list)
+        for qs in fast_deletes:
+            # Only combine querysets if they have simple where conditions
+            # that are compatible for combining
+            grouped[qs.model].append(qs)
+
+        combined = []
+        for model, querysets in grouped.items():
+            if len(querysets) <= 1:
+                # No combining needed for single querysets
+                combined.extend(querysets)
+                continue
+
+            # Try to combine querysets for this model
+            # Extract the where conditions from each queryset
+            combined_q = None
+            can_combine = True
+
+            for qs in querysets:
+                # Each queryset should have a simple where clause with a single condition
+                # for fast deletion to work (e.g., field__in=[...])
+                if qs.query.where is None or len(qs.query.where.children) == 0:
+                    can_combine = False
+                    break
+
+            if can_combine and len(querysets) > 1:
+                # Combine the querysets using OR
+                try:
+                    # Start with the first queryset
+                    base_qs = querysets[0]
+
+                    # Create a new queryset combining all conditions with OR
+                    for qs in querysets[1:]:
+                        base_qs = base_qs | qs
+
+                    combined.append(base_qs)
+                except Exception:
+                    # If combining fails, add them individually
+                    combined.extend(querysets)
+            else:
+                # Cannot combine, add individually
+                combined.extend(querysets)
+
+        return combined
+
     def instances_with_model(self):
         for model, instances in self.data.items():
             for obj in instances:
@@ -309,8 +362,9 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
+            # fast deletes - combine querysets where possible to reduce database roundtrips
+            combined_fast_deletes = self._combine_fast_deletes(self.fast_deletes)
+            for qs in combined_fast_deletes:
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 
