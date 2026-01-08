@@ -328,6 +328,41 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_rfc850_two_digit_year_current_century(self):
+        # RFC 7231: Two-digit years in the past or near future (within 50 years)
+        # should be interpreted as 20XX
+        parsed = parse_http_date('Sunday, 06-Nov-00 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2000, 11, 6, 8, 49, 37))
+
+    def test_parsing_rfc850_two_digit_year_far_future_becomes_past(self):
+        # RFC 7231: Two-digit years that would be more than 50 years in the
+        # future are interpreted as years in the past (19XX)
+        import datetime as dt
+        current_year = dt.datetime.utcnow().year
+        # Test with year 77 or greater (within the context of current year ~2026,
+        # year 77 in the future would be 2077, which is 51 years away, so it should
+        # become 1977)
+        if current_year <= 2026:
+            parsed = parse_http_date('Sunday, 06-Nov-77 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1977, 11, 6, 8, 49, 37))
+
+            # Test year 94 (would be 2094, but that's 68 years away, so becomes 1994)
+            parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
+
+    def test_parsing_rfc850_two_digit_year_within_50_years(self):
+        # RFC 7231: Test years that are within the 50-year threshold
+        import datetime as dt
+        current_year = dt.datetime.utcnow().year
+        # Year 50 should be within the threshold
+        if current_year <= 2026:
+            parsed = parse_http_date('Sunday, 06-Nov-50 08:49:37 GMT')
+            self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2050, 11, 6, 8, 49, 37))
+
+        # Year 99 (would be 2099, which is > 50 years away, so becomes 1999)
+        parsed = parse_http_date('Sunday, 06-Nov-99 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1999, 11, 6, 8, 49, 37))
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
