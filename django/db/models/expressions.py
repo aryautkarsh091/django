@@ -552,6 +552,20 @@ class ResolvedOuterRef(F):
     """
     contains_aggregate = False
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # When a ResolvedOuterRef is resolved in a subquery context,
+        # resolve it as a reference to the outer query's field.
+        # The 'query' parameter passed here is the outer query.
+        if query is not None:
+            try:
+                # Try to resolve the reference using the outer query
+                return query.resolve_ref(self.name, allow_joins, reuse, summarize, simple_col)
+            except Exception:
+                # If resolution fails, fall back to returning self
+                return self
+        return self
+
     def as_sql(self, *args, **kwargs):
         raise ValueError(
             'This queryset contains a reference to an outer query and may '
