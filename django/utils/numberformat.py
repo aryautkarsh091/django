@@ -29,16 +29,51 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
     if isinstance(number, Decimal):
         # Format values with more than 200 digits (an arbitrary cutoff) using
         # scientific notation to avoid high memory usage in {:f}'.format().
-        _, digits, exponent = number.as_tuple()
+        # However, if decimal_pos is specified and the number is too small to
+        # represent with that precision, format it as zeros instead.
+        sign_tuple, digits, exponent = number.as_tuple()
+        if sign_tuple:
+            sign = '-'
         if abs(exponent) + len(digits) > 200:
-            number = '{:e}'.format(number)
-            coefficient, exponent = number.split('e')
-            # Format the coefficient.
-            coefficient = format(
-                coefficient, decimal_sep, decimal_pos, grouping,
-                thousand_sep, force_grouping, use_l10n,
-            )
-            return '{}e{}'.format(coefficient, exponent)
+            # If decimal_pos is specified and the number has a single significant
+            # digit that is too small to represent with that precision, we can
+            # format it directly as zeros without calling {:f}.
+            if (decimal_pos is not None and exponent < 0 and len(digits) == 1 and
+                    exponent < -decimal_pos):
+                # The number is too small to represent with the given decimal_pos,
+                # so all digits will be zeros. Format as "0.000...0"
+                int_part = '0'
+                dec_part = '.' + ('0' * decimal_pos) if decimal_pos else ''
+                if use_grouping:
+                    try:
+                        # if grouping is a sequence
+                        intervals = list(grouping)
+                    except TypeError:
+                        # grouping is a single value
+                        intervals = [grouping, 0]
+                    active_interval = intervals.pop(0)
+                    int_part_gd = ''
+                    cnt = 0
+                    for digit in int_part[::-1]:
+                        if cnt and cnt == active_interval:
+                            if intervals:
+                                active_interval = intervals.pop(0) or active_interval
+                            int_part_gd += thousand_sep[::-1]
+                            cnt = 0
+                        int_part_gd += digit
+                        cnt += 1
+                    int_part = int_part_gd[::-1]
+                return sign + int_part + dec_part
+            else:
+                # Use scientific notation for this large number
+                number = '{:e}'.format(number)
+                coefficient, exponent = number.split('e')
+                # Format the coefficient.
+                coefficient = format(
+                    coefficient, decimal_sep, decimal_pos, grouping,
+                    thousand_sep, force_grouping, use_l10n,
+                )
+                return '{}e{}'.format(coefficient, exponent)
         else:
             str_number = '{:f}'.format(number)
     else:
