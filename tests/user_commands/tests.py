@@ -248,6 +248,35 @@ class CommandTests(SimpleTestCase):
             with self.assertRaisesMessage(TypeError, msg):
                 management.call_command('subparser_dest', subcommand='foo', bar=12)
 
+    def test_call_command_with_mutually_exclusive_group_in_options(self):
+        """
+        call_command should handle arguments that are part of a required
+        mutually exclusive group when passed as keyword arguments.
+        """
+        out = StringIO()
+        # This should work when passing shop_id as a kwarg
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('Shop ID: 1', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_alternative_in_options(self):
+        """
+        call_command should handle alternative arguments in a required
+        mutually exclusive group when passed as keyword arguments.
+        """
+        out = StringIO()
+        # This should work when passing shop_name as a kwarg
+        management.call_command('mutually_exclusive', shop_name='test', stdout=out)
+        self.assertIn('Shop Name: test', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_error_on_both(self):
+        """
+        call_command should still raise an error when both options from a
+        mutually exclusive group are provided.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test')
+
     def test_create_parser_kwargs(self):
         """BaseCommand.create_parser() passes kwargs to CommandParser."""
         epilog = 'some epilog text'
