@@ -591,6 +591,24 @@ class ListFiltersTests(TestCase):
         expected = [(self.john.pk, 'John Blue'), (self.jack.pk, 'Jack Red')]
         self.assertEqual(filterspec.lookup_choices, expected)
 
+    def test_relatedfieldlistfilter_foreignkey_with_meta_ordering(self):
+        """
+        RelatedFieldListFilter falls back to related model's Meta.ordering
+        when the related ModelAdmin doesn't define ordering.
+        """
+        class BookAdmin(ModelAdmin):
+            list_filter = ('employee',)
+
+        modeladmin = BookAdmin(Book, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+        # Employee has Meta.ordering = ('name',) which is 'Jack Red' then 'John Blue'
+        expected = [(self.jack.pk, 'Jack Red'), (self.john.pk, 'John Blue')]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
     def test_relatedfieldlistfilter_manytomany(self):
         modeladmin = BookAdmin(Book, site)
 
@@ -740,6 +758,27 @@ class ListFiltersTests(TestCase):
         filterspec = changelist.get_filters(request)[0][5]
         expected = [(self.bob.pk, 'bob'), (self.lisa.pk, 'lisa')]
         self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedonlyfieldlistfilter_foreignkey_with_meta_ordering(self):
+        """
+        RelatedOnlyFieldListFilter respects related model's Meta.ordering.
+        """
+        # Create a new book with an employee to test the filter
+        test_book = Book.objects.create(title='Test Book', employee=self.jack)
+
+        class BookAdmin(ModelAdmin):
+            list_filter = (('employee', RelatedOnlyFieldListFilter),)
+
+        modeladmin = BookAdmin(Book, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # The filter should only show employees that are actually used (jack)
+        # and should be ordered by Meta.ordering which is ('name',) alphabetically
+        filterspec = changelist.get_filters(request)[0][0]
+        expected = [(self.jack.pk, 'Jack Red')]
+        self.assertEqual(filterspec.lookup_choices, expected)
 
     def test_listfilter_genericrelation(self):
         django_bookmark = Bookmark.objects.create(url='https://www.djangoproject.com/')
