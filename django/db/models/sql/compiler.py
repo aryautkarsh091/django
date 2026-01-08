@@ -5,7 +5,7 @@ from itertools import chain
 
 from django.core.exceptions import EmptyResultSet, FieldError
 from django.db.models.constants import LOOKUP_SEP
-from django.db.models.expressions import OrderBy, Random, RawSQL, Ref, Value
+from django.db.models.expressions import F, OrderBy, Random, RawSQL, Ref, Value
 from django.db.models.functions import Cast
 from django.db.models.query_utils import QueryWrapper, select_related_descend
 from django.db.models.sql.constants import (
@@ -698,12 +698,30 @@ class SQLCompiler:
         return result, params
 
     def find_ordering_name(self, name, opts, alias=None, default_order='ASC',
-                           already_seen=None):
+                           already_seen=None, fk_name=None):
         """
         Return the table alias (the name might be ambiguous, the alias will
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
+
+        fk_name: If provided, this is the FK field name that was used to access
+                 the related model, allowing expressions to be rewritten appropriately.
         """
+        # Handle expressions (F, OrderBy, etc.) in Meta.ordering
+        if hasattr(name, 'resolve_expression'):
+            if isinstance(name, Value):
+                # output_field must be resolved for constants.
+                name = Cast(name, name.output_field)
+            if not isinstance(name, OrderBy):
+                name = name.asc()
+            # For expressions from related models accessed through joins, we need
+            # to rewrite them to work in the current query context. For example,
+            # F('author') from a related model becomes F('fk_field__author').
+            if fk_name is not None:
+                # Rewrite the expression to prefix field references with the FK path
+                name = self._rewrite_expression_for_join(name, fk_name)
+            return [(name, False)]
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
@@ -721,12 +739,53 @@ class SQLCompiler:
             already_seen.add(join_tuple)
 
             results = []
+            # Pass the field name so that expressions in the related model's
+            # ordering can be rewritten to work in this context
+            fk_field_name = field.name
             for item in opts.ordering:
                 results.extend(self.find_ordering_name(item, opts, alias,
-                                                       order, already_seen))
+                                                       order, already_seen,
+                                                       fk_name=fk_field_name))
             return results
         targets, alias, _ = self.query.trim_joins(targets, joins, path)
         return [(OrderBy(transform_function(t, alias), descending=descending), False) for t in targets]
+
+    def _rewrite_expression_for_join(self, expression, fk_name):
+        """
+        Rewrite an expression from a related model to work in the current query context.
+        For example, F('author') becomes F('fk_name__author') so it can be resolved
+        correctly when accessed through a foreign key join.
+
+        This handles both OrderBy expressions and the inner expressions they wrap.
+        """
+        if isinstance(expression, OrderBy):
+            # Recursively rewrite the inner expression
+            rewritten_inner = self._rewrite_expression_for_join(expression.expression, fk_name)
+            # Create a new OrderBy with the rewritten expression
+            return OrderBy(
+                rewritten_inner,
+                descending=expression.descending,
+                nulls_first=expression.nulls_first,
+                nulls_last=expression.nulls_last
+            )
+        elif isinstance(expression, F):
+            # Rewrite F('field') to F('fk_name__field')
+            # For complex field references like F('field__subfield'),
+            # it becomes F('fk_name__field__subfield')
+            return F(f'{fk_name}{LOOKUP_SEP}{expression.name}')
+        elif hasattr(expression, 'get_source_expressions'):
+            # For other expressions, try to rewrite the source expressions
+            source_exprs = expression.get_source_expressions()
+            if source_exprs:
+                rewritten_sources = [
+                    self._rewrite_expression_for_join(expr, fk_name) if expr else expr
+                    for expr in source_exprs
+                ]
+                expression_copy = expression.copy()
+                expression_copy.set_source_expressions(rewritten_sources)
+                return expression_copy
+        # If we can't rewrite it, return as-is
+        return expression
 
     def _setup_joins(self, pieces, opts, alias):
         """

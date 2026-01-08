@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, ArticleReference, Author, BaseArticle, ChildArticle,
+    OrderedByFArticle, Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,24 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_multitable_inheritance_with_expression_ordering(self):
+        """
+        Test that a model with multi-table inheritance and F expressions in
+        Meta.ordering doesn't crash when querying related models.
+        Regression test for https://code.djangoproject.com/ticket/...
+        """
+        author = Author.objects.create(name="Test Author")
+        base_article = BaseArticle.objects.create(
+            author=author, title="Base Article"
+        )
+        child_article = ChildArticle.objects.create(
+            author=author, title="Child Article", content="Some content"
+        )
+        article_ref = ArticleReference.objects.create(article=child_article)
+
+        # This should not crash. It should properly handle the F expression
+        # in BaseArticle's Meta.ordering when resolving the FK ordering.
+        result = list(ArticleReference.objects.all())
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].article, child_article)

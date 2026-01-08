@@ -59,3 +59,30 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Multi-table inheritance with F expressions in ordering
+class BaseArticle(models.Model):
+    author = models.ForeignKey(Author, models.SET_NULL, null=True)
+    title = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = (models.F('author').asc(),)
+
+    def __str__(self):
+        return self.title
+
+
+class ChildArticle(BaseArticle):
+    content = models.TextField(default='')
+
+    class Meta:
+        pass
+
+
+# Model with FK to a multi-table inherited model with expression ordering
+class ArticleReference(models.Model):
+    article = models.ForeignKey(ChildArticle, models.CASCADE)
+
+    class Meta:
+        ordering = ('article',)
