@@ -94,3 +94,57 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db({})
         # dbshell restores the original handler.
         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+
+    def test_ssl_cert_and_key(self):
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444',
+                 '-o', 'sslmode=verify-ca', '-o', 'sslcert=client.crt',
+                 '-o', 'sslkey=client.key', 'dbname'],
+                None,
+            )
+        )
+
+    def test_ssl_ca_cert(self):
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-full',
+                'sslrootcert': 'ca.crt',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444',
+                 '-o', 'sslmode=verify-full', '-o', 'sslrootcert=ca.crt', 'dbname'],
+                None,
+            )
+        )
+
+    def test_all_ssl_options(self):
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'password': 'somepassword',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslcert': 'client_cert_chain.crt',
+                'sslkey': 'client_key.key',
+                'sslrootcert': 'ca.crt',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444',
+                 '-o', 'sslmode=verify-ca', '-o', 'sslcert=client_cert_chain.crt',
+                 '-o', 'sslkey=client_key.key', '-o', 'sslrootcert=ca.crt', 'dbname'],
+                'somepassword',
+            )
+        )

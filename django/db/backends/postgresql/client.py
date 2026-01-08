@@ -17,6 +17,10 @@ class DatabaseClient(BaseDatabaseClient):
         dbname = conn_params.get('database', '')
         user = conn_params.get('user', '')
         passwd = conn_params.get('password', '')
+        sslmode = conn_params.get('sslmode', '')
+        sslcert = conn_params.get('sslcert', '')
+        sslkey = conn_params.get('sslkey', '')
+        sslrootcert = conn_params.get('sslrootcert', '')
 
         if user:
             args += ['-U', user]
@@ -24,6 +28,14 @@ class DatabaseClient(BaseDatabaseClient):
             args += ['-h', host]
         if port:
             args += ['-p', str(port)]
+        if sslmode:
+            args += ['-o', 'sslmode=%s' % sslmode]
+        if sslcert:
+            args += ['-o', 'sslcert=%s' % sslcert]
+        if sslkey:
+            args += ['-o', 'sslkey=%s' % sslkey]
+        if sslrootcert:
+            args += ['-o', 'sslrootcert=%s' % sslrootcert]
         args += [dbname]
 
         sigint_handler = signal.getsignal(signal.SIGINT)
