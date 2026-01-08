@@ -9,9 +9,9 @@ def make_model_tuple(model):
             model_tuple = model
         elif isinstance(model, str):
             app_label, model_name = model.split(".")
-            model_tuple = app_label, model_name.lower()
+            model_tuple = app_label.lower(), model_name.lower()
         else:
-            model_tuple = model._meta.app_label, model._meta.model_name
+            model_tuple = model._meta.app_label.lower(), model._meta.model_name
         assert len(model_tuple) == 2
         return model_tuple
     except (ValueError, AssertionError):

@@ -214,6 +214,8 @@ class Apps:
         # perform imports because of the risk of import loops. It mustn't
         # call get_app_config().
         model_name = model._meta.model_name
+        # Normalize app_label to lowercase for consistent key storage
+        app_label = app_label.lower()
         app_models = self.all_models[app_label]
         if model_name in app_models:
             if (model.__name__ == app_models[model_name].__name__ and
@@ -419,7 +421,7 @@ class Apps:
         Take a newly-prepared model and pass it to each function waiting for
         it. This is called at the very end of Apps.register_model().
         """
-        key = model._meta.app_label, model._meta.model_name
+        key = model._meta.app_label.lower(), model._meta.model_name
         for function in self._pending_operations.pop(key, []):
             function(model)
 

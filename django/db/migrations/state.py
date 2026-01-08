@@ -259,7 +259,10 @@ class StateApps(Apps):
                 self.real_models.append(ModelState.from_model(model, exclude_rels=True))
         # Populate the app registry with a stub for each application.
         app_labels = {model_state.app_label for model_state in models.values()}
-        app_configs = [AppConfigStub(label) for label in sorted([*real_apps, *app_labels])]
+        # Normalize app labels to lowercase for consistent key handling
+        normalized_real_apps = [label.lower() if isinstance(label, str) else label for label in real_apps]
+        all_labels = sorted({*normalized_real_apps, *(label.lower() for label in app_labels)})
+        app_configs = [AppConfigStub(label) for label in all_labels]
         super().__init__(app_configs)
 
         # These locks get in the way of copying as implemented in clone(),
@@ -328,6 +331,8 @@ class StateApps(Apps):
         return clone
 
     def register_model(self, app_label, model):
+        # Normalize app_label to lowercase for consistent key handling
+        app_label = app_label.lower()
         self.all_models[app_label][model._meta.model_name] = model
         if app_label not in self.app_configs:
             self.app_configs[app_label] = AppConfigStub(app_label)
