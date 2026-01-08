@@ -9,12 +9,13 @@ from django.contrib.admin.utils import (
     flatten_fieldsets, label_for_field, lookup_field, quote,
 )
 from django.db import DEFAULT_DB_ALIAS, models
+from django.forms.fields import InvalidJSONInput
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -387,3 +388,81 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_jsonfield_display_for_field(self):
+        """
+        JSONField values should be displayed as valid JSON when readonly in admin.
+        Regression test for JSONField values being displayed as Python dict
+        representation (with single quotes) instead of valid JSON (with double quotes).
+        """
+        field = models.JSONField()
+
+        # Test with a simple dict value
+        value = {"foo": "bar"}
+        displayed = display_for_field(value, field, self.empty_value)
+        # Should be valid JSON with double quotes, not Python dict with single quotes
+        self.assertEqual(displayed, '{"foo": "bar"}')
+
+        # Test with nested structure
+        value = {"users": [{"name": "Alice", "age": 30}, {"name": "Bob", "age": 25}]}
+        displayed = display_for_field(value, field, self.empty_value)
+        expected = '{"users": [{"name": "Alice", "age": 30}, {"name": "Bob", "age": 25}]}'
+        self.assertEqual(displayed, expected)
+
+        # Test with list
+        value = [1, 2, 3]
+        displayed = display_for_field(value, field, self.empty_value)
+        self.assertEqual(displayed, '[1, 2, 3]')
+
+        # Test with string value
+        value = "test"
+        displayed = display_for_field(value, field, self.empty_value)
+        self.assertEqual(displayed, '"test"')
+
+        # Test with None value
+        value = None
+        displayed = display_for_field(value, field, self.empty_value)
+        self.assertEqual(displayed, self.empty_value)
+
+        # Test with boolean
+        value = True
+        displayed = display_for_field(value, field, self.empty_value)
+        self.assertEqual(displayed, 'true')
+
+        # Test with number
+        value = 42
+        displayed = display_for_field(value, field, self.empty_value)
+        self.assertEqual(displayed, '42')
+
+    def test_jsonfield_display_for_field_invalid_input(self):
+        """
+        Test that InvalidJSONInput is returned as-is, preserving the original
+        invalid input string for display purposes.
+        """
+        field = models.JSONField()
+
+        # Test with InvalidJSONInput
+        # When invalid JSON is encountered, it should be returned as-is
+        invalid_value = InvalidJSONInput('{invalid json}')
+        displayed = display_for_field(invalid_value, field, self.empty_value)
+        self.assertEqual(displayed, '{invalid json}')
+        self.assertIsInstance(displayed, InvalidJSONInput)
+
+    def test_jsonfield_display_for_field_custom_encoder_decoder(self):
+        """
+        Test that JSONField with custom encoder/decoder works correctly.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def encode(self, o):
+                if isinstance(o, set):
+                    return json.JSONEncoder.encode(self, list(o))
+                return super().encode(o)
+
+        field = models.JSONField(encoder=CustomEncoder)
+
+        # Test with a value that would need custom encoding
+        value = {"items": [1, 2, 3]}
+        displayed = display_for_field(value, field, self.empty_value)
+        self.assertEqual(displayed, '{"items": [1, 2, 3]}')

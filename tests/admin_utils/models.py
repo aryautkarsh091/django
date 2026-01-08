@@ -9,6 +9,16 @@ class Site(models.Model):
         return self.domain
 
 
+class JSONModel(models.Model):
+    """
+    A simple model with JSONField for testing admin display.
+    """
+    data = models.JSONField(default=dict)
+
+    def __str__(self):
+        return f"JSONModel {self.pk}"
+
+
 class Article(models.Model):
     """
     A simple Article model for testing

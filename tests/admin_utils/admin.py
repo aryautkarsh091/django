@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib import admin
 
-from .models import Article, ArticleProxy, Site
+from .models import Article, ArticleProxy, JSONModel, Site
 
 
 class ArticleAdminForm(forms.ModelForm):
@@ -31,7 +31,12 @@ class SiteAdmin(admin.ModelAdmin):
     inlines = [ArticleInline]
 
 
+class JSONModelAdmin(admin.ModelAdmin):
+    readonly_fields = ('data',)
+
+
 site = admin.AdminSite(name='admin')
 site.register(Article)
 site.register(ArticleProxy)
 site.register(Site, SiteAdmin)
+site.register(JSONModel, JSONModelAdmin)
