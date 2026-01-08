@@ -1130,3 +1130,32 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_field_without_id_attrs(self):
+        # GH#xxxxx: SplitArrayField with CheckboxInput should not have checked=True
+        # for all widgets after the first True value when id attrs are not provided
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('test_field', [True, False, True], attrs={})
+        subwidgets = context['widget']['subwidgets']
+
+        # Check that each widget has the correct checked state
+        self.assertIs(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIs(subwidgets[2]['attrs'].get('checked'), True)
+
+    def test_checkbox_field_with_id_attrs(self):
+        # GH#xxxxx: SplitArrayField with CheckboxInput should not have checked=True
+        # for all widgets after the first True value even with id attrs
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('test_field', [True, False, True], attrs={'id': 'my_id'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Check that each widget has the correct checked state
+        self.assertIs(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIs(subwidgets[2]['attrs'].get('checked'), True)
+
+        # Check that IDs are set correctly
+        self.assertEqual(subwidgets[0]['attrs']['id'], 'my_id_0')
+        self.assertEqual(subwidgets[1]['attrs']['id'], 'my_id_1')
+        self.assertEqual(subwidgets[2]['attrs']['id'], 'my_id_2')
