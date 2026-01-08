@@ -417,6 +417,21 @@ class HttpResponseTests(unittest.TestCase):
         r = HttpResponse(lazystr('helloworld'))
         self.assertEqual(r.content, b'helloworld')
 
+    def test_memoryview_content(self):
+        # Test memoryview support
+        r = HttpResponse(memoryview(b'My Content'))
+        self.assertEqual(r.content, b'My Content')
+
+        # Test memoryview via property
+        r = HttpResponse()
+        r.content = memoryview(b'My Content')
+        self.assertEqual(r.content, b'My Content')
+
+        # Test write with memoryview
+        r = HttpResponse(b'initial')
+        r.write(memoryview(b' content'))
+        self.assertEqual(r.content, b'initial content')
+
     def test_file_interface(self):
         r = HttpResponse()
         r.write(b"hello")
