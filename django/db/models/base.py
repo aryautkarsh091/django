@@ -569,7 +569,22 @@ class Model(metaclass=ModelBase):
         return getattr(self, meta.pk.attname)
 
     def _set_pk_val(self, value):
-        return setattr(self, self._meta.pk.attname, value)
+        setattr(self, self._meta.pk.attname, value)
+        # When setting pk to None on a multi-table inheritance model, also reset
+        # the parent link fields to None so that new parent records will be created.
+        if value is None:
+            # Recursively reset all parent class pk values and links to handle
+            # multi-level inheritance chains (e.g., GrandChild -> Child -> Parent)
+            def reset_parent_pks(model_class):
+                for parent, field in model_class._meta.parents.items():
+                    if field:
+                        # Reset the link field to this parent
+                        setattr(self, field.attname, None)
+                        # Reset the parent's pk value as well
+                        setattr(self, parent._meta.pk.attname, None)
+                        # Recursively reset the parent's parents
+                        reset_parent_pks(parent)
+            reset_parent_pks(self.__class__)
 
     pk = property(_get_pk_val, _set_pk_val)
 

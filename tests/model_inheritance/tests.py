@@ -6,7 +6,7 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
+    Base, Chef, Child, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
     MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
@@ -522,3 +522,88 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritanceResetPkTests(TestCase):
+    """Test that resetting pk=None on a child model creates new parent records."""
+
+    def test_reset_child_pk_creates_new_parent_record(self):
+        """
+        When a child model's pk is set to None and saved, it should create
+        new parent records instead of updating the existing ones.
+        Regression test for https://code.djangoproject.com/ticket/...
+        """
+        # Create initial parent and child
+        parent = GrandParent.objects.create(
+            email='parent1@example.com',
+            first_name='Parent',
+            last_name='One',
+        )
+        child = Child.objects.create(
+            email='child@example.com',
+            first_name='Child',
+            last_name='One',
+            place=None,
+        )
+
+        # Get the original IDs
+        original_parent_id = parent.id
+        original_child_id = child.id
+
+        # Reset the child's pk and modify data to avoid unique constraints
+        child.pk = None
+        child.first_name = 'Child2'
+        child.last_name = 'Two'
+        child.email = 'child2@example.com'
+        child.save()
+
+        # After save, child should have a new pk
+        new_child_id = child.id
+        self.assertIsNotNone(new_child_id)
+        self.assertNotEqual(new_child_id, original_child_id)
+
+        # Both the parent and child should have new records
+        self.assertEqual(Child.objects.count(), 2)
+        self.assertEqual(GrandParent.objects.count(), 3)  # original parent + new parent for new child
+
+        # The new child should have different pk
+        new_child = Child.objects.get(email='child2@example.com')
+        self.assertEqual(new_child.id, new_child_id)
+
+    def test_reset_grandchild_pk_creates_new_records(self):
+        """
+        Test reset pk for a grandchild in multi-level inheritance.
+        """
+        # Create a GrandChild
+        grandchild = GrandChild.objects.create(
+            email='grandchild@example.com',
+            first_name='GrandChild',
+            last_name='One',
+            place=None,
+        )
+
+        original_id = grandchild.id
+        original_email = grandchild.email
+
+        # Reset pk and modify to avoid unique constraints
+        grandchild.pk = None
+        grandchild.first_name = 'GrandChild2'
+        grandchild.last_name = 'Two'
+        grandchild.email = 'grandchild2@example.com'
+        grandchild.save()
+
+        # New GrandChild should have different pk
+        new_id = grandchild.id
+        self.assertIsNotNone(new_id)
+        self.assertNotEqual(new_id, original_id)
+
+        # Verify we have 2 GrandChild records
+        self.assertEqual(GrandChild.objects.count(), 2)
+
+        # Original should still exist with original email
+        original = GrandChild.objects.get(email=original_email)
+        self.assertEqual(original.id, original_id)
+
+        # New one should exist with new email
+        new = GrandChild.objects.get(email='grandchild2@example.com')
+        self.assertEqual(new.id, new_id)
