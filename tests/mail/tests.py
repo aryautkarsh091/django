@@ -403,6 +403,34 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_unicode_domain_message_id(self):
+        """
+        Regression test for non-ASCII domain names in Message-ID headers.
+        When the computer hostname is set to non-ASCII characters and the email
+        encoding is non-unicode (e.g., iso-8859-1), the Message-ID header
+        should still be generated correctly using punycode encoding.
+        """
+        from unittest.mock import patch
+        # Test with Chinese characters
+        with patch('django.core.mail.message.DNS_NAME', '漢字'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Should not raise UnicodeEncodeError
+            message_id = message['Message-ID']
+            # The domain should be punycode encoded (starts with xn--)
+            self.assertIn('xn--', message_id)
+
+        # Test with another non-ASCII domain
+        with patch('django.core.mail.message.DNS_NAME', '正宗'):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # Should not raise UnicodeEncodeError
+            message_id = message['Message-ID']
+            # The domain should be punycode encoded
+            self.assertIn('xn--', message_id)
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}

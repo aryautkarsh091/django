@@ -32,6 +32,28 @@ DEFAULT_ATTACHMENT_MIME_TYPE = 'application/octet-stream'
 RFC5322_EMAIL_LINE_LENGTH_LIMIT = 998
 
 
+def _sanitize_domain_for_msgid(domain):
+    """
+    Sanitize a domain name for use in a Message-ID header by converting it to
+    punycode (ASCII) if it contains non-ASCII characters.
+
+    This ensures that Message-ID headers comply with RFC 2822, which requires
+    them to contain only ASCII characters.
+    """
+    domain = str(domain)  # Convert from CachedDnsName if needed
+    try:
+        # Try to encode as ASCII to check if it's already ASCII
+        domain.encode('ascii')
+        return domain
+    except UnicodeEncodeError:
+        # If it contains non-ASCII characters, convert to punycode
+        try:
+            return domain.encode('idna').decode('ascii')
+        except (UnicodeError, UnicodeDecodeError):
+            # Fallback in case IDNA encoding fails
+            return domain.encode('ascii', errors='ignore').decode('ascii')
+
+
 class BadHeaderError(ValueError):
     pass
 
@@ -257,7 +279,7 @@ class EmailMessage:
             msg['Date'] = formatdate(localtime=settings.EMAIL_USE_LOCALTIME)
         if 'message-id' not in header_names:
             # Use cached DNS_NAME for performance
-            msg['Message-ID'] = make_msgid(domain=DNS_NAME)
+            msg['Message-ID'] = make_msgid(domain=_sanitize_domain_for_msgid(DNS_NAME))
         for name, value in self.extra_headers.items():
             if name.lower() != 'from':  # From is already handled
                 msg[name] = value
