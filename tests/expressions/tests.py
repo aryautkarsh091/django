@@ -1648,6 +1648,38 @@ class FTimeDeltaTests(TestCase):
         e0 = Experiment.objects.get(name='e0')
         self.assertEqual(e0.start, expected_start)
 
+    def test_duration_only_expressions_annotate(self):
+        # Test duration-only expressions in annotations (issue with SQLite and MySQL)
+        queryset = Experiment.objects.annotate(
+            duration=F('estimated_time') + datetime.timedelta(days=1)
+        )
+        # This should not raise an error
+        result = list(queryset)
+        self.assertEqual(len(result), len(self.deltas))
+
+        # Verify that the annotated field is a timedelta
+        for item in result:
+            self.assertIsInstance(item.duration, datetime.timedelta)
+
+    def test_duration_only_expressions_add(self):
+        # Test duration + duration expression (issue with SQLite and MySQL)
+        queryset = Experiment.objects.annotate(
+            duration=F('estimated_time') + Value(datetime.timedelta(hours=1), output_field=DurationField())
+        )
+        result = list(queryset)
+        self.assertEqual(len(result), len(self.deltas))
+
+        for item in result:
+            self.assertIsInstance(item.duration, datetime.timedelta)
+
+    def test_duration_only_expressions_subtract(self):
+        # Test duration - duration expression (issue with SQLite and MySQL)
+        queryset = Experiment.objects.annotate(
+            duration=F('estimated_time') - Value(datetime.timedelta(hours=1), output_field=DurationField())
+        )
+        result = list(queryset)
+        self.assertEqual(len(result), len(self.deltas))
+
 
 class ValueTests(TestCase):
     def test_update_TimeField_using_Value(self):

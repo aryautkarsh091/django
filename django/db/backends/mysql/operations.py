@@ -296,6 +296,8 @@ class DatabaseOperations(BaseDatabaseOperations):
         elif internal_type == 'DateTimeField':
             if settings.USE_TZ:
                 converters.append(self.convert_datetimefield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
         return converters

@@ -8,6 +8,7 @@ from django.conf import settings
 from django.db import NotSupportedError, transaction
 from django.db.backends import utils
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from django.utils.encoding import force_str
 
 
@@ -580,6 +581,18 @@ class BaseDatabaseOperations:
 
     def convert_durationfield_value(self, value, expression, connection):
         if value is not None:
+            # If already a timedelta, return as-is
+            if isinstance(value, datetime.timedelta):
+                return value
+            # Handle string values - could be either a timedelta representation or
+            # a numeric string representing microseconds (from duration-only expressions)
+            if isinstance(value, str):
+                # Try to parse as a timedelta string first (e.g., '1 day, 0:00:00')
+                parsed = parse_duration(value)
+                if parsed is not None:
+                    return parsed
+                # If not a timedelta string, try to parse as numeric microseconds
+                value = int(value)
             return datetime.timedelta(0, 0, value)
 
     def check_expression_support(self, expression):
