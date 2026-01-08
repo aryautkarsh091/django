@@ -804,6 +804,33 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_perm(self):
+        """
+        View permission on M2M inlines should be read-only (no add/change/delete).
+        Refs #8060.
+        """
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View permission on books shows the inline but in read-only mode
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+        # Can't add new relationships
+        self.assertNotContains(response, 'Add another Author-Book Relationship')
+        # Can't modify existing relationships (max_num should be 0)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" '
+            'name="Author_books-MAX_NUM_FORMS">',
+            html=True
+        )
+        # But can see the existing relationship
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-0-id" value="%i" '
+            'name="Author_books-0-id">' % self.author_book_auto_m2m_intermediate_id,
+            html=True
+        )
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
