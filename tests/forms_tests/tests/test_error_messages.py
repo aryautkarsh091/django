@@ -1,3 +1,5 @@
+import copy
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.forms import (
     BooleanField, CharField, ChoiceField, DateField, DateTimeField,
@@ -307,3 +309,54 @@ class ModelChoiceFieldErrorMessagesTestCase(TestCase, AssertFormErrorsMixin):
         self.assertFormErrors(['REQUIRED'], f.clean, '')
         self.assertFormErrors(['NOT A LIST OF VALUES'], f.clean, '3')
         self.assertFormErrors(['4 IS INVALID CHOICE'], f.clean, ['4'])
+
+
+class FieldDeepcopyTestCase(SimpleTestCase):
+    def test_field_deepcopy_does_not_share_error_messages(self):
+        """
+        Test that deepcopying a field creates an independent error_messages
+        dictionary.
+        """
+        field1 = CharField()
+        field2 = copy.deepcopy(field1)
+
+        # Modify field2's error_messages
+        field2.error_messages['required'] = 'Custom required message'
+
+        # field1's error_messages should not be affected
+        self.assertNotEqual(
+            field1.error_messages['required'],
+            field2.error_messages['required']
+        )
+        self.assertIsNot(field1.error_messages, field2.error_messages)
+
+    def test_form_instances_have_independent_field_error_messages(self):
+        """
+        Test that different form instances have independent error_messages
+        for their fields.
+        """
+        class TestForm(Form):
+            name = CharField()
+
+        form1 = TestForm()
+        form2 = TestForm()
+
+        # Store original message
+        original_message = form1.fields['name'].error_messages['required']
+
+        # Modify form2's field error_messages
+        form2.fields['name'].error_messages['required'] = 'Form2 custom message'
+
+        # form1's error_messages should not be affected
+        self.assertEqual(
+            form1.fields['name'].error_messages['required'],
+            original_message
+        )
+        self.assertNotEqual(
+            form1.fields['name'].error_messages['required'],
+            form2.fields['name'].error_messages['required']
+        )
+        self.assertIsNot(
+            form1.fields['name'].error_messages,
+            form2.fields['name'].error_messages
+        )
