@@ -1040,6 +1040,55 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cache_does_not_crash(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql returns no rows.
+        This can happen when the cache table is empty or has fewer entries than expected.
+        Regression test for #31688.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.utils import timezone
+
+        # Get the cache instance
+        test_cache = caches['cull']
+
+        # Clear the cache to ensure it's empty
+        test_cache.clear()
+
+        # Directly call _cull on an empty or nearly empty cache
+        # This should not raise 'NoneType' object is not subscriptable
+        db = 'default'
+        with connection.cursor() as cursor:
+            now = timezone.now()
+            # This should not crash even if the table is empty
+            test_cache._cull(db, cursor, now)
+
+    def test_cull_with_insufficient_entries(self):
+        """
+        Test that _cull doesn't crash when there are fewer entries than cull_num.
+        This can happen in a race condition where entries are deleted between
+        the COUNT query and the cache_key_culling_sql query.
+        Regression test for #31688.
+        """
+        from django.utils import timezone
+
+        # Get the cache instance configured for culling
+        test_cache = caches['cull']
+
+        # Clear the cache
+        test_cache.clear()
+
+        # Add just a few entries (less than would normally trigger culling)
+        for i in range(3):
+            test_cache.set(f'key{i}', f'value{i}', timeout=1000)
+
+        # Force a cull by directly calling _cull with a cursor
+        db = 'default'
+        with connection.cursor() as cursor:
+            now = timezone.now()
+            # This should not crash even if the OFFSET is beyond available rows
+            test_cache._cull(db, cursor, now)
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
