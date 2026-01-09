@@ -911,7 +911,7 @@ class ManageAlternateSettings(AdminScriptTestCase):
             out,
             "EXECUTE: noargs_command options=[('force_color', False), "
             "('no_color', False), ('pythonpath', None), ('settings', "
-            "'alternate_settings'), ('traceback', False), ('verbosity', 1)]"
+            "'alternate_settings'), ('skip_checks', False), ('traceback', False), ('verbosity', 1)]"
         )
         self.assertNoOutput(err)
 
@@ -923,7 +923,7 @@ class ManageAlternateSettings(AdminScriptTestCase):
             out,
             "EXECUTE: noargs_command options=[('force_color', False), "
             "('no_color', False), ('pythonpath', None), ('settings', None), "
-            "('traceback', False), ('verbosity', 1)]"
+            "('skip_checks', False), ('traceback', False), ('verbosity', 1)]"
         )
         self.assertNoOutput(err)
 
@@ -935,7 +935,7 @@ class ManageAlternateSettings(AdminScriptTestCase):
             out,
             "EXECUTE: noargs_command options=[('force_color', False), "
             "('no_color', True), ('pythonpath', None), ('settings', "
-            "'alternate_settings'), ('traceback', False), ('verbosity', 1)]"
+            "'alternate_settings'), ('skip_checks', False), ('traceback', False), ('verbosity', 1)]"
         )
         self.assertNoOutput(err)
 
@@ -1612,7 +1612,7 @@ class CommandTypes(AdminScriptTestCase):
             "EXECUTE:BaseCommand labels=%s, "
             "options=[('force_color', False), ('no_color', False), "
             "('option_a', %s), ('option_b', %s), ('option_c', '3'), "
-            "('pythonpath', None), ('settings', None), ('traceback', False), "
+            "('pythonpath', None), ('settings', None), ('skip_checks', False), ('traceback', False), "
             "('verbosity', 1)]") % (labels, option_a, option_b)
         self.assertNoOutput(err)
         self.assertOutput(out, expected_out)
@@ -1689,7 +1689,7 @@ class CommandTypes(AdminScriptTestCase):
             out,
             "EXECUTE: noargs_command options=[('force_color', False), "
             "('no_color', False), ('pythonpath', None), ('settings', None), "
-            "('traceback', False), ('verbosity', 1)]"
+            "('skip_checks', False), ('traceback', False), ('verbosity', 1)]"
         )
 
     def test_noargs_with_args(self):
