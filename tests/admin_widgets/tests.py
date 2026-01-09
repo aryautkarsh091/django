@@ -184,6 +184,69 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
             'Hold down “Control”, or “Command” on a Mac, to select more than one.'
         )
 
+    def test_formfield_overrides_m2m_widget_with_filter_vertical(self):
+        """
+        formfield_for_manytomany() should respect a custom widget passed in
+        via kwargs, even when filter_vertical is set.
+        """
+        class SchoolAdmin(admin.ModelAdmin):
+            filter_vertical = ['students']
+
+        ma = SchoolAdmin(School, admin.site)
+        # Without specifying a widget, filter_vertical should apply
+        f1 = ma.formfield_for_manytomany(School._meta.get_field('students'), request=None)
+        self.assertIsInstance(f1.widget, widgets.FilteredSelectMultiple)
+
+        # With a custom widget specified, it should be respected
+        f2 = ma.formfield_for_manytomany(
+            School._meta.get_field('students'),
+            request=None,
+            widget=forms.CheckboxSelectMultiple()
+        )
+        self.assertIsInstance(f2.widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_overrides_m2m_widget_with_raw_id(self):
+        """
+        formfield_for_manytomany() should respect a custom widget passed in
+        via kwargs, even when raw_id_fields is set.
+        """
+        class SchoolAdmin(admin.ModelAdmin):
+            raw_id_fields = ['students']
+
+        ma = SchoolAdmin(School, admin.site)
+        # Without specifying a widget, raw_id_fields should apply
+        f1 = ma.formfield_for_manytomany(School._meta.get_field('students'), request=None)
+        self.assertIsInstance(f1.widget, widgets.ManyToManyRawIdWidget)
+
+        # With a custom widget specified, it should be respected
+        f2 = ma.formfield_for_manytomany(
+            School._meta.get_field('students'),
+            request=None,
+            widget=forms.CheckboxSelectMultiple()
+        )
+        self.assertIsInstance(f2.widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_overrides_m2m_widget_with_autocomplete(self):
+        """
+        formfield_for_manytomany() should respect a custom widget passed in
+        via kwargs, even when autocomplete_fields is set.
+        """
+        class SchoolAdmin(admin.ModelAdmin):
+            autocomplete_fields = ['students']
+
+        ma = SchoolAdmin(School, admin.site)
+        # Without specifying a widget, autocomplete_fields should apply
+        f1 = ma.formfield_for_manytomany(School._meta.get_field('students'), request=None)
+        self.assertIsInstance(f1.widget, widgets.AutocompleteSelectMultiple)
+
+        # With a custom widget specified, it should be respected
+        f2 = ma.formfield_for_manytomany(
+            School._meta.get_field('students'),
+            request=None,
+            widget=forms.CheckboxSelectMultiple()
+        )
+        self.assertIsInstance(f2.widget, forms.CheckboxSelectMultiple)
+
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
 class AdminFormfieldForDBFieldWithRequestTests(TestDataMixin, TestCase):
