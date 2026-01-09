@@ -405,3 +405,21 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class MyChoice(models.TextChoices):
+    FIRST_CHOICE = "first", _("The first choice, it is")
+    SECOND_CHOICE = "second", _("The second choice, it is")
+
+
+class MyIntChoice(models.IntegerChoices):
+    FIRST = 1, _("First")
+    SECOND = 2, _("Second")
+
+
+class MyObject(models.Model):
+    my_str_value = models.CharField(max_length=10, choices=MyChoice.choices)
+
+
+class MyIntObject(models.Model):
+    my_int_value = models.IntegerField(choices=MyIntChoice.choices)

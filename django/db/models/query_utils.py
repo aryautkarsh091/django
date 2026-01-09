@@ -138,6 +138,26 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value. For enum.Enum instances (e.g., TextChoices,
+        IntegerChoices), extract the value to ensure consistent behavior.
+        """
+        # Import here to avoid circular import
+        import enum
+        if isinstance(value, enum.Enum):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
+    def __delete__(self, instance):
+        """
+        Delete the field value from the instance.
+        """
+        try:
+            del instance.__dict__[self.field.attname]
+        except KeyError:
+            pass
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
