@@ -1482,3 +1482,51 @@ class RelatedModelsTests(SimpleTestCase):
         self.assertRelated(P, [M, Q, Z])
         self.assertRelated(Q, [M, P, Z])
         self.assertRelated(Z, [M, P, Q])
+
+    def test_foreign_key_with_mixed_case_app_label(self):
+        """
+        ForeignKey fields with lazy references should properly preserve
+        mixed-case app labels during deconstruction (e.g., 'DJ_RegLogin.Category'
+        should become 'DJ_RegLogin.category', not 'dj_reglogin.category').
+        Regression test for #31949.
+        """
+        # Create model states with a mixed-case app label
+        category = ModelState(
+            'DJ_RegLogin',
+            'Category',
+            [
+                ('id', models.AutoField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+            ],
+        )
+        content = ModelState(
+            'DJ_RegLogin',
+            'Content',
+            [
+                ('id', models.AutoField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+                # ForeignKey without explicit app label - will be resolved to 'DJ_RegLogin.Category'
+                ('category', models.ForeignKey('Category', on_delete=models.CASCADE)),
+            ],
+        )
+
+        # Create a ProjectState with these models
+        project_state = ProjectState()
+        project_state.add_model(category)
+        project_state.add_model(content)
+
+        # Render the models to create the actual model classes
+        apps = project_state.apps
+
+        # Get the rendered Content model
+        ContentModel = apps.get_model('DJ_RegLogin', 'Content')
+
+        # Get the category field from the model
+        category_field = ContentModel._meta.get_field('category')
+
+        # Deconstruct the field
+        name, path, args, kwargs = category_field.deconstruct()
+
+        # The 'to' parameter should preserve the mixed-case app label
+        # It should be 'DJ_RegLogin.category' (with lowercase model name only)
+        self.assertEqual(kwargs['to'], 'DJ_RegLogin.category')
