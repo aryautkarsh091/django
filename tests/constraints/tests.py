@@ -3,7 +3,7 @@ from django.db import IntegrityError, connection, models
 from django.db.models.constraints import BaseConstraint
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
-from .models import Product
+from .models import Product, TestConstraintModel
 
 
 def get_constraints(table):
@@ -78,6 +78,81 @@ class CheckConstraintTests(TestCase):
         constraints = get_constraints(Product._meta.db_table)
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
+
+    def test_check_constraint_with_or_and_generates_correct_sql(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        fully qualified field names, avoiding SQLite errors when table is renamed.
+        This is a regression test - nested Q objects with OR should use SimpleCol
+        to avoid table name prefixes like 'table.column' in the constraint SQL.
+        """
+        from django.db.models.sql.query import Query
+
+        # Create a query with the constraint check
+        check = models.Q(flag__exact=True, field_1__isnull=False) | models.Q(flag__exact=False)
+        query = Query(model=TestConstraintModel)
+        where = query.build_where(check)
+
+        # Simulate compilation - use a mock connection/editor
+        from django.db import connection
+        compiler = query.get_compiler(connection=connection)
+
+        # Get the SQL - it should not contain any table name prefixes
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain any table name prefixes
+        # It should be like: ((field_1 IS NOT NULL AND flag = 1) OR flag = 0)
+        # Not like: ((table.field_1 IS NOT NULL AND table.flag = 1) OR flag = 0)
+        # Check that there's no table alias followed by a dot and column name
+        # Allow for quoted identifiers like "field_1" but not "table"."field_1"
+        import re
+        # This regex matches patterns like: identifier.identifier (table.column pattern)
+        # but excludes standalone dots in other contexts
+        table_column_pattern = r'\w+"\s*\.\s*"'
+        self.assertNotRegex(sql, table_column_pattern,
+            "CheckConstraint SQL should not contain table.column pattern")
+        # Verify it contains the field names
+        self.assertIn('field_1', sql)
+        self.assertIn('flag', sql)
+
+    @skipUnlessDBFeature('supports_table_check_constraints')
+    def test_check_constraint_complex_q_objects(self):
+        """
+        Test that complex nested Q objects with OR work correctly.
+        """
+        # This should not raise an error
+        TestConstraintModel.objects.create(flag=False, field_1=None)
+        TestConstraintModel.objects.create(flag=True, field_1=10)
+        # This should raise an IntegrityError
+        with self.assertRaises(IntegrityError):
+            TestConstraintModel.objects.create(flag=True, field_1=None)
+
+    def test_check_constraint_deeply_nested_q(self):
+        """
+        Test deeply nested Q objects to ensure simple_col propagates correctly.
+        """
+        from django.db.models.sql.query import Query
+        from django.db import connection
+
+        # Create a deeply nested Q object: (A AND B) OR (C AND D) OR E
+        check = (
+            models.Q(flag__exact=True, field_1__isnull=False) |
+            models.Q(flag__exact=False, field_1__isnull=True) |
+            models.Q(field_1__exact=0)
+        )
+        query = Query(model=TestConstraintModel)
+        where = query.build_where(check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # Verify no table prefixes in deeply nested structure
+        import re
+        table_column_pattern = r'\w+"\s*\.\s*"'
+        self.assertNotRegex(sql, table_column_pattern,
+            "Deeply nested Q objects should not contain table.column pattern")
+        # Verify all fields are present
+        self.assertIn('field_1', sql)
+        self.assertIn('flag', sql)
 
 
 class UniqueConstraintTests(TestCase):
