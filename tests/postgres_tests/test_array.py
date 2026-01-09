@@ -1130,3 +1130,29 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_with_boolean_field(self):
+        """
+        Test that CheckboxInput widgets in SplitArrayWidget correctly reflect
+        their individual boolean values. Regression test for issue where all
+        checkboxes after the first True value were incorrectly checked due to
+        shared mutable attrs dict.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Test with alternating True/False values: [True, False, True, False, False]
+        context = widget.get_context('bools', [True, False, True, False, False], {'id': 'id_bools'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify each checkbox has the correct checked state
+        self.assertIs(subwidgets[0]['attrs'].get('checked', False), True)
+        self.assertIs(subwidgets[1]['attrs'].get('checked', False), False)
+        self.assertIs(subwidgets[2]['attrs'].get('checked', False), True)
+        self.assertIs(subwidgets[3]['attrs'].get('checked', False), False)
+        self.assertIs(subwidgets[4]['attrs'].get('checked', False), False)
+
+        # Ensure each widget has the correct ID
+        self.assertEqual(subwidgets[0]['attrs']['id'], 'id_bools_0')
+        self.assertEqual(subwidgets[1]['attrs']['id'], 'id_bools_1')
+        self.assertEqual(subwidgets[2]['attrs']['id'], 'id_bools_2')
+        self.assertEqual(subwidgets[3]['attrs']['id'], 'id_bools_3')
+        self.assertEqual(subwidgets[4]['attrs']['id'], 'id_bools_4')
