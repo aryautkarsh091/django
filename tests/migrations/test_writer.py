@@ -731,7 +731,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +750,37 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes (inner classes).
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass",
+                {"import migrations.test_writer"}
+            )
+        )
+
+    def test_serialize_inner_class_field(self):
+        """
+        Test serialization of inner class used as custom field type.
+        This is a regression test for the issue where inner classes were
+        serialized with only their simple name instead of their qualified name.
+        """
+        class Outer:
+            class InnerField(models.CharField):
+                def __init__(self, **kwargs):
+                    kwargs.setdefault('max_length', 20)
+                    super().__init__(**kwargs)
+
+        field = Outer.InnerField(max_length=30)
+        string, imports = MigrationWriter.serialize(field)
+        # Should contain Outer.InnerField, not just InnerField
+        self.assertIn('Outer.InnerField', string)
+        self.assertIn('max_length=30', string)
