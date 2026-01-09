@@ -98,3 +98,16 @@ class UUID(models.Model):
 
     def __str__(self):
         return "%s" % self.uuid
+
+
+# Models for testing SimpleLazyObject with nested subquery annotation
+class ModelA(models.Model):
+    pass
+
+
+class ModelB(models.Model):
+    a = models.ForeignKey(ModelA, on_delete=models.CASCADE)
+
+
+class ModelC(models.Model):
+    owner = models.ForeignKey('auth.User', on_delete=models.CASCADE)
