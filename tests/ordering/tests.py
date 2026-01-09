@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OneModel, OrderedByFArticle, Reference,
+    TwoModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,87 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_self_referencing_foreign_key_order_by_related_id_field(self):
+        """
+        Ordering by a related _id field for a self-referencing foreign key
+        should not add unnecessary joins or use the wrong sort direction
+        (refs #XXXXX).
+        """
+        # Create test data
+        root1 = OneModel.objects.create(oneval=1)
+        root2 = OneModel.objects.create(oneval=2)
+        child1 = OneModel.objects.create(root=root1, oneval=1)
+        child2 = OneModel.objects.create(root=root2, oneval=2)
+        child3 = OneModel.objects.create(root=root1, oneval=3)
+
+        # Create TwoModel records
+        two1 = TwoModel.objects.create(record=child1, twoval=10)
+        two2 = TwoModel.objects.create(record=child2, twoval=20)
+        two3 = TwoModel.objects.create(record=child3, twoval=30)
+
+        # Test order_by("record__root_id") - should order ASC, not DESC
+        qs = TwoModel.objects.filter(record__oneval__in=[1, 2, 3])
+        qs = qs.order_by("record__root_id")
+
+        # Check the SQL query
+        sql = str(qs.query)
+
+        # Should not have an extra LEFT OUTER JOIN
+        # Should only have one join to OneModel
+        self.assertEqual(sql.upper().count('JOIN'), 1, "Should only have one JOIN")
+        self.assertIn('INNER JOIN', sql.upper(), "Should use INNER JOIN")
+
+        # Should order by root_id in ASC order, not DESC
+        # The default ordering on OneModel is DESC, but order_by should override it
+        order_by_clause = sql.upper()[sql.upper().find('ORDER BY'):]
+        self.assertIn('ASC', order_by_clause, "Should order ASC")
+        self.assertNotIn('DESC', order_by_clause, "Should not order DESC")
+
+        # Verify results are ordered correctly by root_id ascending
+        result_list = list(qs.values_list('id', flat=True))
+        # two1 and two3 have root1, two2 has root2
+        # Since root1.id < root2.id, we expect two1 and two3 before two2
+        self.assertTrue(
+            result_list.index(two1.id) < result_list.index(two2.id),
+            "two1 (root_id={}) should come before two2 (root_id={})".format(
+                child1.root_id, child2.root_id
+            )
+        )
+        self.assertTrue(
+            result_list.index(two3.id) < result_list.index(two2.id),
+            "two3 (root_id={}) should come before two2 (root_id={})".format(
+                child3.root_id, child2.root_id
+            )
+        )
+
+    def test_self_referencing_foreign_key_order_by_related_field(self):
+        """
+        Ordering by record__root (without _id) applies the related model's
+        default ordering, which is different from ordering by record__root_id.
+        """
+        # Create test data - make sure root1 has a lower id than root2
+        root1 = OneModel.objects.create(oneval=1)
+        root2 = OneModel.objects.create(oneval=2)
+        child1 = OneModel.objects.create(root=root1, oneval=1)
+        child2 = OneModel.objects.create(root=root2, oneval=2)
+
+        two1 = TwoModel.objects.create(record=child1, twoval=10)
+        two2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        # Test order_by("record__root")
+        qs = TwoModel.objects.filter(record__oneval__in=[1, 2])
+
+        # order_by("record__root") should apply OneModel's default ordering ('-id')
+        # so it orders by root id descending
+        qs_by_root = qs.order_by("record__root")
+        result_by_root = list(qs_by_root.values_list('id', flat=True))
+
+        # order_by("record__root_id") should order by the FK column ascending
+        qs_by_root_id = qs.order_by("record__root_id")
+        result_by_root_id = list(qs_by_root_id.values_list('id', flat=True))
+
+        # Since OneModel has ordering=('-id',), record__root should order DESC
+        # while record__root_id should order ASC, so results should be reversed
+        self.assertEqual(result_by_root, list(reversed(result_by_root_id)),
+                        "order_by('record__root') should respect OneModel's default ordering")

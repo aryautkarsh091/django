@@ -1491,7 +1491,12 @@ class Query(BaseExpression):
                     path.extend(path_to_parent)
                     cur_names_with_path[1].extend(path_to_parent)
                     opts = path_to_parent[-1].to_opts
-            if hasattr(field, 'get_path_info'):
+            # When a foreign key field is referenced by its attname (e.g., 'parent_id'),
+            # treat it as a local field reference and don't follow the relation.
+            # This check only applies to ForeignKey fields, not ManyToMany or reverse relations.
+            if (hasattr(field, 'get_path_info') and
+                not (not field.many_to_many and field.concrete and
+                     getattr(field, 'attname', None) == name)):
                 pathinfos = field.get_path_info(filtered_relation)
                 if not allow_many:
                     for inner_pos, p in enumerate(pathinfos):
