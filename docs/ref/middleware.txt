@@ -293,11 +293,11 @@ for:
     gain most of the benefits of disabling ``Referer`` headers while also
     keeping CSRF protection, consider enabling only same-origin referrers.
 
-``SecurityMiddleware`` can set the ``Referrer-Policy`` header for you, based on
-the :setting:`SECURE_REFERRER_POLICY` setting (note spelling: browsers send a
-``Referer`` header when a user clicks a link, but the header instructing a
-browser whether to do so is spelled ``Referrer-Policy``). The valid values for
-this setting are:
+``SecurityMiddleware`` sets the ``Referrer-Policy`` header on all responses
+based on the :setting:`SECURE_REFERRER_POLICY` setting, which defaults to
+``'same-origin'`` (note spelling: browsers send a ``Referer`` header when a user
+clicks a link, but the header instructing a browser whether to do so is spelled
+``Referrer-Policy``). The valid values for this setting are:
 
 ``no-referrer``
     Instructs the browser to send no referrer for links clicked on this site.
