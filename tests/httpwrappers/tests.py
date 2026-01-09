@@ -625,6 +625,15 @@ class StreamingHttpResponseTests(SimpleTestCase):
         r = StreamingHttpResponse(iter(['hello', 'world']))
         self.assertEqual(r.getvalue(), b'helloworld')
 
+    def test_memoryview_content(self):
+        """StreamingHttpResponse should handle memoryview objects correctly."""
+        # Test with memoryview in iterator
+        r = StreamingHttpResponse(iter([memoryview(b'hello'), memoryview(b'world')]))
+        chunks = list(r)
+        self.assertEqual(chunks, [b'hello', b'world'])
+        for chunk in chunks:
+            self.assertIsInstance(chunk, bytes)
+
 
 class FileCloseTests(SimpleTestCase):
 
