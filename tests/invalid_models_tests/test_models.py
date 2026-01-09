@@ -893,6 +893,47 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_allows_lookups_on_related_fields(self):
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
+
+            class Meta:
+                ordering = ('parent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_allows_lookups_on_nested_related_fields(self):
+        class GrandParent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grandparent = models.ForeignKey(GrandParent, models.CASCADE, null=True)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grandparent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_allows_various_registered_lookups_on_related_fields(self):
+        """Test that different types of lookups work on related fields."""
+        class Parent(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
+
+            class Meta:
+                # Test multiple lookups - isnull is always available
+                ordering = ('parent__isnull', '-parent__name')
+
+        self.assertEqual(Child.check(), [])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
