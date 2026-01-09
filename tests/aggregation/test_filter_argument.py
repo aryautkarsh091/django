@@ -87,3 +87,42 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        """
+        Test that Count with both distinct=True and Case expression
+        generates correct SQL with proper spacing.
+        Regression test for issue where COUNT(DISTINCTCASE was generated
+        instead of COUNT(DISTINCT CASE.
+        """
+        # Test Count with distinct and Case
+        agg = Count(
+            Case(When(age__gte=40, then='pk')),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct authors with age >= 40 (test, test2, test3)
+        self.assertEqual(result['count'], 3)
+
+    def test_count_distinct_expression(self):
+        """Test that Count with distinct on a field works correctly."""
+        # Test regular Count with distinct
+        result = Author.objects.aggregate(
+            count=Count('friends', distinct=True)
+        )
+        # Should count distinct friends across all authors
+        self.assertIsInstance(result['count'], int)
+
+    def test_count_distinct_with_case_and_filter(self):
+        """
+        Test that Count with distinct, Case, and filter works correctly.
+        This is a comprehensive test combining all three features.
+        """
+        agg = Count(
+            Case(When(age__gte=60, then='pk')),
+            distinct=True,
+            filter=Q(age__lte=100),
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct authors with 60 <= age <= 100 (test2, test3)
+        self.assertEqual(result['count'], 2)
