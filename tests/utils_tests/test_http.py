@@ -328,6 +328,71 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_rfc850_two_digit_year_rfc7231_compliance(self):
+        """
+        Test that two-digit year parsing complies with RFC 7231 section 7.1.1.1.
+
+        RFC 7231 states: "Recipients of a timestamp value in rfc850-date format,
+        which uses a two-digit year, MUST interpret a timestamp that appears to
+        be more than 50 years in the future as representing the most recent year
+        in the past that had the same last two digits."
+        """
+        current_year = datetime.now().year
+        current_two_digit = current_year % 100
+
+        # Test cases based on 50-year window from current year
+        # Year that is more than 50 years in the future should wrap to the past
+        future_year_digit = (current_two_digit + 51) % 100
+        expected_past_year = current_year + 51 - 100
+        parsed = parse_http_date(f'Sunday, 06-Nov-{future_year_digit:02d} 08:49:37 GMT')
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_past_year,
+            f'Year {future_year_digit:02d} should be interpreted as {expected_past_year} '
+            f'(more than 50 years in the future from {current_year})'
+        )
+
+        # Year that is exactly 50 years in the future should NOT wrap
+        future_year_digit_50 = (current_two_digit + 50) % 100
+        expected_future_year_50 = current_year + 50
+        parsed = parse_http_date(f'Sunday, 06-Nov-{future_year_digit_50:02d} 08:49:37 GMT')
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_future_year_50,
+            f'Year {future_year_digit_50:02d} should be interpreted as {expected_future_year_50} '
+            f'(exactly 50 years in the future from {current_year})'
+        )
+
+        # Year that is within 50 years in the future should not wrap
+        future_year_digit_25 = (current_two_digit + 25) % 100
+        expected_future_year_25 = current_year + 25
+        parsed = parse_http_date(f'Sunday, 06-Nov-{future_year_digit_25:02d} 08:49:37 GMT')
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_future_year_25,
+            f'Year {future_year_digit_25:02d} should be interpreted as {expected_future_year_25} '
+            f'(within 50 years from {current_year})'
+        )
+
+        # Current year should work correctly
+        parsed = parse_http_date(f'Sunday, 06-Nov-{current_two_digit:02d} 08:49:37 GMT')
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            current_year,
+            f'Year {current_two_digit:02d} should be interpreted as {current_year}'
+        )
+
+        # Year in the recent past should work correctly
+        past_year_digit = (current_two_digit - 5) % 100
+        expected_past_year_recent = current_year - 5
+        parsed = parse_http_date(f'Sunday, 06-Nov-{past_year_digit:02d} 08:49:37 GMT')
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed).year,
+            expected_past_year_recent,
+            f'Year {past_year_digit:02d} should be interpreted as {expected_past_year_recent} '
+            f'(recent past from {current_year})'
+        )
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
