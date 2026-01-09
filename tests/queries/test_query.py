@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from django.core.exceptions import FieldError
-from django.db.models import CharField, F, Q
+from django.db.models import CharField, F, OuterRef, Q
 from django.db.models.expressions import SimpleCol
 from django.db.models.fields.related_lookups import RelatedIsNull
 from django.db.models.functions import Lower
@@ -113,3 +113,67 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        resolve_lookup_value() should preserve the type of the input iterable.
+        Regression test for issue where lists were coerced to tuples,
+        breaking field types that depend on exact type matching (e.g., PickledField).
+        """
+        query = Query(Author)
+        # Test with list input - should remain a list
+        list_value = [1, 2, 3]
+        result = query.resolve_lookup_value(list_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, [1, 2, 3])
+
+        # Test with tuple input - should remain a tuple
+        tuple_value = (1, 2, 3)
+        result = query.resolve_lookup_value(tuple_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, (1, 2, 3))
+
+        # Test with list containing expressions - should remain a list after resolution
+        list_with_f = [F('num'), 2, 3]
+        result = query.resolve_lookup_value(list_with_f, can_reuse=None, allow_joins=True, simple_col=True)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+        # First element should be resolved SimpleCol
+        self.assertIsInstance(result[0], SimpleCol)
+        self.assertEqual(result[1], 2)
+        self.assertEqual(result[2], 3)
+
+        # Test with tuple containing expressions - should remain a tuple after resolution
+        tuple_with_f = (F('num'), 2, 3)
+        result = query.resolve_lookup_value(tuple_with_f, can_reuse=None, allow_joins=True, simple_col=True)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
+        # First element should be resolved SimpleCol
+        self.assertIsInstance(result[0], SimpleCol)
+        self.assertEqual(result[1], 2)
+        self.assertEqual(result[2], 3)
+
+    def test_resolve_lookup_value_with_outerref(self):
+        """
+        resolve_lookup_value() should correctly handle OuterRef expressions
+        while preserving the input iterable type.
+        Regression test for #30687.
+        """
+        query = Query(Author)
+        # Test with tuple containing OuterRef (original fix for #30687)
+        tuple_with_outerref = (OuterRef('name'), 'value')
+        result = query.resolve_lookup_value(tuple_with_outerref, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 2)
+        # OuterRef should be resolved
+        self.assertNotIsInstance(result[0], OuterRef)
+        self.assertEqual(result[1], 'value')
+
+        # Test with list containing OuterRef (should preserve list type)
+        list_with_outerref = [OuterRef('name'), 'value']
+        result = query.resolve_lookup_value(list_with_outerref, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 2)
+        # OuterRef should be resolved
+        self.assertNotIsInstance(result[0], OuterRef)
+        self.assertEqual(result[1], 'value')
