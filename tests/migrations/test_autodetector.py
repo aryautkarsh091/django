@@ -821,6 +821,100 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23405 - Altering a field to a foreign key should add a dependency
+        on the target model's app, especially when target model is in a
+        different app.
+        """
+        # Model with a UUIDField
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model with a ForeignKey (changed from UUIDField)
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        # The target model that the FK points to
+        book = ModelState("otherapp", "Book", [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # Test the change from UUIDField to ForeignKey
+        changes = self.get_changes([author_with_uuid, book], [author_with_fk, book])
+
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # The critical check: ensure there's a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_m2m_dependency_other_app(self):
+        """
+        Altering a field to a ManyToMany should add a dependency on the
+        target model's app.
+        """
+        # Model with a CharField
+        author_with_char = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("books", models.CharField(max_length=200, null=True, blank=True)),
+        ])
+        # Model with a ManyToManyField (changed from CharField)
+        author_with_m2m = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("books", models.ManyToManyField("otherapp.Book")),
+        ])
+        # The target model that the M2M points to
+        book = ModelState("otherapp", "Book", [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # Test the change from CharField to ManyToManyField
+        changes = self.get_changes([author_with_char, book], [author_with_m2m, book])
+
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        # CharField to M2M is done via RemoveField + AddField
+        self.assertOperationTypes(changes, 'testapp', 0, ["RemoveField", "AddField"])
+        # The AddField operation should have a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        Altering a field to a foreign key pointing to a model in the same app
+        should not add a cross-app dependency.
+        """
+        # Model with a UUIDField
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model with a ForeignKey (changed from UUIDField) to same app
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("publisher_id", models.ForeignKey("testapp.Publisher", models.SET_NULL, null=True, blank=True)),
+        ])
+        # The target model in the same app
+        publisher = ModelState("testapp", "Publisher", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+        ])
+
+        # Test the change from UUIDField to ForeignKey
+        changes = self.get_changes([author_with_uuid, publisher], [author_with_fk, publisher])
+
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id")
+        # For same-app FK, no cross-app dependency is needed
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
+
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
         changes = self.get_changes(
