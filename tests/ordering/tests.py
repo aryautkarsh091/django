@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OrderedByFArticle, Reference,
+    ReferenceWithExprOrdering,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,49 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_fk_with_expression_ordering(self):
+        """
+        Regression test for ordering by a foreign key where the related model
+        has expressions in Meta.ordering. This should not crash.
+        """
+        # Create articles
+        a1 = Article.objects.create(
+            headline='First Article',
+            pub_date=datetime(2005, 7, 26),
+            author=self.author_1
+        )
+        a2 = Article.objects.create(
+            headline='Second Article',
+            pub_date=datetime(2005, 7, 27),
+            author=self.author_2
+        )
+        # Create references - this should work even though Article has expressions in ordering
+        r1 = ReferenceWithExprOrdering.objects.create(article=a1)
+        r2 = ReferenceWithExprOrdering.objects.create(article=a2)
+        # This should not crash
+        list(ReferenceWithExprOrdering.objects.all())
+
+    def test_child_model_with_parent_expression_ordering(self):
+        """
+        Regression test for multi-table inheritance where parent has expressions
+        in Meta.ordering. Querying child should not crash.
+        """
+        c1 = ChildArticle.objects.create(
+            headline='Child Article 1',
+            pub_date=datetime(2005, 7, 26),
+            author=self.author_1,
+            extra_info='Extra 1'
+        )
+        c2 = ChildArticle.objects.create(
+            headline='Child Article 2',
+            pub_date=datetime(2005, 7, 27),
+            author=self.author_2,
+            extra_info='Extra 2'
+        )
+        # This should not crash
+        self.assertQuerysetEqual(
+            ChildArticle.objects.all(),
+            ['Child Article 1', 'Child Article 2'],
+            attrgetter('headline')
+        )

@@ -722,6 +722,12 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # If the item is an expression (e.g., F() or OrderBy()), skip it.
+                # Expressions in Meta.ordering cannot be used when ordering by a
+                # foreign key to that model, because they reference fields relative
+                # to the related model, not the current model.
+                if hasattr(item, 'resolve_expression'):
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results

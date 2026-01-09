@@ -59,3 +59,22 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ChildArticle(Article):
+    """Multi-table inheritance with parent having expression ordering."""
+    extra_info = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        ordering = ('headline',)
+
+
+class ReferenceWithExprOrdering(models.Model):
+    """
+    This model references a parent model (Article) that has expressions
+    in Meta.ordering, which should trigger the bug in find_ordering_name.
+    """
+    article = models.ForeignKey(Article, models.CASCADE)
+
+    class Meta:
+        ordering = ('article',)
