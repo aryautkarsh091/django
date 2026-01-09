@@ -1302,3 +1302,70 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+class GetResolverCachingTests(SimpleTestCase):
+    """
+    Tests for the optimization that ensures get_resolver() doesn't create
+    multiple URLResolver instances when called with None vs settings.ROOT_URLCONF.
+    """
+
+    def test_get_resolver_caches_with_none_and_settings(self):
+        """
+        Verify that get_resolver(None) and get_resolver(settings.ROOT_URLCONF)
+        return the same cached URLResolver instance, preventing duplicate
+        expensive _populate() calls.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.resolvers import _get_resolver_inner
+
+        # Clear caches to start fresh
+        clear_url_caches()
+
+        # Get the cache info before any calls
+        cache_info_before = _get_resolver_inner.cache_info()
+
+        # First call with None (simulates import-time call before set_urlconf)
+        resolver1 = get_resolver(None)
+        cache_info_after_first = _get_resolver_inner.cache_info()
+
+        # Should have 1 cache miss
+        self.assertEqual(cache_info_after_first.misses, cache_info_before.misses + 1)
+
+        # Second call with settings.ROOT_URLCONF (simulates request-time call after set_urlconf)
+        resolver2 = get_resolver(settings.ROOT_URLCONF)
+        cache_info_after_second = _get_resolver_inner.cache_info()
+
+        # Should have 1 cache hit (not another miss)
+        self.assertEqual(cache_info_after_second.hits, cache_info_after_first.hits + 1)
+        self.assertEqual(cache_info_after_second.misses, cache_info_after_first.misses)
+
+        # Both calls should return the exact same object
+        self.assertIs(resolver1, resolver2)
+
+    def test_get_resolver_different_urlconf_creates_new_instance(self):
+        """
+        Verify that get_resolver() with different urlconf arguments
+        creates separate cached instances.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.resolvers import _get_resolver_inner
+
+        # Clear caches to start fresh
+        clear_url_caches()
+
+        # Get the cache info before any calls
+        cache_info_before = _get_resolver_inner.cache_info()
+
+        # First call with default
+        resolver1 = get_resolver()
+
+        # Second call with a different urlconf
+        resolver2 = get_resolver('urlpatterns_reverse.named_urls')
+
+        # Should have 2 cache misses (different urlconfs)
+        cache_info_after = _get_resolver_inner.cache_info()
+        self.assertEqual(cache_info_after.misses, cache_info_before.misses + 2)
+
+        # Should be different objects
+        self.assertIsNot(resolver1, resolver2)
