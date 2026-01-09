@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -280,6 +280,44 @@ class Collector:
                 return
         self.data = {model: self.data[model] for model in sorted_models}
 
+    def _combine_fast_deletes(self):
+        """
+        Combine fast delete queries by table to reduce the number of database
+        roundtrips. Modifies self.fast_deletes in place.
+        """
+        # Group fast deletes by table (model)
+        fast_deletes_by_model = defaultdict(list)
+        for qs in self.fast_deletes:
+            fast_deletes_by_model[qs.model].append(qs)
+
+        # Replace fast_deletes with combined queries
+        self.fast_deletes = []
+        for model, querysets in fast_deletes_by_model.items():
+            if len(querysets) == 1:
+                # No need to combine if there's only one query
+                self.fast_deletes.append(querysets[0])
+            else:
+                # Combine WHERE conditions using OR
+                # Create a new base queryset
+                combined_qs = model._base_manager.using(self.using).filter(pk__in=[])
+
+                # Start with an empty WHERE clause with OR connector
+                from django.db.models.sql.where import WhereNode, OR
+                combined_where = WhereNode(connector=OR)
+
+                # Add each queryset's WHERE condition to the combined WHERE
+                for qs in querysets:
+                    if qs.query.where:
+                        combined_where.children.append(qs.query.where)
+
+                # Set the combined WHERE clause
+                if combined_where.children:
+                    combined_qs.query.where = combined_where
+                    self.fast_deletes.append(combined_qs)
+                else:
+                    # If no WHERE conditions, keep original querysets
+                    self.fast_deletes.extend(querysets)
+
     def delete(self):
         # sort instance collections
         for model, instances in self.data.items():
@@ -308,6 +346,9 @@ class Collector:
                     signals.pre_delete.send(
                         sender=model, instance=obj, using=self.using
                     )
+
+            # Combine fast deletes to reduce database roundtrips
+            self._combine_fast_deletes()
 
             # fast deletes
             for qs in self.fast_deletes:
