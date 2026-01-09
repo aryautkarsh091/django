@@ -121,6 +121,31 @@ class DurationParseTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(parse_duration(source), expected)
 
+    def test_negative_with_mixed_signs(self):
+        """Test negative durations with various combinations of negative signs in h:m:s."""
+        test_values = (
+            # Negative hours, negative minutes, positive seconds
+            ('-1:-15:30', timedelta(hours=-1, minutes=-15, seconds=30)),
+            ('-10:-15:30', timedelta(hours=-10, minutes=-15, seconds=30)),
+            # Negative hours, positive minutes, negative seconds
+            ('-1:15:-30', timedelta(hours=-1, minutes=15, seconds=-30)),
+            ('-10:15:-30', timedelta(hours=-10, minutes=15, seconds=-30)),
+            # All negative
+            ('-1:-15:-30', timedelta(hours=-1, minutes=-15, seconds=-30)),
+            ('-10:-15:-30', timedelta(hours=-10, minutes=-15, seconds=-30)),
+            # Positive hours with negative minutes and seconds
+            ('1:-15:-30', timedelta(hours=1, minutes=-15, seconds=-30)),
+            ('10:-15:-30', timedelta(hours=10, minutes=-15, seconds=-30)),
+            # With days
+            ('-4 -10:-15:-30', timedelta(days=-4, hours=-10, minutes=-15, seconds=-30)),
+            ('4 -10:-15:-30', timedelta(days=4, hours=-10, minutes=-15, seconds=-30)),
+            # Negative minutes and seconds without hours
+            ('-15:-30', timedelta(minutes=-15, seconds=-30)),
+        )
+        for source, expected in test_values:
+            with self.subTest(source=source):
+                self.assertEqual(parse_duration(source), expected)
+
     def test_iso_8601(self):
         test_values = (
             ('P4Y', None),
