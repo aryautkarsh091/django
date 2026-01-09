@@ -558,6 +558,20 @@ class ResolvedOuterRef(F):
             'only be used in a subquery.'
         )
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # Resolve the field name against the outer query.
+        # F.resolve_expression() calls query.resolve_ref() which resolves
+        # the field name to a Col expression.
+        col = super().resolve_expression(
+            query, allow_joins=allow_joins, reuse=reuse,
+            summarize=summarize, for_save=for_save, simple_col=simple_col
+        )
+        # Mark the resolved column as being from an external (outer) query.
+        if query and col.alias not in query.alias_map:
+            query.external_aliases.add(col.alias)
+        return col
+
     def relabeled_clone(self, relabels):
         return self
 

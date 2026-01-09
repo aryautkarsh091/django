@@ -285,3 +285,32 @@ class QuerySetSetOperationTests(TestCase):
                         msg % (operation, combinator),
                     ):
                         getattr(getattr(qs, combinator)(qs), operation)()
+
+    def test_exists_exclude(self):
+        """Test that OuterRef works with exclude() and ~Q()."""
+        from .models import Item
+        from django.db.models import Q
+
+        # Test with filter() - should work
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        list(qs)  # Should not crash
+
+        # Test with exclude() - should work but currently crashes
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.exclude(tags__category_id=OuterRef('pk'))
+            )
+        ).filter(foo=True)
+        list(qs)  # Should not crash
+
+        # Test with filter(~Q()) - should work but currently crashes
+        qs = Number.objects.annotate(
+            foo=Exists(
+                Item.objects.filter(~Q(tags__category_id=OuterRef('pk')))
+            )
+        ).filter(foo=True)
+        list(qs)  # Should not crash
