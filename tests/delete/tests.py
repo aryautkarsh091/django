@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, S, T, TextRef, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,40 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_delete_only_necessary_fields_fetched(self):
+        """
+        Test that deletion only fetches necessary fields (pk, fk, parent links),
+        not large text fields. This prevents issues with corrupted data and
+        improves performance.
+        """
+        origin = Origin.objects.create()
+        # Create a TextRef with a large text field
+        large_text = 'x' * 10000
+        text_ref = TextRef.objects.create(origin=origin, large_data=large_text)
+
+        # Connect a signal to inspect what fields are deferred
+        deferred_fields_list = []
+
+        def check_fields(sender, instance, **kwargs):
+            # Check which fields are deferred
+            deferred = instance.get_deferred_fields()
+            deferred_fields_list.append(deferred)
+
+        models.signals.pre_delete.connect(check_fields, sender=TextRef)
+
+        try:
+            # Delete the origin, which should cascade to TextRef
+            # The important thing is that large_data field should not be fetched
+            origin.delete()
+
+            # Verify deletion worked
+            self.assertFalse(Origin.objects.exists())
+            self.assertFalse(TextRef.objects.exists())
+
+            # Verify that large_data was deferred (not fetched from database)
+            self.assertEqual(len(deferred_fields_list), 1)
+            self.assertIn('large_data', deferred_fields_list[0])
+
+        finally:
+            models.signals.pre_delete.disconnect(check_fields, sender=TextRef)

@@ -126,3 +126,15 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """Model with a related model that has a large text field."""
+    pass
+
+
+class TextRef(models.Model):
+    """Model with a large text field to test deletion optimization."""
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    # Large text field that should not be fetched during deletion
+    large_data = models.TextField()
