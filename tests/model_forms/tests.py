@@ -704,6 +704,62 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        When a field with a default value is not included in the form's fields,
+        but is added to cleaned_data in the clean() method, the value from
+        cleaned_data should be used instead of the model field's default value.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)  # 'mode' is not in the form
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set 'mode' in cleaned_data even though it's not in the form
+                cleaned_data['mode'] = 'de'
+                return cleaned_data
+
+        # The default for 'mode' is 'di', but clean() sets it to 'de'
+        self.assertEqual(PublicationDefaults._meta.get_field('mode').get_default(), 'di')
+
+        mf1 = PubForm({'title': 'Test Title'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # The value from cleaned_data should override the default
+        self.assertEqual(m1.mode, 'de')
+
+    def test_cleaned_data_overrides_default_multiple_fields(self):
+        """
+        Test that multiple fields with defaults can be overridden via cleaned_data.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)  # 'mode', 'category', and 'active' are not in the form
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set multiple fields in cleaned_data even though they're not in the form
+                cleaned_data['mode'] = 'de'
+                cleaned_data['category'] = 2
+                cleaned_data['active'] = False
+                return cleaned_data
+
+        # Verify the defaults
+        self.assertEqual(PublicationDefaults._meta.get_field('mode').get_default(), 'di')
+        self.assertEqual(PublicationDefaults._meta.get_field('category').get_default(), 3)
+        self.assertIs(PublicationDefaults._meta.get_field('active').get_default(), True)
+
+        mf1 = PubForm({'title': 'Test Title'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # All values from cleaned_data should override the defaults
+        self.assertEqual(m1.mode, 'de')
+        self.assertEqual(m1.category, 2)
+        self.assertIs(m1.active, False)
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
