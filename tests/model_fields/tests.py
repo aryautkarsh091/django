@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, CustomDateModel, Foo, FooBar, RenamedField,
+    VerboseNameField, Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -185,6 +185,27 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_FIELD_display(self):
+        """
+        Can override the get_FIELD_display() method on models.
+        """
+        foo_bar = FooBar(foo_bar=1)
+        self.assertEqual(foo_bar.get_foo_bar_display(), 'something')
+
+    def test_overriding_get_next_by_FIELD(self):
+        """
+        Can override the get_next_by_FIELD() method on models.
+        """
+        custom_date_model = CustomDateModel()
+        self.assertEqual(custom_date_model.get_next_by_custom_date(), 'overridden_next')
+
+    def test_overriding_get_previous_by_FIELD(self):
+        """
+        Can override the get_previous_by_FIELD() method on models.
+        """
+        custom_date_model = CustomDateModel()
+        self.assertEqual(custom_date_model.get_previous_by_custom_date(), 'overridden_previous')
 
 
 class GetChoicesTests(SimpleTestCase):
