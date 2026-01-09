@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,65 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTests(TestCase):
+    """
+    Tests for resetting primary keys on child models in multi-table inheritance.
+    Regression test for ticket #XXXXX.
+    """
+
+    def test_reset_primary_key_on_child_model(self):
+        """
+        Setting the primary key to None on a child model should create a new
+        object instead of overwriting the existing one.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the object through parent and child
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the primary key and change the field
+        obj1.uid = None
+        obj1.f = False
+        obj1.save()
+
+        # The original object should still exist with f=True
+        original_item = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_item.f)
+
+        # A new object should have been created with f=False
+        self.assertEqual(Item.objects.count(), 2)
+        new_item = Item.objects.get(pk=obj1.pk)
+        self.assertFalse(new_item.f)
+        self.assertNotEqual(original_pk, obj1.pk)
+
+    def test_reset_primary_key_on_child_model_direct(self):
+        """
+        Test that resetting primary key works when directly setting pk to None.
+        """
+        # Create an object
+        derived = Derived.objects.create(f=True)
+        first_pk = derived.pk
+        self.assertIsNotNone(first_pk)
+
+        # Reset primary key and save
+        derived.pk = None
+        derived.f = False
+        derived.save()
+
+        # Should create a new object
+        self.assertNotEqual(derived.pk, first_pk)
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+        # Original should still exist
+        original = Derived.objects.get(pk=first_pk)
+        self.assertTrue(original.f)
+
+        # New object should exist
+        new = Derived.objects.get(pk=derived.pk)
+        self.assertFalse(new.f)

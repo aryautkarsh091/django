@@ -804,9 +804,38 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            parent_pk_val = getattr(self, parent._meta.pk.attname)
+            if field:
+                link_field_val = getattr(self, field.attname)
+                # Determine if we need to sync the parent PK and link field values.
+                # There are several scenarios to handle:
+                # 1. Cloning: When a user intentionally sets PK to None to create a copy
+                # 2. New object with explicit parent link: Creating a child with existing parent
+                # 3. Normal save: Both values should already be in sync
+
+                if link_field_val is None and parent_pk_val is not None:
+                    # Link field is None but parent PK is set. This typically happens when
+                    # a user sets the child's pk to None (which sets link_field to None)
+                    # to clone an object. Reset parent PK to None to force INSERT.
+                    setattr(self, parent._meta.pk.attname, None)
+                elif parent_pk_val is None and link_field_val is not None:
+                    # Parent PK is None but link field is set. This can happen in two cases:
+                    # a) User explicitly set link field when creating a new child (test_issue_6755)
+                    #    In this case, _state.adding is True and we should sync from link field
+                    # b) User set parent PK field to None to clone, but link field still has old value
+                    #    In this case, _state.adding is False and we should reset link field
+                    if self._state.adding:
+                        # For new objects being created, sync parent PK from link field.
+                        # This preserves the behavior needed for test_issue_6755.
+                        setattr(self, parent._meta.pk.attname, link_field_val)
+                    else:
+                        # For existing objects (loaded from DB), if parent PK is None but
+                        # link field is not, this is likely a clone scenario where the user
+                        # reset the parent PK field. Reset link field to None to force INSERT.
+                        setattr(self, field.attname, None)
+                elif parent_pk_val is not None and link_field_val is not None and parent_pk_val != link_field_val:
+                    # Both are set but differ. Prefer link field value.
+                    setattr(self, parent._meta.pk.attname, link_field_val)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
