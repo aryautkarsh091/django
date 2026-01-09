@@ -12,7 +12,10 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
 
-from .models import Book, Bookmark, Department, Employee, TaggedItem
+from .models import (
+    Book, Bookmark, Department, Employee, ImpressionistArtist, Painting,
+    TaggedItem,
+)
 
 
 def select_by(dictlist, key, value):
@@ -297,6 +300,17 @@ class ListFiltersTests(TestCase):
         # Employees
         cls.john = Employee.objects.create(name='John Blue', department=cls.dev)
         cls.jack = Employee.objects.create(name='Jack Red', department=cls.design)
+
+        # Impressionist Artists (ordered by name in Meta.ordering)
+        cls.monet = ImpressionistArtist.objects.create(name='Monet')
+        cls.renoir = ImpressionistArtist.objects.create(name='Renoir')
+        cls.degas = ImpressionistArtist.objects.create(name='Degas')
+
+        # Paintings
+        cls.impression_sunrise = Painting.objects.create(title='Impression, Sunrise', artist=cls.monet)
+        cls.water_lilies = Painting.objects.create(title='Water Lilies', artist=cls.monet)
+        cls.dance_at_moulin = Painting.objects.create(title='Dance at Le Moulin de la Galette', artist=cls.renoir)
+        cls.the_ballet_class = Painting.objects.create(title='The Ballet Class', artist=cls.degas)
 
     def test_choicesfieldlistfilter_has_none_choice(self):
         """
@@ -740,6 +754,78 @@ class ListFiltersTests(TestCase):
         filterspec = changelist.get_filters(request)[0][5]
         expected = [(self.bob.pk, 'bob'), (self.lisa.pk, 'lisa')]
         self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_falls_back_to_model_meta(self):
+        """
+        RelatedFieldListFilter ordering falls back to model's Meta.ordering
+        when ModelAdmin.ordering is not defined.
+        """
+        class PaintingAdmin(ModelAdmin):
+            list_filter = ('artist',)
+
+        modeladmin = PaintingAdmin(Painting, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Artists should be ordered by name as defined in ImpressionistArtist.Meta.ordering
+        expected = [
+            (self.degas.pk, 'Degas'),
+            (self.monet.pk, 'Monet'),
+            (self.renoir.pk, 'Renoir'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_falls_back_to_model_meta(self):
+        """
+        RelatedOnlyFieldListFilter ordering falls back to model's Meta.ordering
+        when ModelAdmin.ordering is not defined.
+        """
+        class PaintingAdmin(ModelAdmin):
+            list_filter = (('artist', RelatedOnlyFieldListFilter),)
+
+        modeladmin = PaintingAdmin(Painting, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Artists should be ordered by name as defined in ImpressionistArtist.Meta.ordering
+        # All artists are present because they all have paintings
+        expected = [
+            (self.degas.pk, 'Degas'),
+            (self.monet.pk, 'Monet'),
+            (self.renoir.pk, 'Renoir'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_respects_modeladmin(self):
+        """
+        RelatedOnlyFieldListFilter respects ModelAdmin.ordering when defined.
+        """
+        class ImpressionistArtistAdmin(ModelAdmin):
+            ordering = ('-name',)
+
+        class PaintingAdmin(ModelAdmin):
+            list_filter = (('artist', RelatedOnlyFieldListFilter),)
+
+        site.register(ImpressionistArtist, ImpressionistArtistAdmin)
+        self.addCleanup(lambda: site.unregister(ImpressionistArtist))
+        modeladmin = PaintingAdmin(Painting, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Artists should be ordered by -name as defined in ImpressionistArtistAdmin.ordering
+        expected = [
+            (self.renoir.pk, 'Renoir'),
+            (self.monet.pk, 'Monet'),
+            (self.degas.pk, 'Degas'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
 
     def test_listfilter_genericrelation(self):
         django_bookmark = Bookmark.objects.create(url='https://www.djangoproject.com/')
