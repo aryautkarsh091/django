@@ -251,6 +251,37 @@ class ModelBackendTest(BaseModelBackendTest, TestCase):
         self.user.save()
         self.assertIsNone(authenticate(**self.user_credentials))
 
+    def test_authenticate_username_none(self):
+        """
+        No database query is made if username is None.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password='test'))
+
+    def test_authenticate_password_none(self):
+        """
+        No database query is made if password is None.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username='test', password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_none_credentials_no_hasher(self):
+        """
+        The password hasher is not run if username or password is None.
+        """
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username='test', password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username=None, password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
     @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithoutIsActiveField')
     def test_authenticate_user_without_is_active_field(self):
         """
