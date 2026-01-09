@@ -305,3 +305,23 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Test that batch_size parameter is capped by the max_batch_size
+        calculated by the database operations, similar to bulk_update().
+        """
+        from unittest.mock import patch
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 100)]
+
+        # Mock bulk_batch_size to return a smaller value
+        with patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=10
+        ):
+            # Request a batch_size of 50, but it should be capped at 10
+            with self.assertNumQueries(10):  # 100 objects / 10 batch_size = 10 queries
+                TwoFields.objects.bulk_create(objs, batch_size=50)
+
+        self.assertEqual(TwoFields.objects.count(), 100)
