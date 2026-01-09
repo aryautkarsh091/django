@@ -516,7 +516,6 @@ class TestStaticFilePermissions(CollectionTestCase):
         self.assertEqual(dir_mode, 0o765)
 
     @override_settings(
-        FILE_UPLOAD_PERMISSIONS=None,
         FILE_UPLOAD_DIRECTORY_PERMISSIONS=None,
     )
     def test_collect_static_files_default_permissions(self):
@@ -525,7 +524,7 @@ class TestStaticFilePermissions(CollectionTestCase):
         test_dir = os.path.join(settings.STATIC_ROOT, "subdir")
         file_mode = os.stat(test_file)[0] & 0o777
         dir_mode = os.stat(test_dir)[0] & 0o777
-        self.assertEqual(file_mode, 0o666 & ~self.umask)
+        self.assertEqual(file_mode, 0o644)
         self.assertEqual(dir_mode, 0o777 & ~self.umask)
 
     @override_settings(
