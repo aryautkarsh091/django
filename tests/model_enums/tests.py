@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,128 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Tests for using Choices in Django templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_choices_do_not_call_in_templates(self):
+        """Test that Choices classes have do_not_call_in_templates attribute."""
+        self.assertTrue(getattr(models.Choices, 'do_not_call_in_templates', False))
+        self.assertTrue(getattr(models.IntegerChoices, 'do_not_call_in_templates', False))
+        self.assertTrue(getattr(models.TextChoices, 'do_not_call_in_templates', False))
+
+    def test_integer_choices_comparison_in_template(self):
+        """Test that IntegerChoices can be compared in templates."""
+        # Create a context with a value that matches DIAMOND
+        c = Context({'suit_value': Suit.DIAMOND, 'Suit': Suit})
+
+        # Test equality comparison
+        t = self.engine.from_string('{% if suit_value == Suit.DIAMOND %}match{% endif %}')
+        self.assertEqual(t.render(c), 'match')
+
+        # Test inequality
+        t = self.engine.from_string('{% if suit_value != Suit.SPADE %}no match{% endif %}')
+        self.assertEqual(t.render(c), 'no match')
+
+    def test_text_choices_comparison_in_template(self):
+        """Test that TextChoices can be compared in templates."""
+        # Create a context with a value that matches FRESHMAN
+        c = Context({'year': YearInSchool.FRESHMAN, 'YearInSchool': YearInSchool})
+
+        # Test equality comparison
+        t = self.engine.from_string('{% if year == YearInSchool.FRESHMAN %}freshman{% endif %}')
+        self.assertEqual(t.render(c), 'freshman')
+
+        # Test inequality
+        t = self.engine.from_string('{% if year != YearInSchool.SENIOR %}not senior{% endif %}')
+        self.assertEqual(t.render(c), 'not senior')
+
+    def test_choices_member_access_in_template(self):
+        """Test that Choices members can be accessed in templates."""
+        c = Context({'YearInSchool': YearInSchool, 'Suit': Suit})
+
+        # Access member value
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.value }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Access member label
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+        # Access integer choice value
+        t = self.engine.from_string('{{ Suit.DIAMOND.value }}')
+        self.assertEqual(t.render(c), '1')
+
+    def test_choices_not_called_in_template(self):
+        """Test that Choices classes are not called when accessed in templates."""
+        c = Context({'YearInSchool': YearInSchool})
+
+        # If the class were called without arguments, it would raise TypeError
+        # But with do_not_call_in_templates, it should work
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        # Should render the string representation of the enum member
+        self.assertEqual(t.render(c), 'FR')
+
+    def test_choices_in_conditional_blocks(self):
+        """Test Choices in if/elif/else blocks."""
+        def test_with_value(year_value, expected_output):
+            c = Context({'year': year_value, 'YearInSchool': YearInSchool})
+            t = self.engine.from_string(
+                '{% if year == YearInSchool.FRESHMAN %}FR'
+                '{% elif year == YearInSchool.SOPHOMORE %}SO'
+                '{% elif year == YearInSchool.JUNIOR %}JR'
+                '{% elif year == YearInSchool.SENIOR %}SR'
+                '{% else %}OTHER{% endif %}'
+            )
+            self.assertEqual(t.render(c), expected_output)
+
+        test_with_value(YearInSchool.FRESHMAN, 'FR')
+        test_with_value(YearInSchool.SOPHOMORE, 'SO')
+        test_with_value(YearInSchool.JUNIOR, 'JR')
+        test_with_value(YearInSchool.SENIOR, 'SR')
+        test_with_value(YearInSchool.GRADUATE, 'OTHER')
+
+    def test_choices_with_model_instance_attribute(self):
+        """Test Choices comparison with model instance attributes."""
+        # Simulate a model instance with a choice field
+        class MockStudent:
+            def __init__(self, year_in_school):
+                self.year_in_school = year_in_school
+
+        student = MockStudent(YearInSchool.FRESHMAN)
+        c = Context({'student': student, 'YearInSchool': YearInSchool})
+
+        # Test the exact use case from the bug report
+        t = self.engine.from_string('{% if student.year_in_school == YearInSchool.FRESHMAN %}is freshman{% endif %}')
+        self.assertEqual(t.render(c), 'is freshman')
+
+        # Test with a different value
+        student.year_in_school = YearInSchool.SENIOR
+        t = self.engine.from_string('{% if student.year_in_school == YearInSchool.SENIOR %}is senior{% endif %}')
+        self.assertEqual(t.render(c), 'is senior')
+
+    def test_choices_properties_accessible(self):
+        """Test that Choices class properties are accessible in templates."""
+        c = Context({'YearInSchool': YearInSchool})
+
+        # Test accessing choices property
+        t = self.engine.from_string('{{ YearInSchool.choices|length }}')
+        self.assertEqual(t.render(c), '5')
+
+        # Test accessing names property
+        t = self.engine.from_string('{{ YearInSchool.names|length }}')
+        self.assertEqual(t.render(c), '5')
+
+        # Test accessing values property
+        t = self.engine.from_string('{{ YearInSchool.values|length }}')
+        self.assertEqual(t.render(c), '5')
+
+        # Test accessing labels property
+        t = self.engine.from_string('{{ YearInSchool.labels|length }}')
+        self.assertEqual(t.render(c), '5')
