@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Avg, Case, Count, DecimalField, F, IntegerField, Max, Q, StdDev, Sum,
+    Avg, Case, Count, DecimalField, F, IntegerField, Max, Min, Q, StdDev, Sum,
     Value, Variance, When,
 )
 from django.db.models.aggregates import Aggregate
@@ -1506,6 +1506,16 @@ class AggregationTests(TestCase):
         class DistinctAggregate(Aggregate):
             allow_distinct = True
         DistinctAggregate('foo', distinct=True)
+
+    def test_aggregates_allow_distinct(self):
+        """
+        Avg, Sum, Max, and Min should allow distinct.
+        """
+        # These should not raise any exceptions
+        Avg('foo', distinct=True)
+        Sum('foo', distinct=True)
+        Max('foo', distinct=True)
+        Min('foo', distinct=True)
 
 
 class JoinPromotionTests(TestCase):
