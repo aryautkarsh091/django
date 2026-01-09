@@ -3,7 +3,8 @@ from django.conf import settings
 from django.contrib.contenttypes import management as contenttypes_management
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
-from django.db import migrations, models
+from django.db import connection, migrations, models
+from django.db.migrations.state import ProjectState
 from django.test import TransactionTestCase, override_settings
 
 
@@ -64,3 +65,78 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+
+class MultiDBContentTypeOperationsTests(TransactionTestCase):
+    """
+    Test that RenameContentType operations correctly save to the specified database.
+
+    This is a regression test for the issue where content_type.save() was not
+    using the correct database alias, causing failures in multi-database setups.
+    """
+    available_apps = [
+        'contenttypes_tests',
+        'django.contrib.contenttypes',
+    ]
+    databases = {'default', 'other'}
+
+    def test_rename_content_type_uses_correct_database(self):
+        """
+        Test that RenameContentType._rename() saves to the correct database.
+
+        The save() call must include using=db parameter to ensure it writes
+        to the same database specified in the schema_editor.
+        """
+        # Create a ContentType in the 'other' database
+        ContentType.objects.using('other').create(
+            app_label='contenttypes_tests',
+            model='oldmodel'
+        )
+
+        # Create a mock schema editor for the 'other' database
+        class MockSchemaEditor:
+            def __init__(self, db_alias):
+                from django.db import connections
+                self.connection = connections[db_alias]
+
+        # Create the RenameContentType operation
+        operation = contenttypes_management.RenameContentType(
+            app_label='contenttypes_tests',
+            old_model='oldmodel',
+            new_model='newmodel'
+        )
+
+        # Create a mock apps registry
+        from django.apps import apps
+
+        # Execute the rename operation on the 'other' database
+        schema_editor = MockSchemaEditor('other')
+        operation._rename(apps, schema_editor, 'oldmodel', 'newmodel')
+
+        # Verify the ContentType was renamed in the 'other' database
+        self.assertFalse(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='oldmodel'
+            ).exists()
+        )
+        self.assertTrue(
+            ContentType.objects.using('other').filter(
+                app_label='contenttypes_tests',
+                model='newmodel'
+            ).exists()
+        )
+
+        # Verify it was NOT created in the 'default' database
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='oldmodel'
+            ).exists()
+        )
+        self.assertFalse(
+            ContentType.objects.using('default').filter(
+                app_label='contenttypes_tests',
+                model='newmodel'
+            ).exists()
+        )
