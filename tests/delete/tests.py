@@ -522,3 +522,20 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_fast_delete_instance_set_pk_none(self):
+        """
+        Fast deleting an instance should set its PK to None.
+        """
+        u = User.objects.create()
+        u.delete()
+        self.assertIsNone(u.pk)
+
+    def test_fast_delete_instance_set_pk_none_with_related(self):
+        """
+        Fast deleting an instance with an FK should also set its PK to None.
+        """
+        a = Avatar.objects.create(desc='test')
+        u = User.objects.create(avatar=a)
+        u.delete()
+        self.assertIsNone(u.pk)
