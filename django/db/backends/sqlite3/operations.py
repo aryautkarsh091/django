@@ -10,7 +10,7 @@ from django.db import DatabaseError, NotSupportedError, models
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.db.models.expressions import Col
 from django.utils import timezone
-from django.utils.dateparse import parse_date, parse_datetime, parse_time
+from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 from django.utils.duration import duration_microseconds
 from django.utils.functional import cached_property
 
@@ -271,6 +271,8 @@ class DatabaseOperations(BaseDatabaseOperations):
             converters.append(self.convert_timefield_value)
         elif internal_type == 'DecimalField':
             converters.append(self.get_decimalfield_converter(expression))
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
         elif internal_type in ('NullBooleanField', 'BooleanField'):
@@ -320,6 +322,17 @@ class DatabaseOperations(BaseDatabaseOperations):
 
     def convert_booleanfield_value(self, value, expression, connection):
         return bool(value) if value in (1, 0) else value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # Duration-only expressions on SQLite return strings from
+            # django_format_dtdelta (e.g., "5 days, 0:00:00") instead of integers.
+            # Integer values represent microseconds.
+            if not isinstance(value, int):
+                value = parse_duration(value)
+            else:
+                value = datetime.timedelta(0, 0, value)
+        return value
 
     def bulk_insert_sql(self, fields, placeholder_rows):
         return " UNION ALL ".join(
