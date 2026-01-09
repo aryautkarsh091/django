@@ -209,6 +209,58 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        """
+        call_command() should handle required mutually exclusive group options.
+        """
+        out = StringIO()
+        # Passing one of the group options as kwargs should work
+        management.call_command('mutually_exclusive_required', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_options_string_args(self):
+        """
+        String arguments with required mutually exclusive groups should also work.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive_required', '--shop=my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_optional_mutually_exclusive_group_options(self):
+        """
+        call_command() should handle optional (non-required) mutually exclusive groups.
+        """
+        out = StringIO()
+        # Calling without any of the mutually exclusive options should work
+        management.call_command('mutually_exclusive_optional', stdout=out)
+        self.assertIn('format=default', out.getvalue())
+
+        # Calling with one of the options should work
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', json_format=True, stdout=out)
+        self.assertIn('format=json', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive_optional', xml_format=True, stdout=out)
+        self.assertIn('format=xml', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_error(self):
+        """
+        call_command() should raise CommandError when none of the required
+        mutually exclusive group options are provided.
+        """
+        with self.assertRaises(CommandError) as cm:
+            management.call_command('mutually_exclusive_required', stdout=StringIO())
+        self.assertIn('one of the arguments --shop-id --shop is required', str(cm.exception))
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)
