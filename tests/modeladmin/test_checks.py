@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, ModelWithInstanceOnlyField, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,31 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_field_accessible_via_instance_only(self):
+        """
+        Regression test for #28490 follow-up.
+        Fields that are only accessible via instance (not model class),
+        like PositionField from django-positions, should not raise E108.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'position')
+
+        self.assertIsValid(TestModelAdmin, ModelWithInstanceOnlyField)
+
+    def test_many_to_many_field_via_get_field(self):
+        """
+        Verify that ManyToManyField still raises E109 even when
+        hasattr(model, item) is False, as long as get_field finds it.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'related_items')
+
+        self.assertIsInvalid(
+            TestModelAdmin, ModelWithInstanceOnlyField,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

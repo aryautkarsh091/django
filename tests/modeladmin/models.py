@@ -2,6 +2,23 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that only allows access via an instance, not the model class.
+    This mimics the behavior of fields like PositionField from django-positions.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError("This field is only accessible via an instance.")
+        return instance.__dict__.get(self.field.attname)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.attname] = value
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -52,3 +69,24 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class PositionField(models.IntegerField):
+    """
+    A custom field that mimics the behavior of django-positions PositionField.
+    It uses a descriptor that raises an exception when accessed on the model class.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
+class ModelWithInstanceOnlyField(models.Model):
+    """
+    Test model with a field that's only accessible via instance (not model class).
+    This reproduces the issue described in the bug report.
+    """
+    name = models.CharField(max_length=100)
+    position = PositionField(default=0)
+    # A ManyToManyField to test E109 still works correctly
+    related_items = models.ManyToManyField(User, related_name='related_items')
