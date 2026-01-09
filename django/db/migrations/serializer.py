@@ -120,9 +120,18 @@ class EnumSerializer(BaseSerializer):
     def serialize(self):
         enum_class = self.value.__class__
         module = enum_class.__module__
-        v_string, v_imports = serializer_factory(self.value.value).serialize()
-        imports = {'import %s' % module, *v_imports}
-        return "%s.%s(%s)" % (module, enum_class.__name__, v_string), imports
+        # For standard library enums (like re.RegexFlag) or Django internal enums,
+        # use the value-based serialization to maintain backwards compatibility
+        # and follow established patterns. For user-defined enums, use name-based
+        # serialization to support mutable values (e.g., translated strings).
+        if module in ('re', 'enum') or module.startswith('django.'):
+            v_string, v_imports = serializer_factory(self.value.value).serialize()
+            imports = {'import %s' % module, *v_imports}
+            return "%s.%s(%s)" % (module, enum_class.__name__, v_string), imports
+        else:
+            # User-defined enum: use name-based serialization
+            imports = {'import %s' % module}
+            return "%s.%s['%s']" % (module, enum_class.__name__, self.value.name), imports
 
 
 class FloatSerializer(BaseSimpleSerializer):
