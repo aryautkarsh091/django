@@ -563,6 +563,24 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # Ensure field removal from parent happens before child model creation
+                    # to avoid FieldError about clashing fields. This situation occurs when
+                    # a field is moved from a parent model to a child model in a single
+                    # migration step. Without this dependency, CreateModel for the child
+                    # would run before RemoveField from the parent, causing Django to
+                    # detect a field clash (e.g., "Local field 'title' in class 'Book'
+                    # clashes with field of the same name from base class 'Readable'").
+                    if (base_app_label, base_name.lower()) in self.old_model_keys:
+                        old_model_state = self.from_state.models.get((base_app_label, base_name.lower()))
+                        if old_model_state:
+                            for field_name in model_state.fields:
+                                if field_name in old_model_state.fields:
+                                    # Check if this field is being removed from the parent
+                                    new_base_state = self.to_state.models.get((base_app_label, base_name.lower()))
+                                    if new_base_state and field_name not in new_base_state.fields:
+                                        # The field exists in old parent but not new parent,
+                                        # so it's being removed. Add a dependency on its removal.
+                                        dependencies.append((base_app_label, base_name.lower(), field_name, False))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((

@@ -2454,3 +2454,72 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Removing a field from a base model and adding it to a child model
+        should result in RemoveField operation before CreateModel to avoid
+        FieldError.
+        """
+        # Before: Readable model with title field
+        readable_with_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # After: Readable without title, Book subclass with title
+        readable_without_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_title = ModelState('app', 'Book', [
+            ('readable_ptr', models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                auto_created=True,
+                parent_link=True,
+                primary_key=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([readable_with_title], [readable_without_title, book_with_title])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_create_model_with_multiple_fields_removed_from_base_model(self):
+        """
+        Removing multiple fields from a base model and adding them to a child
+        model should result in RemoveField operations before CreateModel.
+        """
+        # Before: Readable model with title and author fields
+        readable_with_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ])
+        # After: Readable without fields, Book subclass with fields
+        readable_without_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_fields = ModelState('app', 'Book', [
+            ('readable_ptr', models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                auto_created=True,
+                parent_link=True,
+                primary_key=True,
+            )),
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([readable_with_fields], [readable_without_fields, book_with_fields])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+        # Both RemoveField operations should come before CreateModel
+        for i, op in enumerate(changes['app'][0].operations):
+            if op.__class__.__name__ == 'CreateModel':
+                create_model_idx = i
+                break
+        self.assertEqual(create_model_idx, 2, "CreateModel should be the third operation")
