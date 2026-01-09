@@ -13,7 +13,7 @@ from django.forms.forms import BaseForm, DeclarativeFieldsMetaclass
 from django.forms.formsets import BaseFormSet, formset_factory
 from django.forms.utils import ErrorList
 from django.forms.widgets import (
-    HiddenInput, MultipleHiddenInput, SelectMultiple,
+    HiddenInput, MultipleHiddenInput, RadioSelect, SelectMultiple,
 )
 from django.utils.text import capfirst, get_text_list
 from django.utils.translation import gettext, gettext_lazy as _
@@ -1185,8 +1185,18 @@ class ModelChoiceField(ChoiceField):
                  required=True, widget=None, label=None, initial=None,
                  help_text='', to_field_name=None, limit_choices_to=None,
                  **kwargs):
+        # Determine if we should show an empty label
         if required and (initial is not None):
             self.empty_label = None
+        elif required and isinstance(widget, (type, RadioSelect)):
+            # Check if widget is RadioSelect class or instance
+            # RadioSelect has an inherent unfilled state, so no blank option needed
+            if isinstance(widget, type):
+                # widget is a class
+                self.empty_label = None if issubclass(widget, RadioSelect) else empty_label
+            else:
+                # widget is an instance
+                self.empty_label = None if isinstance(widget, RadioSelect) else empty_label
         else:
             self.empty_label = empty_label
 
