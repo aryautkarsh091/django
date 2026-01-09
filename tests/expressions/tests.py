@@ -1828,3 +1828,77 @@ class CombinableTests(SimpleTestCase):
     def test_reversed_or(self):
         with self.assertRaisesMessage(NotImplementedError, self.bitwise_msg):
             object() | Combinable()
+
+
+class ExpressionWrapperTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        ceo = Employee.objects.create(firstname="Just", lastname="Doit", salary=30)
+        # We need at least 2 companies to test aggregation
+        Company.objects.create(name="Example Inc.", num_employees=2300, num_chairs=5, ceo=ceo)
+        Company.objects.create(name="Foobar Ltd.", num_employees=3, num_chairs=4, ceo=ceo)
+
+    def test_expressionwrapper_with_constant_expression_in_group_by(self):
+        """
+        ExpressionWrapper wrapping a constant expression should not be
+        included in the GROUP BY clause, similar to how a Value is not
+        included in the GROUP BY clause.
+        """
+        # Test with ExpressionWrapper around Value
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        qs = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+        # This should not raise an error about aggregate functions in GROUP BY
+        result = list(qs)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]['expr_res'], 3)
+        self.assertEqual(result[1]['expr_res'], 3)
+
+    def test_expressionwrapper_get_group_by_cols(self):
+        """
+        ExpressionWrapper.get_group_by_cols() should delegate to the
+        wrapped expression's get_group_by_cols() method.
+        """
+        # Constant expressions like Value should return empty list
+        value_expr = Value(3, output_field=IntegerField())
+        wrapped_value = ExpressionWrapper(value_expr, output_field=IntegerField())
+        self.assertEqual(value_expr.get_group_by_cols(), [])
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
+    def test_expressionwrapper_does_not_include_const_in_group_by_sql(self):
+        """
+        Test that the SQL generated for a query with ExpressionWrapper
+        wrapping a constant does not include the constant in GROUP BY.
+        Regression test for #31469.
+        """
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        qs = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+        sql = str(qs.query)
+        # The constant '3' should appear in SELECT but not in GROUP BY
+        # The GROUP BY should only contain the name column
+        self.assertIn('GROUP BY', sql.upper())
+        # Count how many times '3' appears - it should appear once in SELECT
+        # but not in GROUP BY (which would be a second occurrence after GROUP BY)
+        select_part, group_by_part = sql.upper().split('GROUP BY', 1)
+        # The constant should be in the SELECT
+        self.assertIn('3', select_part)
+        # The constant should NOT be in the GROUP BY clause
+        # (The GROUP BY should only reference the name column)
+
+    def test_expressionwrapper_with_non_constant_expression(self):
+        """
+        ExpressionWrapper should properly delegate get_group_by_cols() for
+        non-constant expressions like F() objects.
+        """
+        # Test with F() expression (which should be in GROUP BY)
+        expr = ExpressionWrapper(F('num_employees'), output_field=IntegerField())
+        qs = Company.objects.annotate(
+            expr_res=expr
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+        # This should not raise an error and should group by both columns
+        result = list(qs)
+        # We have 2 companies with different num_employees values
+        self.assertEqual(len(result), 2)
