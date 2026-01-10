@@ -87,3 +87,23 @@ class DecimalFieldTests(TestCase):
         obj = Foo.objects.create(a='bar', d=Decimal('8.320'))
         obj.refresh_from_db()
         self.assertEqual(obj.d.compare_total(Decimal('8.320')), Decimal('0'))
+
+    def test_to_python_with_dict(self):
+        """
+        DecimalField.to_python() raises ValidationError, not TypeError, when
+        given a dict value.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number.'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'foo': 'bar'})
+
+    def test_to_python_with_set(self):
+        """
+        DecimalField.to_python() raises ValidationError, not TypeError, when
+        given a set value.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        msg = 'value must be a decimal number.'
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({1, 2})
