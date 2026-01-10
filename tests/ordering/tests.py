@@ -471,3 +471,47 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_expressions_in_meta_ordering_with_inheritance(self):
+        """
+        OrderBy expressions in Meta.ordering should work correctly when
+        the model is referenced through a foreign key in multi-table
+        inheritance scenarios. Regression test for the issue where
+        get_order_dir() was called on OrderBy objects.
+        """
+        author1 = Author.objects.create(name='Author A')
+        author2 = Author.objects.create(name='Author B')
+
+        # Create articles with the Article model that has OrderBy expressions in Meta.ordering
+        a1 = Article.objects.create(
+            headline='Article 1',
+            pub_date=datetime(2020, 1, 1),
+            author=author1,
+            second_author=author2
+        )
+        a2 = Article.objects.create(
+            headline='Article 2',
+            pub_date=datetime(2020, 1, 2),
+            author=author2,
+            second_author=author1
+        )
+
+        # Create Reference objects that reference OrderedByAuthorArticle
+        # which inherits from Article (which has OrderBy expressions in ordering)
+        r1 = Reference.objects.create(article_id=a1.pk)
+        r2 = Reference.objects.create(article_id=a2.pk)
+
+        # This should not crash. The bug was that when processing
+        # Reference.objects.all(), it would try to apply the related
+        # model's (OrderedByAuthorArticle -> Article) Meta.ordering,
+        # which contains OrderBy expressions, and would fail when
+        # get_order_dir() tried to treat them as strings.
+        reference_list = list(Reference.objects.all())
+        self.assertEqual(len(reference_list), 2)
+
+        # Also verify that reversed() works correctly with expressions in Meta.ordering
+        reference_list_reversed = list(Reference.objects.all().reverse())
+        self.assertEqual(len(reference_list_reversed), 2)
+        # The order should be reversed
+        self.assertEqual(reference_list_reversed[0].pk, reference_list[1].pk)
+        self.assertEqual(reference_list_reversed[1].pk, reference_list[0].pk)

@@ -704,6 +704,14 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Handle OrderBy expressions directly
+        if hasattr(name, 'resolve_expression'):
+            if not isinstance(name, OrderBy):
+                name = name.asc()
+            # Validate the expression and return it directly
+            # It will be compiled later in the SQL generation
+            return [(name, False)]
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
