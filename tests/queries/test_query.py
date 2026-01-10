@@ -113,3 +113,45 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        Query.resolve_lookup_value() should preserve the input iterable type.
+        This is important for field types like PickledField that need exact
+        type matching for queries.
+        """
+        query = Query(Author)
+        # Test with list input
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, input_list)
+
+    def test_resolve_lookup_value_preserves_tuple_type(self):
+        """
+        Query.resolve_lookup_value() should preserve the input iterable type.
+        """
+        query = Query(Author)
+        # Test with tuple input
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(
+            input_tuple, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, input_tuple)
+
+    def test_resolve_lookup_value_with_expressions_in_list(self):
+        """
+        Query.resolve_lookup_value() should preserve list type even when
+        resolving F expressions (regression test for #30687).
+        """
+        query = Query(Author)
+        # Test with list containing F expression
+        input_list = [F('num'), 2, 3]
+        result = query.resolve_lookup_value(
+            input_list, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
