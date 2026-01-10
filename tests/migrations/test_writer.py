@@ -35,6 +35,12 @@ class Money(decimal.Decimal):
         )
 
 
+class TranslatedEnum(enum.Enum):
+    """Enum with translated values for testing."""
+    GOOD = _('Good')
+    BAD = _('Bad')
+
+
 class TestModel1:
     def upload_to(self):
         return '/somewhere/dynamic/'
@@ -267,15 +273,15 @@ class WriterTests(SimpleTestCase):
 
         self.assertSerializedResultEqual(
             TextEnum.A,
-            ("migrations.test_writer.TextEnum('a-value')", {'import migrations.test_writer'})
+            ("migrations.test_writer.TextEnum['A']", {'import migrations.test_writer'})
         )
         self.assertSerializedResultEqual(
             BinaryEnum.A,
-            ("migrations.test_writer.BinaryEnum(b'a-value')", {'import migrations.test_writer'})
+            ("migrations.test_writer.BinaryEnum['A']", {'import migrations.test_writer'})
         )
         self.assertSerializedResultEqual(
             IntEnum.B,
-            ("migrations.test_writer.IntEnum(2)", {'import migrations.test_writer'})
+            ("migrations.test_writer.IntEnum['B']", {'import migrations.test_writer'})
         )
 
         field = models.CharField(default=TextEnum.B, choices=[(m.value, m) for m in TextEnum])
@@ -283,28 +289,53 @@ class WriterTests(SimpleTestCase):
         self.assertEqual(
             string,
             "models.CharField(choices=["
-            "('a-value', migrations.test_writer.TextEnum('a-value')), "
-            "('value-b', migrations.test_writer.TextEnum('value-b'))], "
-            "default=migrations.test_writer.TextEnum('value-b'))"
+            "('a-value', migrations.test_writer.TextEnum['A']), "
+            "('value-b', migrations.test_writer.TextEnum['B'])], "
+            "default=migrations.test_writer.TextEnum['B'])"
         )
         field = models.CharField(default=BinaryEnum.B, choices=[(m.value, m) for m in BinaryEnum])
         string = MigrationWriter.serialize(field)[0]
         self.assertEqual(
             string,
             "models.CharField(choices=["
-            "(b'a-value', migrations.test_writer.BinaryEnum(b'a-value')), "
-            "(b'value-b', migrations.test_writer.BinaryEnum(b'value-b'))], "
-            "default=migrations.test_writer.BinaryEnum(b'value-b'))"
+            "(b'a-value', migrations.test_writer.BinaryEnum['A']), "
+            "(b'value-b', migrations.test_writer.BinaryEnum['B'])], "
+            "default=migrations.test_writer.BinaryEnum['B'])"
         )
         field = models.IntegerField(default=IntEnum.A, choices=[(m.value, m) for m in IntEnum])
         string = MigrationWriter.serialize(field)[0]
         self.assertEqual(
             string,
             "models.IntegerField(choices=["
-            "(1, migrations.test_writer.IntEnum(1)), "
-            "(2, migrations.test_writer.IntEnum(2))], "
-            "default=migrations.test_writer.IntEnum(1))"
+            "(1, migrations.test_writer.IntEnum['A']), "
+            "(2, migrations.test_writer.IntEnum['B'])], "
+            "default=migrations.test_writer.IntEnum['A'])"
         )
+
+    def test_serialize_enums_with_translated_values(self):
+        """
+        Test that enum members with translated values are serialized using
+        their name (not value) to avoid issues when translations change.
+        """
+        # Serialize an enum member
+        self.assertSerializedResultEqual(
+            TranslatedEnum.GOOD,
+            ("migrations.test_writer.TranslatedEnum['GOOD']", {'import migrations.test_writer'})
+        )
+        self.assertSerializedResultEqual(
+            TranslatedEnum.BAD,
+            ("migrations.test_writer.TranslatedEnum['BAD']", {'import migrations.test_writer'})
+        )
+
+        # Verify it works with a field default
+        field = models.CharField(default=TranslatedEnum.GOOD, max_length=128)
+        string = MigrationWriter.serialize(field)[0]
+        self.assertIn("default=migrations.test_writer.TranslatedEnum['GOOD']", string)
+
+        # Verify the serialized form can be deserialized
+        result = self.serialize_round_trip(TranslatedEnum.GOOD)
+        self.assertEqual(result, TranslatedEnum.GOOD)
+        self.assertEqual(result.name, 'GOOD')
 
     def test_serialize_choices(self):
         class TextChoices(models.TextChoices):
@@ -454,7 +485,7 @@ class WriterTests(SimpleTestCase):
         # Test a string regex with flag
         validator = RegexValidator(r'^[0-9]+$', flags=re.S)
         string = MigrationWriter.serialize(validator)[0]
-        self.assertEqual(string, "django.core.validators.RegexValidator('^[0-9]+$', flags=re.RegexFlag(16))")
+        self.assertEqual(string, "django.core.validators.RegexValidator('^[0-9]+$', flags=re.RegexFlag['DOTALL'])")
         self.serialize_round_trip(validator)
 
         # Test message and code
