@@ -1007,13 +1007,64 @@ class OtherModelTests(SimpleTestCase):
         self.assertEqual(ShippingMethod.check(), [])
 
     def test_missing_parent_link(self):
-        msg = 'Add parent_link=True to invalid_models_tests.ParkingLot.parent.'
-        with self.assertRaisesMessage(ImproperlyConfigured, msg):
-            class Place(models.Model):
-                pass
+        """
+        Test that when a child model has a OneToOneField to the parent without
+        parent_link=True, Django auto-creates the parent link field.
+        """
+        class Place(models.Model):
+            pass
 
-            class ParkingLot(Place):
-                parent = models.OneToOneField(Place, models.CASCADE)
+        class ParkingLot(Place):
+            parent = models.OneToOneField(Place, models.CASCADE)
+
+        # Django should auto-create the place_ptr field as the parent link
+        self.assertIsNotNone(ParkingLot._meta.pk)
+        self.assertEqual(ParkingLot._meta.pk.name, 'place_ptr')
+        # The 'parent' field should exist as a regular OneToOneField
+        parent_field = ParkingLot._meta.get_field('parent')
+        self.assertFalse(parent_field.remote_field.parent_link)
+
+    def test_multiple_onetoone_with_explicit_parent_link(self):
+        """
+        Test that multiple OneToOneFields to the parent work correctly when
+        one has parent_link=True explicitly set.
+        """
+        class Document(models.Model):
+            pass
+
+        # Test with parent_link field declared first
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking_origin1',
+                on_delete=models.PROTECT
+            )
+
+        self.assertEqual(Picking1._meta.pk.name, 'document_ptr')
+        self.assertTrue(Picking1._meta.pk.remote_field.parent_link)
+
+        # Test with parent_link field declared second
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking_origin2',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        self.assertEqual(Picking2._meta.pk.name, 'document_ptr')
+        self.assertTrue(Picking2._meta.pk.remote_field.parent_link)
 
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
