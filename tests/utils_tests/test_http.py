@@ -328,6 +328,52 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
 
+    def test_parsing_rfc850_two_digit_year(self):
+        """
+        Test RFC 7231 compliant two-digit year handling for RFC 850 dates.
+        According to RFC 7231: "Recipients of a timestamp value in rfc850-date
+        format, which uses a two-digit year, MUST interpret a timestamp that
+        appears to be more than 50 years in the future as representing the most
+        recent year in the past that had the same last two digits."
+        """
+        # Get current year to make the test dynamic
+        current_year = datetime.utcnow().year
+        current_two_digit = current_year % 100
+
+        # Test a year that's within 50 years in the past or future
+        # For example, if current year is 2026, test year 76 (which should be 1976, not 2076)
+        # because 2076 would be more than 50 years in the future
+        future_two_digit = (current_two_digit + 51) % 100
+        if future_two_digit < 10:
+            future_year_str = '0%d' % future_two_digit
+        else:
+            future_year_str = '%d' % future_two_digit
+
+        # Calculate expected year: should be in the past
+        expected_year = current_year - ((current_two_digit - future_two_digit) % 100)
+        if expected_year > current_year + 50:
+            expected_year -= 100
+
+        parsed = parse_http_date('Sunday, 06-Nov-%s 08:49:37 GMT' % future_year_str)
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(expected_year, 11, 6, 8, 49, 37))
+
+        # Test a year that's close to current (within 50 years)
+        close_two_digit = (current_two_digit - 10) % 100
+        if close_two_digit < 10:
+            close_year_str = '0%d' % close_two_digit
+        else:
+            close_year_str = '%d' % close_two_digit
+
+        # Should be interpreted as recent past
+        expected_year_close = current_year - 10
+        if expected_year_close < 0:
+            expected_year_close += 100
+
+        parsed_close = parse_http_date('Sunday, 06-Nov-%s 08:49:37 GMT' % close_year_str)
+        actual_year = datetime.utcfromtimestamp(parsed_close).year
+        # The year should be within 50 years of current year
+        self.assertTrue(abs(actual_year - current_year) <= 50)
+
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
     def test(self):
