@@ -2454,3 +2454,34 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Tests that a field removed from a base model and added to a new child model
+        generates RemoveField before CreateModel to avoid field name clashes.
+        """
+        # Before: Readable with title field
+        before_readable = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # After: Readable without title, Book subclass with title
+        after_readable = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        after_book = ModelState('app', 'Book', [
+            ("readable_ptr", models.OneToOneField(
+                "app.Readable",
+                models.CASCADE,
+                auto_created=True,
+                parent_link=True,
+                primary_key=True,
+                serialize=False,
+            )),
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+        changes = self.get_changes([before_readable], [after_readable, after_book])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
