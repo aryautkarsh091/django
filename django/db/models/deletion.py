@@ -1,9 +1,10 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
 from django.db import IntegrityError, connections, transaction
 from django.db.models import signals, sql
+from django.db.models.query_utils import Q
 
 
 class ProtectedError(IntegrityError):
@@ -257,6 +258,80 @@ class Collector:
             **{"%s__in" % related.field.name: objs}
         )
 
+    def _group_fast_deletes(self):
+        """
+        Group fast_deletes by model to enable combining multiple DELETE
+        queries for the same table.
+        Returns a dict mapping models to lists of querysets.
+        """
+        grouped = defaultdict(list)
+        for qs in self.fast_deletes:
+            model = qs.model
+            grouped[model].append(qs)
+        return grouped
+
+    def _combine_fast_delete_queries(self, model, querysets):
+        """
+        Combine multiple DELETE queries for the same model into a single query
+        using OR conditions when possible.
+        Returns the number of deleted objects.
+        """
+        if not querysets:
+            return 0
+
+        if len(querysets) == 1:
+            # Single queryset, execute directly
+            return querysets[0]._raw_delete(using=self.using)
+
+        # Try to combine queries by extracting their WHERE conditions
+        # and creating a single query with OR conditions
+        base_qs = model._base_manager.using(self.using)
+        combined_q = None
+
+        can_combine = True
+        for qs in querysets:
+            # Check if this is a simple filter that can be combined
+            if not hasattr(qs, 'query') or not qs.query.where:
+                can_combine = False
+                break
+
+            # Extract the Q object from the WHERE clause
+            where = qs.query.where
+            if hasattr(where, 'children') and len(where.children) == 1:
+                child = where.children[0]
+                # Build a Q object from the lookup
+                if hasattr(child, 'lhs') and hasattr(child, 'rhs'):
+                    lhs = child.lhs
+                    if hasattr(lhs, 'target') and hasattr(lhs.target, 'attname'):
+                        field_name = lhs.target.attname
+                        lookup_name = child.lookup_name
+                        lookup_key = f"{field_name}__{lookup_name}"
+                        q_obj = Q(**{lookup_key: child.rhs})
+                        if combined_q is None:
+                            combined_q = q_obj
+                        else:
+                            combined_q |= q_obj
+                    else:
+                        can_combine = False
+                        break
+                else:
+                    can_combine = False
+                    break
+            else:
+                can_combine = False
+                break
+
+        if can_combine and combined_q is not None:
+            # Execute combined query
+            combined_qs = base_qs.filter(combined_q)
+            return combined_qs._raw_delete(using=self.using)
+        else:
+            # Fall back to executing queries individually
+            count = 0
+            for qs in querysets:
+                count += qs._raw_delete(using=self.using)
+            return count
+
     def instances_with_model(self):
         for model, instances in self.data.items():
             for obj in instances:
@@ -309,10 +384,11 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+            # fast deletes - group by model and combine queries
+            grouped_deletes = self._group_fast_deletes()
+            for model, querysets in grouped_deletes.items():
+                count = self._combine_fast_delete_queries(model, querysets)
+                deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
