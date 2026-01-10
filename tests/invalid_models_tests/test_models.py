@@ -917,6 +917,63 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_pointing_to_lookup_not_transform(self):
+        """
+        Ordering should allow lookups, not just transforms.
+        The isnull lookup is valid for ordering even though it's not a transform.
+        """
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        # isnull is a valid lookup, so this should not raise an error
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_pointing_to_related_field_with_isnull(self):
+        """
+        Test that isnull lookup works on a simple related field in ordering.
+        """
+        class Parent(models.Model):
+            field = models.CharField(max_length=100, null=True)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__field__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_pointing_to_invalid_lookup_still_fails(self):
+        """
+        Ensure that invalid lookups are still properly rejected in ordering.
+        """
+        class Parent(models.Model):
+            field = models.CharField(max_length=100)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__field__invalid_lookup',)
+
+        self.assertEqual(Child.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'parent__field__invalid_lookup'.",
+                obj=Child,
+                id='models.E015',
+            ),
+        ])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
