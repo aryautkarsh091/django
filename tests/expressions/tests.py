@@ -99,6 +99,21 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expression_wrapper_with_constant_not_in_group_by(self):
+        """
+        ExpressionWrapper around constant expressions (e.g. Value) should not
+        be included in GROUP BY clause.
+        """
+        # This should work without raising a ProgrammingError on PostgreSQL
+        result = Company.objects.annotate(
+            const=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('const', 'name').annotate(sum=Sum('num_employees'))
+        # Verify the query executes successfully
+        self.assertEqual(len(result), 3)
+        # Verify that all results have const=3
+        for row in result:
+            self.assertEqual(row['const'], 3)
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater
@@ -1079,6 +1094,29 @@ class SimpleExpressionTests(SimpleTestCase):
         self.assertNotEqual(
             hash(Expression(TestModel._meta.get_field('field'))),
             hash(Expression(TestModel._meta.get_field('other_field'))),
+        )
+
+    def test_expression_wrapper_delegates_get_group_by_cols(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols to the wrapped
+        expression. This ensures that constant expressions (like Value) are
+        not incorrectly included in GROUP BY clauses.
+        """
+        # Value returns empty list for get_group_by_cols
+        value = Value(3, output_field=IntegerField())
+        self.assertEqual(value.get_group_by_cols(), [])
+
+        # ExpressionWrapper wrapping Value should also return empty list
+        wrapped_value = ExpressionWrapper(value, output_field=IntegerField())
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
+        # ExpressionWrapper wrapping another expression should delegate properly
+        expr = Expression(output_field=IntegerField())
+        wrapped_expr = ExpressionWrapper(expr, output_field=IntegerField())
+        # Both should return the same result from get_group_by_cols
+        self.assertEqual(
+            wrapped_expr.get_group_by_cols(),
+            expr.get_group_by_cols()
         )
 
 
