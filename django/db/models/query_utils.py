@@ -136,7 +136,29 @@ class DeferredAttribute:
                 instance.refresh_from_db(fields=[field_name])
                 val = getattr(instance, field_name)
             data[field_name] = val
-        return data[field_name]
+        return self._convert_value(data[field_name])
+
+    def __set__(self, instance, value):
+        """
+        Set the field value on the instance. Convert Choices enum instances
+        to their base types to ensure consistency.
+        """
+        instance.__dict__[self.field.attname] = self._convert_value(value)
+
+    def _convert_value(self, value):
+        """
+        Convert the value to its Python type. This ensures that Choices enum
+        instances are converted to their base types (str, int, etc.) rather
+        than being returned as enum instances.
+        """
+        # Import here to avoid circular imports
+        from django.db.models.enums import Choices
+
+        # If the value is a Choices enum instance, extract its base value.
+        # This ensures that TextChoices return str, IntegerChoices return int, etc.
+        if isinstance(value, Choices):
+            return value.value
+        return value
 
     def _check_parent_chain(self, instance):
         """

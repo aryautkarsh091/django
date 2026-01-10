@@ -154,6 +154,36 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_choice_enum_returns_int_value(self):
+        """
+        IntegerChoices enum values should be converted to int, not remain as enum instances.
+        This ensures consistent behavior whether the instance is created or retrieved from DB.
+        """
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            HIGH = 2, 'High'
+
+        # Test with unsaved instance
+        i1 = self.model(value=Priority.LOW)
+        self.assertIsInstance(i1.value, int)
+        self.assertEqual(type(i1.value), int)
+        self.assertEqual(int(i1.value), 1)
+        self.assertEqual(i1.value, 1)
+
+        # Test with saved instance (before refresh)
+        i2 = self.model.objects.create(value=Priority.HIGH)
+        self.assertIsInstance(i2.value, int)
+        self.assertEqual(type(i2.value), int)
+        self.assertEqual(int(i2.value), 2)
+        self.assertEqual(i2.value, 2)
+
+        # Test with retrieved instance
+        i2.refresh_from_db()
+        self.assertIsInstance(i2.value, int)
+        self.assertEqual(type(i2.value), int)
+        self.assertEqual(int(i2.value), 2)
+        self.assertEqual(i2.value, 2)
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel
