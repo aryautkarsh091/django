@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, Song, TestModelWithDescriptorM2M, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,45 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_descriptor_field(self):
+        """
+        Test that fields accessible only via instance (not via class due to
+        descriptor behavior) are properly validated. This addresses a bug where
+        hasattr(model, field_name) returning False would cause an incorrect
+        admin.E108 error, even though the field exists and can be retrieved
+        via model._meta.get_field(field_name).
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_field')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_none_returning_descriptor(self):
+        """
+        Test that fields with descriptors that return None (bug #28490) don't
+        incorrectly raise admin.E108. The field should be recognized as valid
+        since it exists in model._meta.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_none_field')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_m2m_field_with_descriptor_raises_e109(self):
+        """
+        Test that ManyToManyField with a descriptor that raises AttributeError
+        (hasattr returns False) still correctly raises admin.E109 error.
+        The fix should try get_field first, find the M2M field, and raise E109.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_m2m')
+
+        self.assertIsInvalid(
+            TestModelAdmin, TestModelWithDescriptorM2M,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):
