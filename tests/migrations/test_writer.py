@@ -61,6 +61,25 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    """Test class for inner class field serialization."""
+    class InnerCharField(models.CharField):
+        """Custom CharField defined as an inner class."""
+        pass
+
+    class InnerTextFieldWithDefaults(models.TextField):
+        """Custom TextField with custom deconstruct."""
+        def __init__(self, *args, custom_kwarg=None, **kwargs):
+            self.custom_kwarg = custom_kwarg
+            super().__init__(*args, **kwargs)
+
+        def deconstruct(self):
+            name, path, args, kwargs = super().deconstruct()
+            if self.custom_kwarg is not None:
+                kwargs['custom_kwarg'] = self.custom_kwarg
+            return name, path, args, kwargs
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -448,6 +467,38 @@ class WriterTests(SimpleTestCase):
         self.assertSerializedResultEqual(
             models.TextField(null=True, blank=True),
             ("models.TextField(blank=True, null=True)", {'from django.db import models'})
+        )
+
+    def test_serialize_inner_class_field(self):
+        """Test serialization of field classes defined as inner classes."""
+        # Test basic inner class field
+        field = OuterClass.InnerCharField(max_length=20)
+        self.assertSerializedResultEqual(
+            field,
+            (
+                "migrations.test_writer.OuterClass.InnerCharField(max_length=20)",
+                {"import migrations.test_writer"}
+            )
+        )
+        # Ensure round-trip works
+        self.assertSerializedFieldEqual(field)
+
+        # Test inner class field with custom kwargs
+        field_with_custom = OuterClass.InnerTextFieldWithDefaults(custom_kwarg='test_value')
+        serialized_string, imports = MigrationWriter.serialize(field_with_custom)
+        self.assertIn("migrations.test_writer.OuterClass.InnerTextFieldWithDefaults", serialized_string)
+        self.assertIn("custom_kwarg='test_value'", serialized_string)
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_serialize_inner_class_type(self):
+        """Test serialization of inner class types (not instances)."""
+        # Test serialization of the class itself (as a type reference)
+        self.assertSerializedResultEqual(
+            OuterClass.InnerCharField,
+            (
+                "migrations.test_writer.OuterClass.InnerCharField",
+                {"import migrations.test_writer"}
+            )
         )
 
     def test_serialize_settings(self):
