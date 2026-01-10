@@ -2245,6 +2245,93 @@ class SchemaTests(TransactionTestCase):
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
 
+    def test_remove_index_together_when_unique_together_exists(self):
+        """
+        Tests removing index_together constraint when the same fields have
+        a unique_together constraint. Regression test for #27910.
+        """
+        # Create a model with both unique_together and index_together on same fields
+        with connection.schema_editor() as editor:
+            editor.create_model(UniqueTest)
+
+        # Add index_together on the same fields as unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(UniqueTest, [], [('year', 'slug')])
+
+        # Verify both constraints exist
+        constraints = self.get_constraints(UniqueTest._meta.db_table)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['index'] and not details['unique']
+        ]
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 1, "Should have one regular index")
+        self.assertEqual(len(unique_constraints), 1, "Should have one unique constraint")
+
+        # Now remove the index_together - this should work without error
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(UniqueTest, [('year', 'slug')], [])
+
+        # Verify only the unique constraint remains
+        constraints = self.get_constraints(UniqueTest._meta.db_table)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['index'] and not details['unique']
+        ]
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 0, "Regular index should be removed")
+        self.assertEqual(len(unique_constraints), 1, "Unique constraint should remain")
+
+    def test_remove_unique_together_when_index_together_exists(self):
+        """
+        Tests removing unique_together constraint when the same fields have
+        an index_together constraint. Verifies that unique constraint deletion
+        still works correctly.
+        """
+        # Create a model with both unique_together and index_together on same fields
+        with connection.schema_editor() as editor:
+            editor.create_model(UniqueTest)
+
+        # Add index_together on the same fields as unique_together
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(UniqueTest, [], [('year', 'slug')])
+
+        # Verify both constraints exist
+        constraints = self.get_constraints(UniqueTest._meta.db_table)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['index'] and not details['unique']
+        ]
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 1, "Should have one regular index")
+        self.assertEqual(len(unique_constraints), 1, "Should have one unique constraint")
+
+        # Now remove the unique_together - this should work without error
+        with connection.schema_editor() as editor:
+            editor.alter_unique_together(UniqueTest, [('year', 'slug')], [])
+
+        # Verify only the regular index remains
+        constraints = self.get_constraints(UniqueTest._meta.db_table)
+        index_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['index'] and not details['unique']
+        ]
+        unique_constraints = [
+            name for name, details in constraints.items()
+            if details['columns'] == ['year', 'slug'] and details['unique']
+        ]
+        self.assertEqual(len(index_constraints), 1, "Regular index should remain")
+        self.assertEqual(len(unique_constraints), 0, "Unique constraint should be removed")
+
     @isolate_apps('schema')
     def test_db_table(self):
         """
