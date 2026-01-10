@@ -226,6 +226,38 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_with_none_credentials(self):
+        """
+        ModelBackend.authenticate() returns None if username or password is
+        None without making a database query or running the password hasher.
+        """
+        backend = ModelBackend()
+
+        # Test with username=None and password=None
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password=None))
+
+        # Test with username=None and a password
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+        # Test with a username and password=None
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username='test', password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_with_none_credentials_doesnt_run_hasher(self):
+        """
+        The password hasher isn't run when username or password is None.
+        """
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        authenticate(username='test', password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
