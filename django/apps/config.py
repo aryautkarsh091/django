@@ -28,7 +28,7 @@ class AppConfig:
         # Last component of the Python path to the application e.g. 'admin'.
         # This value must be unique across a Django project.
         if not hasattr(self, 'label'):
-            self.label = app_name.rpartition(".")[2]
+            self.label = app_name.rpartition(".")[2].lower()
 
         # Human-readable name for the application e.g. "Admin".
         if not hasattr(self, 'verbose_name'):
