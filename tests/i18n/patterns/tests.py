@@ -163,6 +163,27 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_with_optional_named_groups(self):
+        """
+        Test that translate_url() handles URL patterns with optional named groups correctly.
+        When an optional named group is not present in the URL, it should not cause
+        incorrect URL generation (e.g., generating /optional/1/None/ instead of /optional/1/).
+        """
+        with translation.override('en'):
+            # Test URL with only required parameter (optional parameter missing)
+            # This should work without generating /en/optional/1/None/
+            result = translate_url('/en/optional/1/', 'nl')
+            # The URL should either translate correctly or return the original
+            # The important thing is it should NOT create an incorrect URL with "None"
+            self.assertNotIn('None', result)
+            self.assertIn('optioneel', result)  # Verify it was translated
+
+        with translation.override('nl'):
+            # Test reverse translation
+            result = translate_url('/nl/optioneel/1/', 'en')
+            self.assertNotIn('None', result)
+            self.assertIn('optional', result)
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
