@@ -1130,3 +1130,34 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_array_checked_state(self):
+        """
+        Test that CheckboxInput widgets in SplitArrayWidget maintain correct
+        checked state. Previously, once a True value was encountered, all
+        subsequent checkboxes would be checked due to attrs dict mutation.
+        Regression test for the issue where CheckboxInput.get_context()
+        modifies the attrs dict passed to it.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        # Test without id attribute
+        context = widget.get_context('field', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify the correct checkboxes are checked
+        self.assertTrue(subwidgets[0]['attrs'].get('checked', False))
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs'].get('checked', False))
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
+
+        # Test with id attribute
+        context = widget.get_context('field', [True, False, True, False, False], attrs={'id': 'test_id'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify the correct checkboxes are checked
+        self.assertTrue(subwidgets[0]['attrs'].get('checked', False))
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs'].get('checked', False))
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
