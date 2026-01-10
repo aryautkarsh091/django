@@ -1484,16 +1484,25 @@ This value mirrors the functionality and caveats of the
 ``FILE_UPLOAD_PERMISSIONS``
 ---------------------------
 
-Default: ``None``
+Default: ``0o644``
 
-The numeric mode (i.e. ``0o644``) to set newly uploaded files to. For
-more information about what these modes mean, see the documentation for
-:func:`os.chmod`.
+The numeric mode to set newly uploaded files to. For more information about
+what these modes mean, see the documentation for :func:`os.chmod`.
 
-If this isn't given or is ``None``, you'll get operating-system
-dependent behavior. On most platforms, temporary files will have a mode
-of ``0o600``, and files saved from memory will be saved using the
-system's standard umask.
+If this is set to ``None``, you'll get operating-system dependent behavior.
+On most platforms, temporary files will have a mode of ``0o600``, and files
+saved from memory will be saved using the system's standard umask.
+
+.. warning::
+
+    **Always set ``FILE_UPLOAD_PERMISSIONS`` explicitly to ensure consistent
+    file permissions.**
+
+    If ``FILE_UPLOAD_PERMISSIONS`` is not set (or is set to ``None``), uploaded
+    file permissions will be inconsistent depending on whether the uploaded file
+    is saved in memory or in a temporary file on disk. In-memory files will
+    typically have permissions of ``0o644``, while temporary files will have
+    permissions of ``0o600``.
 
 For security reasons, these permissions aren't applied to the temporary files
 that are stored in :setting:`FILE_UPLOAD_TEMP_DIR`.

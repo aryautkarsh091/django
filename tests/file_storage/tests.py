@@ -892,6 +892,13 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
+    def test_file_upload_default_permissions_0o644(self):
+        """The default FILE_UPLOAD_PERMISSIONS is 0o644."""
+        self.storage = FileSystemStorage(self.storage_dir)
+        name = self.storage.save("the_file", ContentFile("data"))
+        actual_mode = os.stat(self.storage.path(name))[0] & 0o777
+        self.assertEqual(actual_mode, 0o644)
+
     @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
