@@ -1040,6 +1040,69 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_concurrent_clear(self):
+        """
+        Test that _cull handles the case when cache_key_culling_sql()
+        returns no results, which can happen in race conditions (#31327).
+
+        This simulates the scenario where cache_key_culling_sql() returns
+        None, which could happen if:
+        - Another process clears the cache between COUNT and culling query
+        - The cache entries are deleted by concurrent operations
+        - Database replication lag causes inconsistent results
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.db import router, connections
+        from django.utils import timezone
+
+        # Create a cache with low max entries to trigger culling
+        test_cache = DatabaseCache('test cache table', {
+            'OPTIONS': {'MAX_ENTRIES': 5, 'CULL_FREQUENCY': 2}
+        })
+
+        # Add enough entries to trigger the need for culling
+        for i in range(6):
+            test_cache.set('key%d' % i, 'value%d' % i)
+
+        # Simulate the race condition by mocking fetchone to return None
+        db = router.db_for_write(test_cache.cache_model_class)
+        connection = connections[db]
+
+        with connection.cursor() as cursor:
+            # Get the current time
+            now = timezone.now()
+            now = now.replace(microsecond=0)
+
+            # Mock fetchone to return None on the culling query
+            original_fetchone = cursor.fetchone
+            call_count = [0]
+
+            def mock_fetchone():
+                call_count[0] += 1
+                # Return None on the cache_key_culling_sql query (3rd call)
+                # 1st call: SELECT COUNT(*)
+                # 2nd call: SELECT COUNT(*) after DELETE
+                # 3rd call: cache_key_culling_sql
+                if call_count[0] == 3:
+                    return None
+                return original_fetchone()
+
+            cursor.fetchone = mock_fetchone
+
+            # Call _cull which should handle None result gracefully
+            try:
+                test_cache._cull(db, cursor, now)
+            except TypeError as e:
+                if "'NoneType' object is not subscriptable" in str(e):
+                    self.fail("_cull should handle None result from fetchone()")
+                raise
+            finally:
+                cursor.fetchone = original_fetchone
+
+        # The cache should still function properly after the race condition
+        test_cache.set('final_key', 'final_value')
+        self.assertEqual(test_cache.get('final_key'), 'final_value')
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
