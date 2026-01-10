@@ -14,7 +14,8 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JsonFieldModel, Location, Site,
+    Vehicle,
 )
 
 
@@ -387,3 +388,57 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON when readonly in the admin.
+        """
+        json_field = JsonFieldModel._meta.get_field('data')
+
+        # Test with a dictionary
+        display_value = display_for_field({'foo': 'bar'}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test with a list
+        display_value = display_for_field(['foo', 'bar'], json_field, self.empty_value)
+        self.assertEqual(display_value, '["foo", "bar"]')
+
+        # Test with a string
+        display_value = display_for_field('test', json_field, self.empty_value)
+        self.assertEqual(display_value, '"test"')
+
+        # Test with a number
+        display_value = display_for_field(123, json_field, self.empty_value)
+        self.assertEqual(display_value, '123')
+
+        # Test with a boolean
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
+
+        # Test with None (null in JSON)
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test with nested structures
+        display_value = display_for_field(
+            {'nested': {'key': 'value'}, 'list': [1, 2, 3]},
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '{"nested": {"key": "value"}, "list": [1, 2, 3]}')
+
+        # Test that output uses double quotes, not single quotes
+        # (valid JSON requirement)
+        display_value = display_for_field({'key': 'value'}, json_field, self.empty_value)
+        self.assertIn('"key"', display_value)
+        self.assertIn('"value"', display_value)
+        self.assertNotIn("'key'", display_value)
+        self.assertNotIn("'value'", display_value)
+
+        # Test with a value that cannot be serialized (should fall back to display_for_value)
+        class NonSerializable:
+            pass
+        non_serializable = NonSerializable()
+        display_value = display_for_field(non_serializable, json_field, self.empty_value)
+        # Should fall back to str() representation
+        self.assertIn('NonSerializable', display_value)
