@@ -354,6 +354,13 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
             (r'^(?P<a>(x|y))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^(?P<a>(x|y)(\(|\)))/b/(?P<c>\w+)ab', '/<a>/b/<c>ab'),
             (r'^a/?$', '/a/'),
+            # Trailing named group without a trailing slash (issue from bug report)
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
+            # Additional test cases for trailing named groups
+            (r'^(?P<a>\w+)$', '/<a>'),
+            (r'api/(?P<version>\d+)/(?P<endpoint>\w+)', '/api/<version>/<endpoint>'),
+            # Test case for trailing unnamed group
+            (r'^articles/(\d+)$', '/articles/<var>'),
         )
         for pattern, output in tests:
             with self.subTest(pattern=pattern):
