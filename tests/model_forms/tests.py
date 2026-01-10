@@ -2942,3 +2942,121 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class RadioSelectBlankTests(TestCase):
+    """Tests for RadioSelect widget with blank=False on ForeignKey fields."""
+
+    def test_radioselect_blank_false_no_empty_option(self):
+        """
+        RadioSelect widget should not present a blank option when blank=False
+        on the model field. Unlike Select widgets where a blank option is
+        idiomatic, RadioSelect has an inherent unfilled state.
+        """
+        # Create some test data
+        writer1 = Writer.objects.create(name='Writer 1')
+        writer2 = Writer.objects.create(name='Writer 2')
+
+        # Create a form with RadioSelect for a FK field with blank=False
+        class ArticleForm(forms.ModelForm):
+            class Meta:
+                model = Article
+                fields = ['writer']
+                widgets = {'writer': forms.RadioSelect()}
+
+        form = ArticleForm()
+
+        # Check that empty_label is None for RadioSelect with required field
+        self.assertIsNone(form.fields['writer'].empty_label)
+
+        # Check that the rendered HTML doesn't include a blank option
+        html = str(form['writer'])
+        # Should not have a checked empty value
+        self.assertNotIn('value="" checked', html)
+        # The first choice in iteration should be a real writer, not blank
+        choices_list = list(form.fields['writer'].choices)
+        if choices_list:
+            first_choice_value, first_choice_label = choices_list[0]
+            # First choice should not be empty
+            self.assertNotEqual(first_choice_value, '')
+            self.assertNotEqual(first_choice_label, '---------')
+
+    def test_radioselect_blank_true_has_empty_option(self):
+        """
+        RadioSelect widget should present a blank option when blank=True
+        on the model field.
+        """
+        # Create a form with RadioSelect for an optional FK field
+        class AuthorForm(forms.ModelForm):
+            class Meta:
+                model = Author
+                fields = ['publication']
+                widgets = {'publication': forms.RadioSelect()}
+
+        form = AuthorForm()
+
+        # Check that empty_label exists for RadioSelect with non-required field
+        self.assertEqual(form.fields['publication'].empty_label, '---------')
+
+        # Check that the rendered HTML includes a blank option
+        choices_list = list(form.fields['publication'].choices)
+        if choices_list:
+            first_choice_value, first_choice_label = choices_list[0]
+            # First choice should be empty for optional fields
+            self.assertEqual(first_choice_value, '')
+
+    def test_select_blank_false_has_empty_option(self):
+        """
+        Select widget (default) should still present a blank option even when
+        blank=False, as it's idiomatic for Select widgets.
+        """
+        # Create a form with default Select widget for a FK field with blank=False
+        class ArticleForm(forms.ModelForm):
+            class Meta:
+                model = Article
+                fields = ['writer']
+                # No widget specified - uses default Select
+
+        form = ArticleForm()
+
+        # Check that empty_label exists for Select widget
+        self.assertEqual(form.fields['writer'].empty_label, '---------')
+
+        # Check that the rendered HTML includes a blank option
+        choices_list = list(form.fields['writer'].choices)
+        if choices_list:
+            first_choice_value, first_choice_label = choices_list[0]
+            # First choice should be empty even for required fields with Select
+            self.assertEqual(first_choice_value, '')
+            self.assertEqual(first_choice_label, '---------')
+
+    def test_admin_radioselect_blank_false_no_empty_option(self):
+        """
+        AdminRadioSelect (subclass of RadioSelect) should also not present
+        a blank option when blank=False on the model field.
+        """
+        from django.contrib.admin.widgets import AdminRadioSelect
+
+        # Create some test data
+        writer1 = Writer.objects.create(name='Writer 1')
+        writer2 = Writer.objects.create(name='Writer 2')
+
+        # Create a form with AdminRadioSelect for a FK field with blank=False
+        class ArticleForm(forms.ModelForm):
+            class Meta:
+                model = Article
+                fields = ['writer']
+                widgets = {'writer': AdminRadioSelect()}
+
+        form = ArticleForm()
+
+        # Check that empty_label is None for AdminRadioSelect with required field
+        self.assertIsNone(form.fields['writer'].empty_label)
+
+        # Check that the rendered HTML doesn't include a blank option
+        choices_list = list(form.fields['writer'].choices)
+        if choices_list:
+            first_choice_value, first_choice_label = choices_list[0]
+            # First choice should not be empty
+            self.assertNotEqual(first_choice_value, '')
+            self.assertNotEqual(first_choice_label, '---------')
