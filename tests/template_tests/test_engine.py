@@ -21,6 +21,55 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        The Engine.render_to_string() method should honor the autoescape
+        attribute of the engine.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': '<b>test</b>'}),
+            'obj:<b>test</b>\n',
+        )
+
+    def test_autoescape_on(self):
+        """
+        The Engine.render_to_string() method should honor the autoescape
+        attribute when set to True.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': '<b>test</b>'}),
+            'obj:&lt;b&gt;test&lt;/b&gt;\n',
+        )
+
+    def test_autoescape_off_select_template(self):
+        """
+        The Engine.render_to_string() method should honor the autoescape
+        attribute when called with a list of template names.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        self.assertEqual(
+            engine.render_to_string(
+                ['nonexistent.html', 'test_context.html'],
+                {'obj': '<b>test</b>'}
+            ),
+            'obj:<b>test</b>\n',
+        )
+
+    def test_autoescape_with_existing_context(self):
+        """
+        The Engine.render_to_string() method should not rewrap an existing
+        Context object (backwards compatibility).
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        # Pass a Context with autoescape=True, which should be preserved
+        context = Context({'obj': '<b>test</b>'}, autoescape=True)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', context),
+            'obj:&lt;b&gt;test&lt;/b&gt;\n',
+        )
+
 
 class GetDefaultTests(SimpleTestCase):
 
