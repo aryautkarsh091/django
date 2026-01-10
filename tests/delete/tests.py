@@ -606,6 +606,31 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_all(self):
+        """
+        Model.objects.all().delete() should generate a simple DELETE FROM query
+        without subqueries for performance.
+
+        Regression test for performance issue where:
+        - Expected: DELETE FROM "table"
+        - Bug: DELETE FROM "table" WHERE "id" IN (SELECT "id" FROM "table")
+
+        The subquery version is significantly slower (37x slower with 100k rows)
+        and causes problems with MySQL LOCK TABLES since the same table is
+        referenced multiple times without aliases.
+        """
+        # Create test data
+        for i in range(5):
+            User.objects.create()
+
+        # Capture the SQL query
+        with self.assertNumQueries(1) as ctx:
+            User.objects.all().delete()
+
+        sql = ctx.captured_queries[0]['sql']
+        # No subqueries should be used when performing a full delete.
+        self.assertNotIn('SELECT', sql)
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
