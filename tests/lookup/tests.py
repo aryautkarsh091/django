@@ -194,6 +194,50 @@ class LookupTests(TestCase):
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
 
+    def test_in_bulk_with_unique_constraint(self):
+        # Test that in_bulk() works with fields that have a UniqueConstraint
+        from .models import MyArticle
+        a1 = MyArticle.objects.create(slug='article-1')
+        a2 = MyArticle.objects.create(slug='article-2')
+        a3 = MyArticle.objects.create(slug='article-3')
+
+        # Test in_bulk with field_name='slug' which has a UniqueConstraint
+        result = MyArticle.objects.in_bulk(['article-1', 'article-2', 'article-3'], field_name='slug')
+        self.assertEqual(result, {
+            'article-1': a1,
+            'article-2': a2,
+            'article-3': a3,
+        })
+
+        # Test with empty list
+        self.assertEqual(MyArticle.objects.in_bulk([], field_name='slug'), {})
+
+        # Test with no id_list (all objects)
+        result = MyArticle.objects.in_bulk(field_name='slug')
+        self.assertEqual(result, {
+            'article-1': a1,
+            'article-2': a2,
+            'article-3': a3,
+        })
+
+    def test_in_bulk_with_conditional_unique_constraint(self):
+        # Test that in_bulk() rejects fields with conditional UniqueConstraint
+        from .models import MyConditionalArticle
+        MyConditionalArticle.objects.create(slug='article-1', is_published=True)
+
+        msg = "in_bulk()'s field_name must be a unique field but 'slug' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            MyConditionalArticle.objects.in_bulk(['article-1'], field_name='slug')
+
+    def test_in_bulk_with_multi_field_unique_constraint(self):
+        # Test that in_bulk() rejects fields with multi-field UniqueConstraint
+        from .models import MyMultiFieldArticle
+        MyMultiFieldArticle.objects.create(slug='article-1', category='tech')
+
+        msg = "in_bulk()'s field_name must be a unique field but 'slug' isn't."
+        with self.assertRaisesMessage(ValueError, msg):
+            MyMultiFieldArticle.objects.in_bulk(['article-1'], field_name='slug')
+
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --
         # and you can specify which fields you want to retrieve.
