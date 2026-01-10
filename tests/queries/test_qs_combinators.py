@@ -228,3 +228,53 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_ordering_with_derived_queryset(self):
+        """
+        Test that a union queryset with ordering can be evaluated multiple times
+        even after deriving a new queryset from it.
+
+        Regression test for bug where creating a derived queryset from a union
+        queryset with ordering would mutate the original queryset's ORDER BY
+        expressions. When the original queryset was re-evaluated, it would fail
+        with "ORDER BY position X is not in select list" because the ORDER BY
+        was still referring to the column position from the derived queryset
+        instead of the original column reference.
+
+        The bug occurred because the compiler was mutating shared expression
+        objects when converting ORDER BY columns to positional references for
+        combined queries (UNION, INTERSECTION, etc.).
+        """
+        # Create test data with ReservedName which has an 'order' field
+        ReservedName.objects.bulk_create([
+            ReservedName(name='a', order=10),
+            ReservedName(name='b', order=11),
+            ReservedName(name='c', order=16),
+            ReservedName(name='d', order=17),
+        ])
+
+        # Create union queryset with ordering by 'order' field
+        qs = (
+            ReservedName.objects.filter(order__in=[10, 11])
+            .union(ReservedName.objects.filter(order__in=[16, 17]))
+            .order_by('order')
+        )
+
+        # First evaluation should work
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
+
+        # Create a derived queryset - this is the operation that causes the issue
+        # The derived queryset changes the select columns, which causes the
+        # compiler to relabel ORDER BY columns by position. Without the fix,
+        # this would mutate the shared expression object.
+        derived_qs = qs.order_by().values_list('id', flat=True)
+        derived_result = list(derived_qs)
+        self.assertEqual(len(derived_result), 4)
+
+        # Re-evaluate original queryset - this should NOT break
+        # Without the fix, this would fail with:
+        # "ORDER BY position 4 is not in select list"
+        result2 = list(qs)
+        self.assertEqual(len(result2), 4)
+        self.assertEqual(result1, result2)
