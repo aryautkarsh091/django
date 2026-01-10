@@ -136,6 +136,20 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle arguments in mutually exclusive groups.
+    # Mutually exclusive groups have the required flag on the group itself,
+    # but individual actions have required=False. We need to pass all actions
+    # from mutually exclusive groups that are in the provided options to
+    # allow argparse to validate mutual exclusivity and required constraints.
+    for group in parser._mutually_exclusive_groups:
+        # Pass all options from this group that are in options to parse_args
+        for action in group._group_actions:
+            if action.dest in arg_options and action.option_strings:
+                # For store_true/store_false/store_const actions, don't pass a value
+                if action.nargs == 0:
+                    parse_args.append(min(action.option_strings))
+                else:
+                    parse_args.append('{}={}'.format(min(action.option_strings), arg_options[action.dest]))
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
