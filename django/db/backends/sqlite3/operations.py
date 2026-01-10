@@ -273,6 +273,8 @@ class DatabaseOperations(BaseDatabaseOperations):
             converters.append(self.get_decimalfield_converter(expression))
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type in ('NullBooleanField', 'BooleanField'):
             converters.append(self.convert_booleanfield_value)
         return converters
@@ -316,6 +318,13 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_uuidfield_value(self, value, expression, connection):
         if value is not None:
             value = uuid.UUID(value)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # value can be an integer (microseconds) or already a timedelta
+            if not isinstance(value, datetime.timedelta):
+                return datetime.timedelta(0, 0, value)
         return value
 
     def convert_booleanfield_value(self, value, expression, connection):
