@@ -164,6 +164,58 @@ class CommandTests(SimpleTestCase):
         finally:
             BaseCommand.check = saved_check
 
+    def test_skip_checks_argument(self):
+        """
+        The --skip-checks option should skip system checks when passed to call_command.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test that skip_checks=True skips checks
+            out = StringIO()
+            management.call_command("dance", skip_checks=True, stdout=out)
+            self.assertEqual(self.counter, 0)
+
+            # Test that skip_checks as keyword argument works
+            management.call_command("dance", stdout=out, skip_checks=True)
+            self.assertEqual(self.counter, 0)
+        finally:
+            BaseCommand.check = saved_check
+
+    def test_skip_checks_run_from_argv(self):
+        """
+        The --skip-checks option should work when using run_from_argv.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test without --skip-checks (should run checks)
+            out = StringIO()
+            err = StringIO()
+            command = dance.Command(stdout=out, stderr=err)
+            command.run_from_argv(['django-admin', 'dance', '--verbosity=0'])
+            self.assertEqual(self.counter, 1)
+
+            # Reset counter
+            self.counter = 0
+
+            # Test with --skip-checks (should not run checks)
+            command = dance.Command(stdout=out, stderr=err)
+            command.run_from_argv(['django-admin', 'dance', '--skip-checks', '--verbosity=0'])
+            self.assertEqual(self.counter, 0)
+        finally:
+            BaseCommand.check = saved_check
+
     def test_check_migrations(self):
         requires_migrations_checks = dance.Command.requires_migrations_checks
         self.assertIs(requires_migrations_checks, False)
