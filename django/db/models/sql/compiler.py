@@ -425,12 +425,27 @@ class SQLCompiler:
                 # If the columns list is limited, then all combined queries
                 # must have the same columns list. Set the selects defined on
                 # the query on all combined queries, if not already set.
-                if not compiler.query.values_select and self.query.values_select:
-                    compiler.query.set_values((
-                        *self.query.extra_select,
-                        *self.query.values_select,
-                        *self.query.annotation_select,
-                    ))
+                if self.query.values_select:
+                    # Only update the combined query's values if it's for the same model
+                    # and the values are different (or not set yet).
+                    if compiler.query.model == self.query.model:
+                        values = (
+                            *self.query.extra_select,
+                            *self.query.values_select,
+                            *self.query.annotation_select,
+                        )
+                        if not compiler.query.values_select or (
+                            compiler.query.values_select != self.query.values_select or
+                            set(compiler.query.extra_select) != set(self.query.extra_select) or
+                            set(compiler.query.annotation_select) != set(self.query.annotation_select)
+                        ):
+                            compiler.query.set_values(values)
+                    elif not compiler.query.values_select:
+                        compiler.query.set_values((
+                            *self.query.extra_select,
+                            *self.query.values_select,
+                            *self.query.annotation_select,
+                        ))
                 part_sql, part_args = compiler.as_sql()
                 if compiler.query.combinator:
                     # Wrap in a subquery if wrapping in parentheses isn't
