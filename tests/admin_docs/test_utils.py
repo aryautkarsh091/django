@@ -44,6 +44,42 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_with_text_on_first_line(self):
+        """Test docstrings where first line contains content."""
+        # Single line docstring
+        docstring = """This is a single line docstring."""
+        self.assertEqual(trim_docstring(docstring), 'This is a single line docstring.')
+
+        # Multi-line docstring with content on first line
+        docstring = """This is the first line.
+        This is the second line.
+        This is the third line.
+        """
+        expected = 'This is the first line.\nThis is the second line.\nThis is the third line.'
+        self.assertEqual(trim_docstring(docstring), expected)
+
+        # Multi-line with different indentation levels
+        docstring = """First line with content.
+    Second line with 4 spaces.
+    Third line with 4 spaces.
+        Fourth line with 8 spaces.
+    """
+        expected = 'First line with content.\nSecond line with 4 spaces.\nThird line with 4 spaces.\n    Fourth line with 8 spaces.'
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_parse_rst_with_docstring_on_first_line(self):
+        """
+        Test that parse_rst works with docstrings that have content on the first line.
+        This was previously causing "Error in 'default-role' directive" errors.
+        """
+        # Test the exact scenario from the bug report
+        docstring = """test tests something.
+        """
+        trimmed = trim_docstring(docstring)
+        # Should not raise an error
+        result = parse_rst(trimmed, 'view', 'test_view')
+        self.assertIn('test tests something', result)
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
