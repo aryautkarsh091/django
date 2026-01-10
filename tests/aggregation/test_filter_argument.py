@@ -1,7 +1,7 @@
 import datetime
 from decimal import Decimal
 
-from django.db.models import Case, Count, F, Q, Sum, When
+from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
 from django.test import TestCase
 
 from .models import Author, Book, Publisher
@@ -87,3 +87,30 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        # Test that Count with both a Case condition and distinct=True produces valid SQL
+        agg = Count(
+            Case(When(age__gte=60, then=F('age'))),
+            distinct=True
+        )
+        # Should count distinct values where age >= 60
+        # a2 has age=60, a3 has age=100
+        result = Author.objects.aggregate(count=agg)
+        self.assertEqual(result['count'], 2)
+
+    def test_count_distinct_with_case_value(self):
+        # Test Count with Case returning constant values and distinct=True
+        agg = Count(
+            Case(
+                When(age__gte=60, then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField()
+            ),
+            distinct=True
+        )
+        # Should count distinct values in the Case result
+        # a2 (age=60) and a3 (age=100) return 1, a1 (age=40) returns 0
+        # We should count 2 distinct values: 0 and 1
+        result = Author.objects.aggregate(count=agg)
+        self.assertEqual(result['count'], 2)
