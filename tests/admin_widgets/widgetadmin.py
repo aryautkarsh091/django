@@ -37,6 +37,15 @@ class SchoolAdmin(admin.ModelAdmin):
     filter_horizontal = ('alumni',)
 
 
+class BandAdmin(admin.ModelAdmin):
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "members":
+            from django.forms import CheckboxSelectMultiple
+            kwargs["widget"] = CheckboxSelectMultiple
+            return super().formfield_for_manytomany(db_field, request, **kwargs)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+
 site = WidgetAdmin(name='widget-admin')
 
 site.register(User)
@@ -44,7 +53,7 @@ site.register(Car, CarAdmin)
 site.register(CarTire, CarTireAdmin)
 
 site.register(Member)
-site.register(Band)
+site.register(Band, BandAdmin)
 site.register(Event, EventAdmin)
 site.register(Album, AlbumAdmin)
 
