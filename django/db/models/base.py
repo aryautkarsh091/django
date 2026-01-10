@@ -803,10 +803,26 @@ class Model(metaclass=ModelBase):
         meta = cls._meta
         inserted = False
         for parent, field in meta.parents.items():
-            # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            # At this point, parent._meta.pk.attname is the parent model's primary
+            # key attribute, and field.attname is the child model's pointer to the
+            # parent model.
+            parent_pk_val = getattr(self, parent._meta.pk.attname) if field else None
+            parent_link_val = getattr(self, field.attname) if field else None
+            # If the parent model's primary key is None but the pointer from the
+            # child to the parent is not None, then we can use the child's pointer
+            # to populate the parent's primary key. However, we need to be careful
+            # not to restore the primary key if it was explicitly set to None, as
+            # this would prevent creating a new object when that's the intent.
+            # To distinguish between a newly constructed instance and an instance
+            # where the primary key was explicitly reset to None, we check if the
+            # instance was loaded from the database (_state.adding is False). If
+            # the instance was loaded from the database and both the parent's PK
+            # and the child's pointer are set to different values (one None, one
+            # not None), we assume the pk was intentionally cleared and should not
+            # be restored.
+            if (field and parent_pk_val is None and parent_link_val is not None and
+                    self._state.adding):
+                setattr(self, parent._meta.pk.attname, parent_link_val)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
