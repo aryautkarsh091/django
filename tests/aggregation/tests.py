@@ -492,6 +492,42 @@ class AggregateTestCase(TestCase):
         age_sum = distinct_authors.aggregate(Sum('age'))
         self.assertEqual(age_sum['age__sum'], 103)
 
+    def test_sum_distinct_parameter(self):
+        """
+        Sum should support the distinct parameter.
+        """
+        # Multiple books have rating of 4.0
+        # Books with rating 4.0: b3, b4, b5
+        result = Book.objects.aggregate(total=Sum('rating', distinct=True))
+        # Distinct ratings across all books: 4.5, 3.0, 4.0, 5.0 = 16.5
+        self.assertEqual(result['total'], 16.5)
+
+    def test_avg_distinct_parameter(self):
+        """
+        Avg should support the distinct parameter.
+        """
+        # Multiple books have rating of 4.0
+        result = Book.objects.aggregate(avg=Avg('rating', distinct=True))
+        # Distinct ratings: 4.5, 3.0, 4.0, 5.0
+        # Average of distinct ratings: (4.5 + 3.0 + 4.0 + 5.0) / 4 = 4.125
+        self.assertEqual(result['avg'], 4.125)
+
+    def test_max_distinct_parameter(self):
+        """
+        Max should support the distinct parameter (even if it's pointless).
+        """
+        result = Book.objects.aggregate(max_rating=Max('rating', distinct=True))
+        # Max rating is 5.0
+        self.assertEqual(result['max_rating'], 5.0)
+
+    def test_min_distinct_parameter(self):
+        """
+        Min should support the distinct parameter (even if it's pointless).
+        """
+        result = Book.objects.aggregate(min_rating=Min('rating', distinct=True))
+        # Min rating is 3.0
+        self.assertEqual(result['min_rating'], 3.0)
+
     def test_filtering(self):
         p = Publisher.objects.create(name='Expensive Publisher', num_awards=0)
         Book.objects.create(
