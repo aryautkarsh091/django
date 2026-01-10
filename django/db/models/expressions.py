@@ -552,6 +552,19 @@ class ResolvedOuterRef(F):
     """
     contains_aggregate = False
 
+    def resolve_expression(self, query=None, allow_joins=True, reuse=None,
+                           summarize=False, for_save=False, simple_col=False):
+        # If we're being resolved as part of a subquery against an outer query,
+        # delegate to F.resolve_expression to resolve the field reference.
+        # We detect this by checking if the query has an alias_map, which
+        # indicates it's been set up and is likely an outer query.
+        if query and query.alias_map:
+            return super().resolve_expression(query, allow_joins, reuse, summarize, for_save, simple_col)
+        # Otherwise, stay as a ResolvedOuterRef for now. This can happen when
+        # the query containing the ResolvedOuterRef is being built (e.g., in
+        # split_exclude), before it's resolved against the outer query.
+        return self
+
     def as_sql(self, *args, **kwargs):
         raise ValueError(
             'This queryset contains a reference to an outer query and may '

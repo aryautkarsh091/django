@@ -23,7 +23,7 @@ from django.db import DEFAULT_DB_ALIAS, NotSupportedError, connections
 from django.db.models.aggregates import Count
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import (
-    BaseExpression, Col, F, OuterRef, Ref, SimpleCol,
+    BaseExpression, Col, F, OuterRef, Ref, ResolvedOuterRef, SimpleCol,
 )
 from django.db.models.fields import Field
 from django.db.models.fields.related_lookups import MultiColSource
@@ -1012,6 +1012,11 @@ class Query(BaseExpression):
         self.annotations[alias] = annotation
 
     def resolve_expression(self, query, *args, **kwargs):
+        # Ensure the outer query has its base table set up so it can be added
+        # to external_aliases. This is needed for OuterRef to work correctly.
+        if query is not None:
+            query.get_initial_alias()
+
         clone = self.clone()
         # Subqueries need to use a different set of aliases than the outer query.
         clone.bump_prefix(query)
@@ -1022,21 +1027,28 @@ class Query(BaseExpression):
                 not self.distinct_fields and
                 not self.select_for_update):
             clone.clear_ordering(True)
+        # Outer query's aliases are considered external. Populate this before
+        # resolving the WHERE clause and annotations so that OuterRef/ResolvedOuterRef
+        # can check external_aliases to determine if they should be resolved.
+        if query:
+            clone.external_aliases.update(
+                alias for alias, table in query.alias_map.items()
+                if (
+                    isinstance(table, Join) and table.join_field.related_model._meta.db_table != alias
+                ) or (
+                    isinstance(table, BaseTable) and table.table_name != table.table_alias
+                )
+            )
+            # Also add the base table alias if it exists - this is needed for OuterRef
+            # to work correctly in subqueries created by split_exclude().
+            if query.alias_map:
+                clone.external_aliases.add(query.base_table)
         clone.where.resolve_expression(query, *args, **kwargs)
         for key, value in clone.annotations.items():
             resolved = value.resolve_expression(query, *args, **kwargs)
             if hasattr(resolved, 'external_aliases'):
                 resolved.external_aliases.update(clone.alias_map)
             clone.annotations[key] = resolved
-        # Outer query's aliases are considered external.
-        clone.external_aliases.update(
-            alias for alias, table in query.alias_map.items()
-            if (
-                isinstance(table, Join) and table.join_field.related_model._meta.db_table != alias
-            ) or (
-                isinstance(table, BaseTable) and table.table_name != table.table_alias
-            )
-        )
         return clone
 
     def as_sql(self, compiler, connection):
@@ -1250,6 +1262,13 @@ class Query(BaseExpression):
             raise FieldError("Joined field references are not permitted in this query")
 
         pre_joins = self.alias_refcount.copy()
+        # Ensure the base table is set up before resolving the value. This is
+        # needed for OuterRef to work correctly in subqueries - if the value
+        # is a Query object with OuterRef, the OuterRef needs to be resolved
+        # against this query, and for that to work, this query needs to have
+        # its base table in alias_map so it can be added to external_aliases.
+        if isinstance(value, Query):
+            self.get_initial_alias()
         value = self.resolve_lookup_value(value, can_reuse, allow_joins, simple_col)
         used_joins = {k for k, v in self.alias_refcount.items() if v > pre_joins.get(k, 0)}
 
@@ -1702,7 +1721,7 @@ class Query(BaseExpression):
         handle.
         """
         filter_lhs, filter_rhs = filter_expr
-        if isinstance(filter_rhs, F):
+        if isinstance(filter_rhs, F) and not isinstance(filter_rhs, (OuterRef, ResolvedOuterRef)):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
