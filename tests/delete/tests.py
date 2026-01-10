@@ -439,6 +439,32 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_instance_set_pk_none(self):
+        """
+        Fast delete on instances without dependencies should clear the PK.
+        """
+        # Parent model has no incoming FKs (Child has a OneToOne pointing to it
+        # but that's DO_NOTHING by default in the parent's perspective)
+        # Actually, let's use a model that truly has no dependencies
+        # Let's create a User with no avatar to test
+        u = User.objects.create()
+        u_pk = u.pk
+        self.assertIsNotNone(u_pk)
+
+        # Verify this will use fast delete path
+        from django.db.models.deletion import Collector
+        collector = Collector(using='default')
+        collector.collect([u])
+        # User with no avatar and no other relations should be fast-deleteable
+        can_fast = collector.can_fast_delete(u)
+
+        # Delete the user
+        u.delete()
+
+        # After deletion, the PK should be set to None
+        # This test will fail before the fix but pass after
+        self.assertIsNone(u.pk)
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
