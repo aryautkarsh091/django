@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,77 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+    def test_choices_in_templates(self):
+        """
+        Test that Choices enum classes can be used in templates without being
+        called (which would fail since they require a value argument).
+        """
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        class Student:
+            def __init__(self, year):
+                self.year_in_school = year
+
+        # Test comparison with enum member in template
+        student = Student(YearInSchool.FRESHMAN)
+        c = Context({
+            'student': student,
+            'YearInSchool': YearInSchool,
+        })
+
+        # Test that we can compare enum values in templates
+        t = self.engine.from_string(
+            '{% if student.year_in_school == YearInSchool.FRESHMAN %}freshman{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'freshman')
+
+        # Test that we can access enum members
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Test that we can access enum member attributes
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+        # Test with different year
+        student.year_in_school = YearInSchool.SOPHOMORE
+        t = self.engine.from_string(
+            '{% if student.year_in_school == YearInSchool.SOPHOMORE %}sophomore{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'sophomore')
+
+    def test_integer_choices_in_templates(self):
+        """Test that IntegerChoices enum classes work in templates."""
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            MEDIUM = 2, 'Medium'
+            HIGH = 3, 'High'
+
+        class Task:
+            def __init__(self, priority):
+                self.priority = priority
+
+        task = Task(Priority.HIGH)
+        c = Context({
+            'task': task,
+            'Priority': Priority,
+        })
+
+        # Test comparison
+        t = self.engine.from_string(
+            '{% if task.priority == Priority.HIGH %}high priority{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'high priority')
+
+        # Test accessing value
+        t = self.engine.from_string('{{ Priority.MEDIUM }}')
+        self.assertEqual(t.render(c), '2')
+
+        # Test accessing label
+        t = self.engine.from_string('{{ Priority.HIGH.label }}')
+        self.assertEqual(t.render(c), 'High')
