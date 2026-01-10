@@ -91,6 +91,20 @@ class LazyObjectTestCase(TestCase):
         for t in [True, 1, (1,), {1: 2}, [1], object(), {1}]:
             self.assertTrue(t)
 
+    def test_int(self):
+        # Test __int__ method for numeric conversion support in ORM
+        obj = self.lazy_wrap(42)
+        self.assertEqual(int(obj), 42)
+        obj = self.lazy_wrap(3.14)
+        self.assertEqual(int(obj), 3)
+
+    def test_float(self):
+        # Test __float__ method for numeric conversion support in ORM
+        obj = self.lazy_wrap(42)
+        self.assertEqual(float(obj), 42.0)
+        obj = self.lazy_wrap(3.14)
+        self.assertEqual(float(obj), 3.14)
+
     def test_dir(self):
         obj = self.lazy_wrap('foo')
         self.assertEqual(dir(obj), dir('foo'))
