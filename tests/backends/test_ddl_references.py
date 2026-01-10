@@ -1,5 +1,5 @@
 from django.db.backends.ddl_references import (
-    Columns, ForeignKeyName, IndexName, Statement, Table,
+    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
 )
 from django.test import SimpleTestCase
 
@@ -181,3 +181,53 @@ class StatementTests(SimpleTestCase):
         reference = MockReference('reference', {}, {})
         statement = Statement("%(reference)s - %(non_reference)s", reference=reference, non_reference='non_reference')
         self.assertEqual(str(statement), 'reference - non_reference')
+
+
+class ColumnsWhitespaceTests(SimpleTestCase):
+    """Tests for proper whitespace handling in Columns and IndexColumns."""
+
+    def test_columns_with_desc_suffix(self):
+        """DESC suffix should have a space before it."""
+        columns = Columns(
+            'table', ['column'], lambda x: '"%s"' % x, col_suffixes=['DESC']
+        )
+        self.assertEqual(str(columns), '"column" DESC')
+
+    def test_columns_with_empty_suffix(self):
+        """Empty suffix should not add trailing space."""
+        columns = Columns(
+            'table', ['column'], lambda x: '"%s"' % x, col_suffixes=['']
+        )
+        self.assertEqual(str(columns), '"column"')
+
+    def test_columns_multiple_with_mixed_suffixes(self):
+        """Multiple columns with mixed suffixes."""
+        columns = Columns(
+            'table', ['col1', 'col2'], lambda x: '"%s"' % x, col_suffixes=['DESC', '']
+        )
+        self.assertEqual(str(columns), '"col1" DESC, "col2"')
+
+    def test_index_columns_with_opclass_no_suffix(self):
+        """Opclass without suffix should not have trailing space."""
+        columns = IndexColumns(
+            'table', ['column'], lambda x: '"%s"' % x,
+            col_suffixes=[''], opclasses=['text_pattern_ops']
+        )
+        self.assertEqual(str(columns), '"column" text_pattern_ops')
+
+    def test_index_columns_with_opclass_and_desc(self):
+        """Opclass with DESC suffix should have proper spacing."""
+        columns = IndexColumns(
+            'table', ['column'], lambda x: '"%s"' % x,
+            col_suffixes=['DESC'], opclasses=['text_pattern_ops']
+        )
+        self.assertEqual(str(columns), '"column" text_pattern_ops DESC')
+
+    def test_index_columns_multiple_with_mixed(self):
+        """Multiple columns with opclasses and mixed suffixes."""
+        columns = IndexColumns(
+            'table', ['col1', 'col2'], lambda x: '"%s"' % x,
+            col_suffixes=['DESC', ''],
+            opclasses=['varchar_pattern_ops', 'text_pattern_ops']
+        )
+        self.assertEqual(str(columns), '"col1" varchar_pattern_ops DESC, "col2" text_pattern_ops')
