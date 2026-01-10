@@ -854,3 +854,79 @@ class ModelAdminPermissionTests(SimpleTestCase):
             self.assertFalse(ma.has_module_permission(request))
         finally:
             ma.opts.app_label = original_app_label
+
+    def test_get_inlines(self):
+        """
+        get_inlines() returns the inlines for the ModelAdmin.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = self.MockAddUser()
+
+        # Test default behavior - should return self.inlines
+        inlines = ma.get_inlines(request)
+        self.assertEqual(inlines, [ConcertInline, SongInline])
+
+        # Test with obj parameter
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        inlines_with_obj = ma.get_inlines(request, band)
+        self.assertEqual(inlines_with_obj, [ConcertInline, SongInline])
+
+    def test_get_inlines_hook_override(self):
+        """
+        get_inlines() can be overridden to customize inlines based on
+        request or obj.
+        """
+        class MockSuperUser:
+            def has_perm(self, perm):
+                return True
+
+            def has_module_perms(self, app_label):
+                return True
+
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                # Return different inlines based on whether obj exists
+                if obj is None:
+                    # Add view - show only ConcertInline
+                    return [ConcertInline]
+                else:
+                    # Change view - show both inlines
+                    return [ConcertInline, SongInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        # Test without obj (add view)
+        inlines = ma.get_inlines(request)
+        self.assertEqual(inlines, [ConcertInline])
+        inline_instances = ma.get_inline_instances(request)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], ConcertInline)
+
+        # Test with obj (change view)
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        inlines_with_obj = ma.get_inlines(request, band)
+        self.assertEqual(inlines_with_obj, [ConcertInline, SongInline])
+        inline_instances_with_obj = ma.get_inline_instances(request, band)
+        self.assertEqual(len(inline_instances_with_obj), 2)
+        self.assertIsInstance(inline_instances_with_obj[0], ConcertInline)
+        self.assertIsInstance(inline_instances_with_obj[1], SongInline)
