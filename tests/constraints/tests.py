@@ -79,6 +79,51 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_and_combination(self):
+        """
+        Test that CheckConstraint with OR and AND combinations generates
+        correct SQL without fully qualified table names.
+
+        This is a regression test for the issue where CheckConstraint
+        with OR operators would incorrectly include table name prefixes
+        (e.g., "table"."field") causing 'no such column' errors during
+        table rename operations on SQLite and Oracle.
+        """
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        # Create a temporary model with the problematic constraint
+        class TempModel(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+                db_table = 'temp_constraint_test'
+                constraints = [
+                    models.CheckConstraint(
+                        check=models.Q(flag__exact=True, field_1__isnull=False) |
+                              models.Q(flag__exact=False),
+                        name='field_1_has_value_if_flag_set'
+                    ),
+                ]
+
+        # Get the constraint SQL
+        with connection.cursor() as cursor:
+            schema_editor = connection.schema_editor()
+            constraint = TempModel._meta.constraints[0]
+            check_sql = constraint._get_check_sql(TempModel, schema_editor)
+
+            # Verify that the SQL doesn't contain the table name prefix
+            # The SQL should use simple column names like "field_1" and "flag"
+            # not "temp_constraint_test"."field_1" or "temp_constraint_test"."flag"
+            self.assertNotIn('temp_constraint_test', check_sql.lower())
+
+            # Verify the SQL contains the expected column references
+            # SQLite uses lowercase and quoted identifiers
+            self.assertIn('field_1', check_sql.lower())
+            self.assertIn('flag', check_sql.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
