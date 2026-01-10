@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Track if the primary key was explicitly set (not from a default).
+    # This is used to determine save() behavior for models with pk defaults.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -433,6 +436,9 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                # Track if pk was explicitly provided via positional arg
+                if field.primary_key:
+                    self._state.pk_explicitly_set = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -441,6 +447,9 @@ class Model(metaclass=ModelBase):
                     continue
                 _setattr(self, field.attname, val)
                 kwargs.pop(field.name, None)
+                # Track if pk was explicitly provided via positional arg
+                if field.primary_key:
+                    self._state.pk_explicitly_set = True
 
         # Now we're left with the unprocessed fields that *must* come from
         # keywords, or default.
@@ -456,15 +465,24 @@ class Model(metaclass=ModelBase):
                         # Assume object instance was passed in.
                         rel_obj = kwargs.pop(field.name)
                         is_related_object = True
+                        # Track if pk was explicitly provided
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            # Track if pk was explicitly provided
+                            if field.primary_key:
+                                self._state.pk_explicitly_set = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        # Track if pk was explicitly provided
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -848,8 +866,11 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # Only force INSERT if the pk was not explicitly set by the user.
+        # This ensures that explicitly set pk values trigger an UPDATE attempt.
         if (
             not force_insert and
+            not self._state.pk_explicitly_set and
             self._state.adding and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
