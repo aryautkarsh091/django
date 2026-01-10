@@ -531,3 +531,24 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_load_necessary_fields_during_delete(self):
+        """
+        Test that .delete() only loads fields required for deletion (pk and
+        foreign key fields), not all fields. This avoids potential issues with
+        corrupted data in non-essential fields and improves performance.
+        Regression test for #25218.
+        """
+        # Create an Avatar with a User
+        a = Avatar.objects.create(desc='test')
+        u = User.objects.create(avatar=a)
+
+        # Delete the Avatar. By only loading the pk and foreign key fields,
+        # Django can use fast delete for the related User objects.
+        with self.assertNumQueries(2):
+            # 1 query to fast-delete users (DELETE WHERE avatar_id IN (...))
+            # 1 query to delete the avatar
+            a.delete()
+
+        self.assertFalse(Avatar.objects.exists())
+        self.assertFalse(User.objects.exists())

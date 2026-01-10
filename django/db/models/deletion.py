@@ -232,9 +232,25 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        qs = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+        # Only load the pk and fk fields. The rest of the fields will not be
+        # used for deletion. By loading only pk and fk fields, we save memory
+        # and avoid potential issues with loading fields that may have
+        # corrupted or invalid data.
+        model = related.related_model
+        only_fields = [model._meta.pk.name]
+        # Load parent pointers for multi-table inheritance
+        for ptr in model._meta.parents.values():
+            if ptr:
+                only_fields.append(ptr.name)
+        # Load foreign key fields so they can be accessed in pre/post delete
+        # signals without causing a refresh from the database after deletion.
+        for field in model._meta.fields:
+            if field.is_relation and field.many_to_one:
+                only_fields.append(field.name)
+        return qs.only(*only_fields)
 
     def instances_with_model(self):
         for model, instances in self.data.items():
