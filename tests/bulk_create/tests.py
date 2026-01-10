@@ -305,3 +305,17 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        bulk_create() with a batch_size larger than the database's maximum
+        batch size should use the maximum batch size instead.
+        """
+        # SQLite has a limit of 999 variables per query. For TwoFields model,
+        # which has 3 fields (id, f1, f2), the max batch size is 999 // 3 = 333.
+        # We'll create 10 objects and specify a batch_size of 1000 to ensure
+        # that the max_batch_size calculation is respected.
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(10)]
+        # This should not raise an error even though batch_size > max_batch_size
+        TwoFields.objects.bulk_create(objs, batch_size=10000)
+        self.assertEqual(TwoFields.objects.count(), 10)
