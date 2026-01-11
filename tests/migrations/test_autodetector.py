@@ -2454,3 +2454,38 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_subclass_with_field_from_parent(self):
+        """
+        Test moving a field from a parent model to a new subclass.
+        When creating a new model subclass and moving a field onto it,
+        the RemoveField operation should come before CreateModel to avoid
+        a FieldError about field name clashes.
+        """
+        # Old state: Readable model with title field
+        readable_before = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('title', models.CharField(max_length=200)),
+        ])
+        # New state: Readable without title, Book subclass with title
+        readable_after = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        book = ModelState('app', 'Book', [
+            ('readable_ptr', models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                parent_link=True,
+                auto_created=True,
+                primary_key=True,
+            )),
+            ('title', models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+        changes = self.get_changes([readable_before], [readable_after, book])
+        # Right number of migrations?
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Right operations in correct order: RemoveField then CreateModel
+        # The CreateModel operation includes both the parent link field and the title field
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book', bases=('app.Readable',))

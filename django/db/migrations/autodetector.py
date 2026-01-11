@@ -571,6 +571,27 @@ class MigrationAutodetector:
                     None,
                     True
                 ))
+            # Depend on the removal of any field with the same name from a parent model.
+            # This handles the case where a field is moved from a parent model to a child
+            # model in the same migration (new model subclass is created and parent field
+            # is removed). Without this dependency, CreateModel will run before RemoveField
+            # which causes a FieldError due to the field name clash.
+            for field_name in model_state.fields:
+                # Check if this is not a parent link field
+                if field_name in related_fields or field_name == model_opts.pk.name:
+                    continue
+                # Check each base class
+                for base in model_state.bases:
+                    if isinstance(base, str) and "." in base:
+                        base_app_label, base_name = base.split(".", 1)
+                        # Check if the base class is being kept and had this field
+                        if (base_app_label, base_name.lower()) in self.kept_model_keys:
+                            # Check if this field is being removed from the base
+                            if (base_app_label, base_name.lower(), field_name) in (
+                                self.old_field_keys - self.new_field_keys
+                            ):
+                                # Depend on the field removal from the base model
+                                dependencies.append((base_app_label, base_name.lower(), field_name, False))
             # Generate creation operation
             self.add_operation(
                 app_label,
