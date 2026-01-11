@@ -87,3 +87,22 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_case(self):
+        # Test that Count with both distinct=True and a Case condition
+        # generates valid SQL with proper spacing
+        agg = Count(
+            Case(When(age__gte=40, then='age')),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct non-null values when age >= 40
+        # a1 (age=40), a2 (age=60), a3 (age=100) all match
+        self.assertEqual(result['count'], 3)
+
+    def test_count_distinct_expression(self):
+        # Ensure that regular distinct counting still works
+        agg = Count('age', distinct=True)
+        result = Author.objects.aggregate(count=agg)
+        # All three authors have distinct ages
+        self.assertEqual(result['count'], 3)
