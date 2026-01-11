@@ -164,6 +164,28 @@ class CommandTests(SimpleTestCase):
         finally:
             BaseCommand.check = saved_check
 
+    def test_skip_checks_option_from_command_line(self):
+        """
+        The --skip-checks command-line option should skip system checks.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Test with skip_checks=True (default behavior from call_command)
+            management.call_command("dance", verbosity=0, skip_checks=True)
+            self.assertEqual(self.counter, 0)
+            # Test through run_from_argv with --skip-checks
+            cmd = dance.Command()
+            cmd.run_from_argv(['manage.py', 'dance', '--skip-checks'])
+            self.assertEqual(self.counter, 0)
+        finally:
+            BaseCommand.check = saved_check
+
     def test_check_migrations(self):
         requires_migrations_checks = dance.Command.requires_migrations_checks
         self.assertIs(requires_migrations_checks, False)
@@ -252,6 +274,15 @@ class CommandRunTests(AdminScriptTestCase):
         out, err = self.run_manage(['set_option', '--set', 'foo'])
         self.assertNoOutput(err)
         self.assertEqual(out.strip(), 'Set foo')
+
+    def test_skip_checks_option(self):
+        """
+        The --skip-checks option should be available on management commands.
+        """
+        self.write_settings('settings.py', apps=['user_commands'])
+        out, err = self.run_manage(['dance', '--skip-checks'])
+        self.assertNoOutput(err)
+        self.assertIn("I don't feel like dancing Rock'n'Roll.", out)
 
 
 class UtilsTests(SimpleTestCase):
