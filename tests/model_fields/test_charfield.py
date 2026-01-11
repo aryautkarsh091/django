@@ -43,6 +43,34 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_textchoices_value_on_freshly_created_instance(self):
+        """
+        Test that TextChoices field values are converted to their underlying
+        string values immediately upon assignment, not just after database save.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST_CHOICE = "first", "The first choice"
+            SECOND_CHOICE = "second", "The second choice"
+
+        # Create instance with TextChoices enum member
+        post = Post(title=MyChoice.FIRST_CHOICE, body='test')
+
+        # The value should be a plain string, not the enum member
+        self.assertIsInstance(post.title, str)
+        # The string representation should be the value, not the enum name
+        self.assertEqual(str(post.title), "first")
+        # The actual value should equal the underlying string value
+        self.assertEqual(post.title, "first")
+        # Should not have enum representation in string form
+        self.assertNotIn("MyChoice", str(post.title))
+
+        # After saving and reloading, behavior should be consistent
+        post.save()
+        post.refresh_from_db()
+        self.assertIsInstance(post.title, str)
+        self.assertEqual(str(post.title), "first")
+        self.assertEqual(post.title, "first")
+
 
 class ValidationTests(SimpleTestCase):
 

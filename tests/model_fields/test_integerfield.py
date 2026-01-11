@@ -137,6 +137,32 @@ class IntegerFieldTests(TestCase):
         instance = self.model.objects.get(value='10')
         self.assertEqual(instance.value, 10)
 
+    def test_integerchoices_value_on_freshly_created_instance(self):
+        """
+        Test that IntegerChoices field values are converted to their underlying
+        integer values immediately upon assignment, not just after database save.
+        """
+        class MyIntChoice(models.IntegerChoices):
+            ONE = 1, "First number"
+            TWO = 2, "Second number"
+
+        # Create instance with IntegerChoices enum member
+        instance = self.model(value=MyIntChoice.ONE)
+
+        # The value should be a plain int, not the enum member
+        self.assertIsInstance(instance.value, int)
+        # The value should equal the underlying integer value
+        self.assertEqual(instance.value, 1)
+        # Type check - should be exactly int, not enum subclass
+        self.assertEqual(type(instance.value), int)
+
+        # After saving and reloading, behavior should be consistent
+        instance.save()
+        instance.refresh_from_db()
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        self.assertEqual(type(instance.value), int)
+
     def test_invalid_value(self):
         tests = [
             (TypeError, ()),
