@@ -59,3 +59,36 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ParentWithExpression(models.Model):
+    name = models.CharField(max_length=100)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = [OrderBy(models.F('created').desc())]
+
+
+class ParentWithMixedOrdering(models.Model):
+    name = models.CharField(max_length=100)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        # Mix of expression and string-based ordering
+        ordering = [OrderBy(models.F('created').desc()), 'name']
+
+
+class ChildRelatedToParent(models.Model):
+    parent = models.ForeignKey(ParentWithExpression, on_delete=models.CASCADE)
+    description = models.CharField(max_length=200)
+
+    class Meta:
+        ordering = ['parent', 'description']
+
+
+class ChildRelatedToMixedParent(models.Model):
+    parent = models.ForeignKey(ParentWithMixedOrdering, on_delete=models.CASCADE)
+    description = models.CharField(max_length=200)
+
+    class Meta:
+        ordering = ['parent', 'description']

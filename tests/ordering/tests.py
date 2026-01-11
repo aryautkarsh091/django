@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildRelatedToMixedParent, ChildRelatedToParent,
+    OrderedByFArticle, ParentWithExpression, ParentWithMixedOrdering, Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,67 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_related_ordering_with_expression_in_parent(self):
+        """
+        Ordering a child model by a related parent with expressions in
+        Meta.ordering should work correctly (regression test for #31538).
+
+        When a child model's Meta.ordering references a foreign key, and
+        the related parent model has expression-based ordering in its
+        Meta.ordering, the expressions should be skipped (not crash) and
+        only string-based ordering should be applied from the parent.
+        """
+        # Create parent and child objects
+        parent1 = ParentWithExpression.objects.create(name='Parent 1')
+        parent2 = ParentWithExpression.objects.create(name='Parent 2')
+        child1 = ChildRelatedToParent.objects.create(
+            parent=parent1,
+            description='Child B'
+        )
+        child2 = ChildRelatedToParent.objects.create(
+            parent=parent2,
+            description='Child A'
+        )
+
+        # This query should not crash with TypeError when trying to
+        # order by 'parent' which references a model with OrderBy expressions
+        queryset = ChildRelatedToParent.objects.all()
+        result = list(queryset)  # Force evaluation
+
+        # The query should execute successfully
+        self.assertEqual(len(result), 2)
+        # Since parent's Meta.ordering only has expressions (which are skipped),
+        # the ordering falls back to 'description' field
+        self.assertEqual(result[0].description, 'Child A')
+        self.assertEqual(result[1].description, 'Child B')
+
+    def test_related_ordering_with_mixed_expression_and_string(self):
+        """
+        When a parent model's Meta.ordering contains both expressions and
+        string-based ordering, the string-based ordering should still work
+        while expressions are skipped.
+        """
+        # Create parent objects with different names
+        parent_z = ParentWithMixedOrdering.objects.create(name='Z Name')
+        parent_a = ParentWithMixedOrdering.objects.create(name='A Name')
+
+        # Create children
+        child1 = ChildRelatedToMixedParent.objects.create(
+            parent=parent_z,
+            description='Child 1'
+        )
+        child2 = ChildRelatedToMixedParent.objects.create(
+            parent=parent_a,
+            description='Child 2'
+        )
+
+        # Query should work and use string-based ordering from parent's Meta
+        queryset = ChildRelatedToMixedParent.objects.all()
+        result = list(queryset)
+
+        # Should be ordered by parent__name (string-based from parent's Meta)
+        # then by description (from child's Meta)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0].parent.name, 'A Name')
+        self.assertEqual(result[1].parent.name, 'Z Name')

@@ -722,8 +722,15 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
-                results.extend(self.find_ordering_name(item, opts, alias,
-                                                       order, already_seen))
+                if hasattr(item, 'resolve_expression'):
+                    # Expression-based ordering items (F, OrderBy, etc.) are not
+                    # supported when ordering by a related field with its own ordering.
+                    # Skip them to prevent trying to resolve fields in the wrong model context.
+                    continue
+                else:
+                    # Handle string field names
+                    results.extend(self.find_ordering_name(item, opts, alias,
+                                                           order, already_seen))
             return results
         targets, alias, _ = self.query.trim_joins(targets, joins, path)
         return [(OrderBy(transform_function(t, alias), descending=descending), False) for t in targets]
