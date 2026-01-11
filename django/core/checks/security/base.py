@@ -103,9 +103,9 @@ W021 = Warning(
 )
 
 W022 = Warning(
-    'You have not set the SECURE_REFERRER_POLICY setting. Without this, your '
-    'site will not send a Referrer-Policy header. You should consider '
-    'enabling this header to protect user privacy.',
+    'You have set SECURE_REFERRER_POLICY to None. If your site should not send '
+    'a Referrer-Policy header, you can ignore this warning. Otherwise, Django '
+    'recommends using a value like "same-origin" to protect user privacy.',
     id='security.W022',
 )
 

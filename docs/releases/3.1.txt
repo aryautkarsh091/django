@@ -452,6 +452,14 @@ Miscellaneous
 * Providing a non-local remote field in the :attr:`.ForeignKey.to_field`
   argument now raises :class:`~django.core.exceptions.FieldError`.
 
+* The default value of the :setting:`SECURE_REFERRER_POLICY` setting is changed
+  from ``None`` to ``'same-origin'``. With this configured,
+  :class:`~django.middleware.security.SecurityMiddleware` sets the
+  :ref:`referrer-policy` header to ``'same-origin'`` on all responses that do
+  not already have it. This prevents the ``Referer`` header from being sent to
+  other origins. If you need the previous behavior, explicitly set
+  :setting:`SECURE_REFERRER_POLICY` to ``None`` in your project settings.
+
 .. _deprecated-features-3.1:
 
 Features deprecated in 3.1
