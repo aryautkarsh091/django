@@ -20,7 +20,7 @@ from django.core.cache import (
 )
 from django.core.cache.backends.base import InvalidCacheBackendError
 from django.core.cache.utils import make_template_fragment_key
-from django.db import close_old_connections, connection, connections
+from django.db import close_old_connections, connection, connections, router
 from django.http import (
     HttpRequest, HttpResponse, HttpResponseNotModified, StreamingHttpResponse,
 )
@@ -1070,6 +1070,43 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
             stdout=out,
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
+
+    def test_cull_with_empty_culling_result(self):
+        """
+        _cull should handle the case when cache_key_culling_sql returns no rows.
+        This can happen due to race conditions when the table becomes empty
+        during culling operations (e.g., another process deletes entries between
+        the COUNT query and the culling query).
+        """
+        # Mock the execute and fetchone methods to simulate the race condition
+        db = router.db_for_write(cache.cache_model_class)
+        with connection.cursor() as real_cursor:
+            # Mock cursor.execute to track calls
+            original_execute = real_cursor.execute
+            execute_count = [0]
+
+            def mock_execute(sql, params=None):
+                execute_count[0] += 1
+                return original_execute(sql, params)
+
+            # Mock cursor.fetchone to return None on the culling query
+            original_fetchone = real_cursor.fetchone
+            fetchone_count = [0]
+
+            def mock_fetchone():
+                fetchone_count[0] += 1
+                # First fetchone: return count showing we need to cull
+                if fetchone_count[0] == 1:
+                    return (cache._max_entries + 10,)
+                # Second fetchone: simulate empty result from culling SQL (race condition)
+                elif fetchone_count[0] == 2:
+                    return None
+                return original_fetchone()
+
+            with mock.patch.object(real_cursor, 'execute', side_effect=mock_execute):
+                with mock.patch.object(real_cursor, 'fetchone', side_effect=mock_fetchone):
+                    # This should not raise TypeError even when fetchone returns None
+                    cache._cull(db, real_cursor, timezone.now())
 
 
 @override_settings(USE_TZ=True)
