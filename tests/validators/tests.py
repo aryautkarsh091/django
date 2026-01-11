@@ -531,3 +531,43 @@ class TestValidatorEquality(TestCase):
             ProhibitNullCharactersValidator(message='message', code='code1'),
             ProhibitNullCharactersValidator(message='message', code='code2')
         )
+
+    def test_url_validator_rejects_invalid_chars_in_credentials(self):
+        """
+        Test that URLValidator rejects URLs with unencoded special characters
+        in username/password fields. According to RFC 1738 section 3.1,
+        ":", "@", and "/" must be %-encoded in user and password fields.
+        """
+        validator = URLValidator()
+
+        # URLs with invalid characters in username/password should be rejected
+        invalid_urls = [
+            'http://foo/bar@example.com',  # "/" in username
+            'http://user:pass/word@example.com',  # "/" in password
+            'http://user@name@example.com',  # "@" in username
+            'http://user:pass@word@example.com',  # "@" in password
+            'http://user:pa:ss@example.com',  # ":" in password (after first ":")
+        ]
+
+        for url in invalid_urls:
+            with self.subTest(url=url):
+                with self.assertRaises(ValidationError):
+                    validator(url)
+
+        # URLs with properly encoded special characters should be accepted
+        valid_urls = [
+            'http://user:pass@example.com',  # Normal case
+            'http://user@example.com',  # No password
+            'http://example.com',  # No auth
+            'http://user%40name:pass@example.com',  # %-encoded "@" in username
+            'http://user:pass%2Fword@example.com',  # %-encoded "/" in password
+            'http://user:pass%40word@example.com',  # %-encoded "@" in password
+            'http://user:pass%3Aword@example.com',  # %-encoded ":" in password
+        ]
+
+        for url in valid_urls:
+            with self.subTest(url=url):
+                try:
+                    validator(url)
+                except ValidationError:
+                    self.fail(f"Valid URL was rejected: {url}")
