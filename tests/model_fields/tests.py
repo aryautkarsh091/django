@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, CustomDateMethod, Foo, FooBar, RenamedField,
+    VerboseNameField, Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -185,6 +185,22 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_override_get_FIELD_display(self):
+        """
+        Can override get_FIELD_display() on the model.
+        """
+        instance = FooBar(foo_bar='a')
+        self.assertEqual(instance.get_foo_bar_display(), 'something')
+
+    def test_override_get_next_previous_by_FIELD(self):
+        """
+        Can override get_next_by_FIELD() and get_previous_by_FIELD() on the model.
+        """
+        import datetime
+        instance = CustomDateMethod(date_field=datetime.date(2020, 1, 1))
+        self.assertEqual(instance.get_next_by_date_field(), 'custom_next')
+        self.assertEqual(instance.get_previous_by_date_field(), 'custom_previous')
 
 
 class GetChoicesTests(SimpleTestCase):

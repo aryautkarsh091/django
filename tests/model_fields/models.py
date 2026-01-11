@@ -405,3 +405,22 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class FooBar(models.Model):
+    """Model to test overriding get_FIELD_display()."""
+    foo_bar = models.CharField(max_length=10, choices=[('a', 'A'), ('b', 'B')])
+
+    def get_foo_bar_display(self):
+        return "something"
+
+
+class CustomDateMethod(models.Model):
+    """Model to test overriding get_next_by_FIELD and get_previous_by_FIELD."""
+    date_field = models.DateField()
+
+    def get_next_by_date_field(self, **kwargs):
+        return "custom_next"
+
+    def get_previous_by_date_field(self, **kwargs):
+        return "custom_previous"
