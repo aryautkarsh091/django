@@ -90,7 +90,26 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
+        # To handle nested classes, we need to find where the module path ends
+        # and the class path begins. We try importing progressively shorter paths.
+        parts = path.split('.')
+
+        # Start from the longest possible module path and work backwards
+        for i in range(len(parts) - 1, 0, -1):
+            potential_module = '.'.join(parts[:i])
+            try:
+                __import__(potential_module)
+                # Successfully imported, so this is the module boundary
+                module = potential_module
+                name = '.'.join(parts[i:])
+                break
+            except (ImportError, ValueError):
+                # Not a valid module, try shorter path
+                continue
+        else:
+            # Fallback to old behavior if we can't determine the module
+            module, name = path.rsplit(".", 1)
+
         if module == "django.db.models":
             imports = {"from django.db import models"}
             name = "models.%s" % name
@@ -269,7 +288,13 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                # Qualname can include <locals> for locally defined classes.
+                if '<' not in self.value.__qualname__:
+                    return "%s.%s" % (module, self.value.__qualname__), {"import %s" % module}
+                raise ValueError(
+                    "Cannot serialize class %r: classes defined in local scopes "
+                    "cannot be serialized because they cannot be imported." % self.value
+                )
 
 
 class UUIDSerializer(BaseSerializer):

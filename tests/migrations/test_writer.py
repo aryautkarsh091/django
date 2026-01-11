@@ -61,6 +61,19 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class OuterClass:
+    """Outer class containing an inner class for testing nested class serialization."""
+    class InnerClass(models.CharField):
+        """Inner class (custom field) for testing nested class serialization."""
+        pass
+
+
+class DeconstructibleClass:
+    """Class with deconstruct method for testing class argument serialization."""
+    def deconstruct(self):
+        return ('migrations.test_writer.DeconstructibleClass', [], {})
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -726,12 +739,8 @@ class WriterTests(SimpleTestCase):
         # Yes, it doesn't make sense to use a class as a default for a
         # CharField. It does make sense for custom fields though, for example
         # an enumfield that takes the enum class as an argument.
-        class DeconstructibleInstances:
-            def deconstruct(self):
-                return ('DeconstructibleInstances', [], {})
-
-        string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        string = MigrationWriter.serialize(models.CharField(default=DeconstructibleClass))[0]
+        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleClass)")
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +756,37 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Nested classes (e.g. a custom field class defined within a model class)
+        should be serialized with their qualified path (e.g. 'Outer.Inner'),
+        not just their name (e.g. 'Inner').
+        """
+        # Test serializing a nested class as a type
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        self.assertEqual(string, "migrations.test_writer.OuterClass.InnerClass")
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Test serializing an instance of a nested field class (real-world use case)
+        # This is what happens when makemigrations processes a model with a field
+        # whose class is nested inside another class
+        inner_field_instance = OuterClass.InnerClass(max_length=100)
+        string, imports = MigrationWriter.serialize(inner_field_instance)
+        self.assertEqual(string, "migrations.test_writer.OuterClass.InnerClass(max_length=100)")
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+    def test_serialize_local_class_raises_error(self):
+        """
+        Classes defined in a local scope cannot be serialized because they
+        cannot be imported.
+        """
+        class LocalClass:
+            pass
+
+        with self.assertRaisesMessage(
+            ValueError,
+            "Cannot serialize class %r: classes defined in local scopes "
+            "cannot be serialized because they cannot be imported." % LocalClass
+        ):
+            MigrationWriter.serialize(LocalClass)
