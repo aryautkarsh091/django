@@ -1302,3 +1302,146 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+class ResolverCacheTests(SimpleTestCase):
+    """
+    Tests for the URLResolver cache optimization to prevent multiple
+    URLResolver instances from being created unnecessarily.
+    """
+
+    def test_get_resolver_caches_same_instance_before_and_after_set_urlconf(self):
+        """
+        Test that get_resolver() returns the same cached instance whether
+        called with None before set_urlconf() or with get_urlconf() after
+        set_urlconf(). This prevents multiple expensive URLResolver._populate()
+        calls when reverse() or other functions are called at import time
+        and during request handling.
+        """
+        from django.urls import clear_url_caches, set_urlconf
+
+        # Clear any existing caches to start fresh
+        clear_url_caches()
+
+        # Call get_resolver with None (simulating import-time call)
+        resolver1 = get_resolver(None)
+
+        # Set the urlconf to the same value as ROOT_URLCONF
+        # (simulating what happens during request handling)
+        set_urlconf(settings.ROOT_URLCONF)
+
+        # Call get_resolver with None again (should use get_urlconf() internally)
+        resolver2 = get_resolver(None)
+
+        # Both should be the exact same instance (not just equal, but identical)
+        self.assertIs(
+            resolver1,
+            resolver2,
+            "get_resolver should return the same cached instance before and "
+            "after set_urlconf when the urlconf value is the same"
+        )
+
+        # Verify that calling with get_urlconf() also returns same instance
+        resolver3 = get_resolver(get_urlconf())
+        self.assertIs(
+            resolver1,
+            resolver3,
+            "get_resolver(None) and get_resolver(get_urlconf()) should return "
+            "the same cached instance when get_urlconf() returns ROOT_URLCONF"
+        )
+
+        # Clean up
+        clear_url_caches()
+
+    def test_get_resolver_different_urlconfs_create_different_instances(self):
+        """
+        Test that different URLconfs still create different resolver instances.
+        """
+        from django.urls import clear_url_caches
+
+        # Clear any existing caches to start fresh
+        clear_url_caches()
+
+        # Get resolver with default ROOT_URLCONF
+        resolver1 = get_resolver(None)
+
+        # Get resolver with a different URLconf
+        resolver2 = get_resolver('urlpatterns_reverse.urls_without_handlers')
+
+        # These should be different instances
+        self.assertIsNot(
+            resolver1,
+            resolver2,
+            "Different URLconfs should create different resolver instances"
+        )
+
+        # Clean up
+        clear_url_caches()
+
+    def test_get_resolver_populate_called_once(self):
+        """
+        Test that URLResolver._populate() is only called once for the same
+        URLconf, even when get_resolver() is called multiple times with
+        different argument forms that resolve to the same URLconf.
+        """
+        from django.urls import clear_url_caches, set_urlconf
+        from django.urls.resolvers import _get_resolver
+
+        # Clear any existing caches to start fresh
+        clear_url_caches()
+
+        # Track how many times URLResolver is instantiated
+        resolver_instances = []
+        original_init = URLResolver.__init__
+
+        def tracking_init(self, *args, **kwargs):
+            resolver_instances.append(self)
+            return original_init(self, *args, **kwargs)
+
+        URLResolver.__init__ = tracking_init
+
+        try:
+            # Call get_resolver with None before set_urlconf
+            resolver1 = get_resolver(None)
+            # Trigger population by accessing url_patterns
+            _ = resolver1.url_patterns
+
+            # Set the urlconf
+            set_urlconf(settings.ROOT_URLCONF)
+
+            # Call get_resolver with None after set_urlconf
+            resolver2 = get_resolver(None)
+            # Trigger population by accessing url_patterns
+            _ = resolver2.url_patterns
+
+            # Call get_resolver with get_urlconf()
+            resolver3 = get_resolver(get_urlconf())
+            # Trigger population by accessing url_patterns
+            _ = resolver3.url_patterns
+
+            # All should be the same instance
+            self.assertIs(resolver1, resolver2)
+            self.assertIs(resolver2, resolver3)
+
+            # Count how many resolver instances for ROOT_URLCONF were created
+            root_urlconf_instances = [
+                r for r in resolver_instances
+                if r.urlconf_name == settings.ROOT_URLCONF
+            ]
+
+            # Only one instance should be created for ROOT_URLCONF
+            self.assertEqual(
+                len(root_urlconf_instances),
+                1,
+                f"{len(root_urlconf_instances)} URLResolver instances were created "
+                f"for ROOT_URLCONF, expected 1. This means _populate() was called "
+                f"multiple times unnecessarily."
+            )
+
+        finally:
+            # Restore original __init__
+            URLResolver.__init__ = original_init
+
+        # Clean up
+        clear_url_caches()
