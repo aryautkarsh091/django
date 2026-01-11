@@ -892,8 +892,21 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
+        """
+        With default settings, FILE_UPLOAD_PERMISSIONS should be 0o644.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_set_to_none(self):
+        """
+        When FILE_UPLOAD_PERMISSIONS is explicitly set to None,
+        permissions should respect the umask.
+        """
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
@@ -912,6 +925,34 @@ class FileStoragePermissions(unittest.TestCase):
         name = self.storage.save("the_directory/the_file", ContentFile("data"))
         dir_mode = os.stat(os.path.dirname(self.storage.path(name)))[0] & 0o777
         self.assertEqual(dir_mode, 0o777 & ~self.umask)
+
+    def test_file_upload_temp_file_consistency(self):
+        """
+        Test that files saved via TemporaryUploadedFile (which uses
+        file_move_safe with os.rename from a temp file) get the same
+        permissions as files saved via InMemoryUploadedFile (which uses
+        os.open directly). This is a regression test for the issue where
+        temporary files had 0o600 permissions while in-memory files had
+        different permissions.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+
+        # Simulate saving an in-memory uploaded file (normal path)
+        memory_file = self.storage.save("memory_file", ContentFile("data"))
+        memory_mode = os.stat(self.storage.path(memory_file))[0] & 0o777
+
+        # Simulate saving a temporary uploaded file (uses file_move_safe)
+        temp_file_obj = TemporaryUploadedFile("temp_file", "text/plain", 4, "utf-8")
+        temp_file_obj.write(b"data")
+        temp_file_obj.seek(0)
+        temp_file = self.storage.save("temp_file", temp_file_obj)
+        temp_mode = os.stat(self.storage.path(temp_file))[0] & 0o777
+        temp_file_obj.close()
+
+        # Both should have the same permissions (0o644 by default)
+        self.assertEqual(memory_mode, 0o644)
+        self.assertEqual(temp_mode, 0o644)
+        self.assertEqual(memory_mode, temp_mode)
 
 
 class FileStoragePathParsing(SimpleTestCase):
