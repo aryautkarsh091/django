@@ -21,7 +21,7 @@ from django.utils.dateparse import (
     parse_date, parse_datetime, parse_duration, parse_time,
 )
 from django.utils.duration import duration_microseconds, duration_string
-from django.utils.functional import Promise, cached_property
+from django.utils.functional import LazyObject, Promise, cached_property
 from django.utils.ipv6 import clean_ipv6_address
 from django.utils.itercompat import is_iterable
 from django.utils.text import capfirst
@@ -804,6 +804,12 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        # Unwrap any nested LazyObject instances (e.g., SimpleLazyObject).
+        # Continue unwrapping until we get a non-LazyObject value.
+        while isinstance(value, LazyObject):
+            # __reduce__ returns (unpickler, (wrapped_value,)), so we extract
+            # the wrapped value which will trigger _setup() if needed.
+            value = value.__reduce__()[1][0]
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
