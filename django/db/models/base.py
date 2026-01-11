@@ -201,10 +201,23 @@ class ModelBase(type):
             if base != new_class and not base._meta.abstract:
                 continue
             # Locate OneToOneField instances.
+            # First pass: collect all OneToOne fields
+            candidate_fields = []
             for field in base._meta.local_fields:
                 if isinstance(field, OneToOneField):
                     related = resolve_relation(new_class, field.remote_field.model)
-                    parent_links[make_model_tuple(related)] = field
+                    candidate_fields.append((make_model_tuple(related), field))
+
+            # Second pass: prioritize parent_link=True fields
+            for related_key, field in candidate_fields:
+                if field.remote_field.parent_link:
+                    # Always use the parent_link field, overwriting any previous
+                    # OneToOneField to the same parent model
+                    parent_links[related_key] = field
+                elif related_key not in parent_links:
+                    # Only use non-parent_link fields if no field has been set yet
+                    # for this parent model
+                    parent_links[related_key] = field
 
         # Track fields inherited from base models.
         inherited_attributes = set()

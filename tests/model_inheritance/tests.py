@@ -522,3 +522,69 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class MultipleOneToOneFieldsTests(SimpleTestCase):
+    """
+    Tests for multi-table inheritance with multiple OneToOne fields to the
+    parent model. The parent_link field should be used regardless of field
+    declaration order.
+    """
+    @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_onetoone_fields_before(self):
+        """
+        Test that parent_link=True field is correctly identified even when
+        declared BEFORE other OneToOne fields to the same parent model.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            # Explicit parent_link field comes BEFORE other OneToOne field
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking',
+                on_delete=models.PROTECT
+            )
+
+        # The parent_link field should be used as the primary key
+        self.assertEqual(Picking._meta.pk.name, 'document_ptr')
+        # The parent should be correctly identified
+        self.assertIn(Document, Picking._meta.parents)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
+
+    @isolate_apps('model_inheritance')
+    def test_parent_link_with_multiple_onetoone_fields_after(self):
+        """
+        Test that parent_link=True field is correctly identified even when
+        declared AFTER other OneToOne fields to the same parent model.
+        """
+        class Document(models.Model):
+            pass
+
+        class Picking(Document):
+            # Other OneToOne field comes FIRST
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking',
+                on_delete=models.PROTECT
+            )
+            # Explicit parent_link field comes AFTER
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        # The parent_link field should be used as the primary key
+        self.assertEqual(Picking._meta.pk.name, 'document_ptr')
+        # The parent should be correctly identified
+        self.assertIn(Document, Picking._meta.parents)
+        self.assertEqual(Picking._meta.parents[Document].name, 'document_ptr')
