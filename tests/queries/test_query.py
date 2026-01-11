@@ -113,3 +113,29 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        resolve_lookup_value() should preserve the type of list inputs.
+        This is important for field types like PickledField that depend
+        on exact value matching.
+        """
+        query = Query(Author)
+        list_value = [1, 2, 3]
+        resolved = query.resolve_lookup_value(
+            list_value, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [1, 2, 3])
+
+    def test_resolve_lookup_value_preserves_tuple_type(self):
+        """
+        resolve_lookup_value() should preserve the type of tuple inputs.
+        """
+        query = Query(Author)
+        tuple_value = (1, 2, 3)
+        resolved = query.resolve_lookup_value(
+            tuple_value, can_reuse=None, allow_joins=True, simple_col=False
+        )
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, (1, 2, 3))
