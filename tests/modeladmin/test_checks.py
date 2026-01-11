@@ -509,6 +509,42 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_field_with_descriptor_that_raises_on_class_access(self):
+        """
+        Regression test for #30456. Fields that use descriptors which raise
+        AttributeError when accessed on the model class (like PositionField
+        from django-positions) should still be valid in list_display.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'field_with_descriptor')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_many_to_many_field_with_descriptor_that_raises_on_class_access(self):
+        """
+        Regression test for #30456. Ensure that ManyToManyFields are still
+        correctly identified as invalid even when hasattr returns False.
+        """
+        # Create a descriptor that raises AttributeError for the 'users' field
+        from .models import FieldDescriptor
+        original_users = ValidationTestModel.users
+        try:
+            ValidationTestModel.users = FieldDescriptor(
+                ValidationTestModel._meta.get_field('users')
+            )
+
+            class TestModelAdmin(ModelAdmin):
+                list_display = ('name', 'users')
+
+            self.assertIsInvalid(
+                TestModelAdmin, ValidationTestModel,
+                "The value of 'list_display[1]' must not be a ManyToManyField.",
+                'admin.E109'
+            )
+        finally:
+            # Restore the original descriptor
+            ValidationTestModel.users = original_users
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 

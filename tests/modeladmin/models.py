@@ -2,6 +2,22 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class FieldDescriptor:
+    """
+    A descriptor that simulates fields like PositionField which raise an
+    exception when accessed on the model class rather than an instance.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError(
+                "FieldDescriptor must be accessed via an instance, not the model class."
+            )
+        return instance.__dict__.get(self.field.name)
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -45,9 +61,18 @@ class ValidationTestModel(models.Model):
     best_friend = models.OneToOneField(User, models.CASCADE, related_name='best_friend')
     # This field is intentionally 2 characters long (#16080).
     no = models.IntegerField(verbose_name="Number", blank=True, null=True)
+    # A field that uses a descriptor that raises AttributeError when accessed on the class.
+    # This simulates fields like PositionField from django-positions.
+    field_with_descriptor = models.IntegerField(default=0)
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"
+
+
+# Add the descriptor after the model is defined
+ValidationTestModel.field_with_descriptor = FieldDescriptor(
+    ValidationTestModel._meta.get_field('field_with_descriptor')
+)
 
 
 class ValidationTestInlineModel(models.Model):
