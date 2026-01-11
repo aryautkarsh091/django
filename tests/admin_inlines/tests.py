@@ -1024,3 +1024,99 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestGetInlinesHook(TestDataMixin, TestCase):
+    """Tests for the get_inlines() hook."""
+    factory = RequestFactory()
+
+    def test_get_inlines_hook_returns_default_inlines(self):
+        """get_inlines() returns the inlines attribute by default."""
+        class CustomHolderAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+        ma = CustomHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        self.assertEqual(ma.get_inlines(request), [InnerInline])
+
+    def test_get_inlines_hook_with_obj(self):
+        """get_inlines() receives the obj parameter."""
+        class CustomHolderAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj and obj.dummy > 50:
+                    return []
+                return self.inlines
+
+        holder_low = Holder.objects.create(dummy=10)
+        holder_high = Holder.objects.create(dummy=100)
+
+        ma = CustomHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+
+        # With low value, should return inlines
+        self.assertEqual(ma.get_inlines(request, holder_low), [InnerInline])
+
+        # With high value, should return no inlines
+        self.assertEqual(ma.get_inlines(request, holder_high), [])
+
+    def test_get_inlines_hook_based_on_request(self):
+        """get_inlines() can return different inlines based on request."""
+        class CustomHolderAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                if hasattr(request, 'show_inlines') and request.show_inlines:
+                    return self.inlines
+                return []
+
+        ma = CustomHolderAdmin(Holder, admin_site)
+
+        # Request without show_inlines
+        request = self.factory.get('/')
+        self.assertEqual(ma.get_inlines(request), [])
+
+        # Request with show_inlines
+        request = self.factory.get('/')
+        request.show_inlines = True
+        self.assertEqual(ma.get_inlines(request), [InnerInline])
+
+    def test_get_inlines_affects_get_inline_instances(self):
+        """get_inline_instances() uses get_inlines() to get inline classes."""
+        class CustomHolderAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj and obj.dummy > 50:
+                    return []
+                return self.inlines
+
+        holder_low = Holder.objects.create(dummy=10)
+        holder_high = Holder.objects.create(dummy=100)
+
+        ma = CustomHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        # With low value, should have inline instances
+        inline_instances = ma.get_inline_instances(request, holder_low)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], InnerInline)
+
+        # With high value, should have no inline instances
+        inline_instances = ma.get_inline_instances(request, holder_high)
+        self.assertEqual(len(inline_instances), 0)
+
+    def test_get_inlines_integration_with_change_view(self):
+        """get_inlines() is properly used in the change view."""
+        holder_low = Holder.objects.create(dummy=10)
+
+        self.client.force_login(self.superuser)
+
+        # For low value, inline should appear
+        url = reverse('admin:admin_inlines_holder_change', args=(holder_low.id,))
+        response = self.client.get(url)
+        # The default Holder admin has InnerInline
+        self.assertEqual(len(response.context['inline_admin_formsets']), 1)
