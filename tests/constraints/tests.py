@@ -79,6 +79,70 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_and_nested_q(self):
+        """
+        Test that CheckConstraint with OR and nested Q objects generates
+        SQL without table-qualified column names.
+        """
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        check = models.Q(
+            models.Q(price__gt=5, discounted_price__isnull=False),
+            models.Q(price__lte=5),
+            _connector='OR'
+        )
+        constraint = models.CheckConstraint(check=check, name='test_constraint')
+
+        # Build the WHERE clause using build_where which should use simple_col=True
+        query = Query(model=Product)
+        where = query.build_where(check)
+
+        # Get a compiler to generate SQL
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table-qualified column names
+        # (e.g., "constraints_product"."price" or "new__constraints_product"."price")
+        self.assertNotIn('"constraints_product"."price"', sql)
+        self.assertNotIn('"constraints_product"."discounted_price"', sql)
+        # Check for common variations in different databases
+        self.assertNotIn('constraints_product.price', sql)
+        self.assertNotIn('constraints_product.discounted_price', sql)
+
+    def test_check_constraint_with_deeply_nested_q(self):
+        """
+        Test that CheckConstraint with deeply nested Q objects generates
+        SQL without table-qualified column names.
+        """
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        # Create a deeply nested Q object: (A AND B) OR (C AND (D OR E))
+        check = models.Q(
+            models.Q(price__gt=10, discounted_price__isnull=False) |
+            models.Q(
+                price__lte=10,
+            ) & (models.Q(name__startswith='P') | models.Q(name__startswith='S'))
+        )
+        constraint = models.CheckConstraint(check=check, name='test_constraint_nested')
+
+        # Build the WHERE clause using build_where which should use simple_col=True
+        query = Query(model=Product)
+        where = query.build_where(check)
+
+        # Get a compiler to generate SQL
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table-qualified column names
+        self.assertNotIn('"constraints_product"."price"', sql)
+        self.assertNotIn('"constraints_product"."discounted_price"', sql)
+        self.assertNotIn('"constraints_product"."name"', sql)
+        self.assertNotIn('constraints_product.price', sql)
+        self.assertNotIn('constraints_product.discounted_price', sql)
+        self.assertNotIn('constraints_product.name', sql)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
