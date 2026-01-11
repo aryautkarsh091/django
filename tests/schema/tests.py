@@ -2333,6 +2333,28 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             editor.remove_index(Author, index)
 
+    def test_index_sql_whitespace(self):
+        """
+        Test that CREATE INDEX statements have proper whitespace formatting:
+        - Space before DESC/ASC ordering
+        - No trailing space when using opclasses without explicit ordering
+        """
+        # Test DESC ordering has proper whitespace
+        index = Index(fields=['-name'], name='test_idx_desc')
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(Author, editor))
+            # Should have space before DESC
+            self.assertIn(' DESC', sql, 'Missing space before DESC in: ' + sql)
+            # Should not have DESC without space
+            self.assertNotIn('"DESC', sql, 'DESC should have space before it in: ' + sql)
+
+        # Test ascending ordering (empty suffix) doesn't add extra space
+        index_asc = Index(fields=['name'], name='test_idx_asc')
+        with connection.schema_editor() as editor:
+            sql_asc = str(index_asc.create_sql(Author, editor))
+            # Should not have trailing space before closing parenthesis
+            self.assertNotIn(' )', sql_asc, 'Trailing space found in: ' + sql_asc)
+
     def test_indexes(self):
         """
         Tests creation/altering of indexes

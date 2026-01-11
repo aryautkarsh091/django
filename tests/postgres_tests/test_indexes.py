@@ -442,3 +442,31 @@ class SchemaTests(PostgreSQLTestCase):
         with connection.schema_editor() as editor:
             editor.remove_index(CharFieldModel, index)
         self.assertNotIn(index_name, self.get_constraints(CharFieldModel._meta.db_table))
+
+    def test_index_opclasses_sql_whitespace(self):
+        """
+        Test that CREATE INDEX statements with opclasses have proper whitespace:
+        - No trailing space when using opclasses without explicit ordering
+        - Proper space before DESC when using opclasses with descending order
+        """
+        from django.db.models import Index
+        # Test opclass without ordering (ascending by default)
+        index_asc = Index(fields=['field'], name='test_opclass_asc', opclasses=['text_pattern_ops'])
+        with connection.schema_editor() as editor:
+            sql_asc = str(index_asc.create_sql(CharFieldModel, editor))
+            # Should not have trailing space: "text_pattern_ops )"
+            self.assertNotIn('text_pattern_ops )', sql_asc,
+                             'Trailing space found after opclass: ' + sql_asc)
+            # Should have the opclass
+            self.assertIn('text_pattern_ops', sql_asc)
+
+        # Test opclass with DESC ordering
+        index_desc = Index(fields=['-field'], name='test_opclass_desc', opclasses=['text_pattern_ops'])
+        with connection.schema_editor() as editor:
+            sql_desc = str(index_desc.create_sql(CharFieldModel, editor))
+            # Should have proper spacing: "text_pattern_ops DESC"
+            self.assertIn('text_pattern_ops DESC', sql_desc,
+                          'Missing proper spacing in: ' + sql_desc)
+            # Should not have DESC without space before it
+            self.assertNotIn('text_pattern_opsDESC', sql_desc,
+                             'Missing space before DESC: ' + sql_desc)

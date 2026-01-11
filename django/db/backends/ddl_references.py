@@ -84,7 +84,9 @@ class Columns(TableColumns):
     def __str__(self):
         def col_str(column, idx):
             try:
-                return self.quote_name(column) + self.col_suffixes[idx]
+                suffix = self.col_suffixes[idx]
+                # Add space before suffix if it's non-empty
+                return self.quote_name(column) + (' ' + suffix if suffix else '')
             except IndexError:
                 return self.quote_name(column)
 
@@ -114,7 +116,10 @@ class IndexColumns(Columns):
             # length as self.columns.
             col = '{} {}'.format(self.quote_name(column), self.opclasses[idx])
             try:
-                col = '{} {}'.format(col, self.col_suffixes[idx])
+                suffix = self.col_suffixes[idx]
+                # Only add suffix if it's non-empty, with proper spacing
+                if suffix:
+                    col = '{} {}'.format(col, suffix)
             except IndexError:
                 pass
             return col
