@@ -773,6 +773,41 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domains in DNS_NAME with non-unicode encoding.
+        When the DNS hostname contains non-ASCII characters and the email encoding
+        is set to a non-unicode encoding like iso-8859-1, the domain should be
+        converted to punycode to prevent encoding errors.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with Chinese characters
+        dns_name = CachedDnsName()
+        with patch.object(dns_name, 'get_fqdn', return_value='xn--p8s937b'):
+            with patch('django.core.mail.message.DNS_NAME', dns_name):
+                email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                message = email.message()
+                # Verify that the Message-ID contains punycode representation
+                self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test with the hostname from the bug report - test actual encoding
+        with patch('socket.getfqdn', return_value='正宗'):
+            dns_name_test = CachedDnsName()
+            # Verify the CachedDnsName properly converts to punycode
+            encoded_domain = str(dns_name_test)
+            self.assertEqual(encoded_domain, 'xn--jbt908a')
+
+            with patch('django.core.mail.message.DNS_NAME', dns_name_test):
+                email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                # This should not raise UnicodeEncodeError
+                message = email.message()
+                # Verify that the Message-ID contains punycode representation
+                self.assertIn('xn--jbt908a', message['Message-ID'])
+
 
 @requires_tz_support
 class MailTimeZoneTests(SimpleTestCase):
