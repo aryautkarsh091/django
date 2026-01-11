@@ -74,6 +74,39 @@ class BasicExpressionsTests(TestCase):
         companies = Company.objects.annotate(foo=RawSQL('%s', ['value']))
         self.assertEqual(companies.count(), 3)
 
+    def test_wrapped_expression_group_by(self):
+        # Test that constant expressions wrapped in ExpressionWrapper
+        # are not included in the GROUP BY clause.
+        # Regression test for ticket #XXXXX
+        companies = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_employees'))
+        # Should execute without database error
+        self.assertEqual(companies.count(), 3)
+        # Verify the annotated value is correct
+        for company in companies:
+            self.assertEqual(company['expr_res'], 3)
+        # Verify the sum values are correct
+        company_sums = {c['name']: c['sum'] for c in companies}
+        self.assertEqual(company_sums['Example Inc.'], 2300)
+        self.assertEqual(company_sums['Foobar Ltd.'], 3)
+        self.assertEqual(company_sums['Test GmbH'], 32)
+
+    def test_wrapped_expression_with_non_constant(self):
+        # Test that ExpressionWrapper correctly includes non-constant
+        # expressions in the GROUP BY clause
+        companies = Company.objects.annotate(
+            expr_res=ExpressionWrapper(F('num_employees') * 2, output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_chairs'))
+        # Should execute without database error
+        self.assertEqual(companies.count(), 3)
+        # Verify the results
+        company_dict = {c['name']: c for c in companies}
+        self.assertEqual(company_dict['Example Inc.']['expr_res'], 4600)
+        self.assertEqual(company_dict['Example Inc.']['sum'], 5)
+        self.assertEqual(company_dict['Foobar Ltd.']['expr_res'], 6)
+        self.assertEqual(company_dict['Foobar Ltd.']['sum'], 4)
+
     @skipUnlessDBFeature('supports_boolean_expr_in_select_clause')
     def test_filtering_on_annotate_that_uses_q(self):
         self.assertEqual(
