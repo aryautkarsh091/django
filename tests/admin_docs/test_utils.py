@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,71 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+
+    def test_replace_named_groups(self):
+        """
+        Named groups should be replaced with their group names.
+        """
+        tests = (
+            # Basic replacement
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^<a>/b/(\w+)$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+            # Trailing groups without trailing slash (bug report)
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)',
+             r'entries/<pk>/relationships/<related_field>'),
+            # Trailing groups with trailing slash
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)/',
+             r'entries/<pk>/relationships/<related_field>/'),
+            # Single group at various positions
+            (r'(?P<single>\w+)', r'<single>'),
+            (r'^(?P<start>\w+)', r'^<start>'),
+            (r'(?P<end>\w+)$', r'<end>$'),
+            # Complex patterns with character classes
+            (r'(?P<slug>[^/.]+)', r'<slug>'),
+            (r'^api/(?P<version>v\d+)/(?P<endpoint>\w+)$',
+             r'^api/<version>/<endpoint>$'),
+            # Nested groups
+            (r'^(?P<a>(x|y))/b$', r'^<a>/b$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+
+class ReplaceUnnamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    """
+
+    def test_replace_unnamed_groups(self):
+        """
+        Unnamed groups should be replaced with '<var>'.
+        """
+        tests = (
+            # Basic replacement
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^(?P<a>\w+)/b/<var>$'),
+            (r'^(?P<a>\w+)/b/((x|y)\w+)$', r'^(?P<a>\w+)/b/<var>$'),
+            # Trailing groups without trailing slash
+            (r'entries/(\w+)/relationships/(\w+)',
+             r'entries/<var>/relationships/<var>'),
+            # Trailing groups with trailing slash
+            (r'entries/(\w+)/relationships/(\w+)/',
+             r'entries/<var>/relationships/<var>/'),
+            # Single group at various positions
+            (r'(\w+)', r'<var>'),
+            (r'^(\w+)', r'^<var>'),
+            (r'(\w+)$', r'<var>$'),
+            # Multiple unnamed groups
+            (r'^api/(\w+)/(\w+)/(\d+)$', r'^api/<var>/<var>/<var>$'),
+            # Nested unnamed groups
+            (r'^b/((x|y)\w+)$', r'^b/<var>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
