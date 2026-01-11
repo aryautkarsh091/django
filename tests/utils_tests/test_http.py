@@ -325,8 +325,66 @@ class HttpDateProcessingTests(unittest.TestCase):
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
     def test_parsing_year_less_than_70(self):
+        # This test may fail in the future depending on current year.
+        # The test is kept for backward compatibility demonstration but
+        # behavior now depends on RFC 7231 logic (50-year rule).
         parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
+        # As of 2026, year 37 would be 2037 (not more than 50 years in future)
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+
+    def test_parsing_two_digit_year_rfc7231_compliance(self):
+        """
+        Test that two-digit years follow RFC 7231 Section 7.1.1.1:
+        "Recipients of a timestamp value in rfc850-date format, which uses a
+        two-digit year, MUST interpret a timestamp that appears to be more
+        than 50 years in the future as representing the most recent year in
+        the past that had the same last two digits."
+        """
+        from datetime import datetime as dt
+        current_year = dt.utcnow().year
+        current_century = current_year - (current_year % 100)
+
+        # Test a date that is within 50 years in the future
+        # (should be interpreted in the current century)
+        future_year_2digit = (current_year + 20) % 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % future_year_2digit
+        parsed = parse_http_date(test_date)
+        expected_year = current_century + future_year_2digit
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed),
+            datetime(expected_year, 11, 6, 8, 49, 37)
+        )
+
+        # Test a date that is more than 50 years in the future
+        # (should be interpreted in the previous century)
+        far_future_year_2digit = (current_year + 70) % 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % far_future_year_2digit
+        parsed = parse_http_date(test_date)
+        expected_year = current_century + far_future_year_2digit - 100
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed),
+            datetime(expected_year, 11, 6, 8, 49, 37)
+        )
+
+        # Test edge case: exactly 50 years in the future (should be current century)
+        edge_year_2digit = (current_year + 50) % 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % edge_year_2digit
+        parsed = parse_http_date(test_date)
+        expected_year = current_century + edge_year_2digit
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed),
+            datetime(expected_year, 11, 6, 8, 49, 37)
+        )
+
+        # Test edge case: 51 years in the future (should be previous century)
+        edge_year_2digit = (current_year + 51) % 100
+        test_date = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % edge_year_2digit
+        parsed = parse_http_date(test_date)
+        expected_year = current_century + edge_year_2digit - 100
+        self.assertEqual(
+            datetime.utcfromtimestamp(parsed),
+            datetime(expected_year, 11, 6, 8, 49, 37)
+        )
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
