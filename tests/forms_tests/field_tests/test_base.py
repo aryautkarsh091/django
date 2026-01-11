@@ -1,4 +1,6 @@
-from django.forms import ChoiceField, Field, Form, Select
+import copy
+
+from django.forms import CharField, ChoiceField, Field, Form, Select
 from django.test import SimpleTestCase
 
 
@@ -34,6 +36,51 @@ class BasicFieldsTests(SimpleTestCase):
         f.fields['field2'].choices = [('2', '2')]
         self.assertEqual(f.fields['field1'].widget.choices, [('1', '1')])
         self.assertEqual(f.fields['field2'].widget.choices, [('2', '2')])
+
+    def test_field_deepcopy_copies_error_messages(self):
+        """
+        Test that __deepcopy__ creates a deep copy of error_messages
+        so that modifications to one field's error messages don't affect
+        other fields.
+        """
+        field = CharField(error_messages={'required': 'Original message'})
+        field_copy = copy.deepcopy(field)
+
+        # Modify the copy's error messages
+        field_copy.error_messages['required'] = 'Modified message'
+
+        # Original field's error messages should remain unchanged
+        self.assertEqual(field.error_messages['required'], 'Original message')
+        self.assertEqual(field_copy.error_messages['required'], 'Modified message')
+
+        # The error_messages dicts should be different objects
+        self.assertIsNot(field.error_messages, field_copy.error_messages)
+
+    def test_field_deepcopy_in_form_instances(self):
+        """
+        Test that when forms are instantiated, field copies don't share
+        error_messages dictionaries.
+        """
+        class MyForm(Form):
+            name = CharField()
+
+        form1 = MyForm()
+        form2 = MyForm()
+
+        # Modify form1's field error messages
+        form1.fields['name'].error_messages['required'] = 'Custom message for form1'
+
+        # form2's field should have the original error message
+        self.assertNotEqual(
+            form2.fields['name'].error_messages['required'],
+            'Custom message for form1'
+        )
+
+        # The error_messages dicts should be different objects
+        self.assertIsNot(
+            form1.fields['name'].error_messages,
+            form2.fields['name'].error_messages
+        )
 
 
 class DisabledFieldTests(SimpleTestCase):
