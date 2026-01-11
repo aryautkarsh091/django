@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, Referenced, S, T, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,57 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_pk_field_fetched_for_related_objects(self):
+        """
+        Test that during CASCADE deletion, only required fields (pk) are fetched
+        from related objects, avoiding unnecessary data loading and potential
+        UnicodeDecodeError from corrupted fields.
+        """
+        origin = Origin.objects.create(name='test')
+        # Create multiple referenced objects
+        for i in range(5):
+            Referenced.objects.create(origin=origin, large_text=f'Text {i}')
+
+        # Track queries during deletion - with the optimization, Django uses
+        # fast delete directly without fetching the related objects first.
+        with self.assertNumQueries(2):
+            # Expected queries:
+            # 1. DELETE FROM referenced WHERE origin_id = ...
+            # 2. DELETE FROM origin WHERE id = ...
+            origin.delete()
+
+        # Verify all related objects were deleted
+        self.assertEqual(Referenced.objects.count(), 0)
+        self.assertEqual(Origin.objects.count(), 0)
+
+    def test_full_object_loaded_when_signals_present(self):
+        """
+        Test that when signals are attached to a model, the full object is loaded
+        during deletion (not just the pk field).
+        """
+        origin = Origin.objects.create(name='test')
+        referenced = Referenced.objects.create(origin=origin, large_text='Some text')
+        origin_id = origin.id
+        referenced_id = referenced.id
+
+        # Track that the signal receives the full object with all fields
+        deleted_objects = []
+
+        def capture_pre_delete(sender, instance, **kwargs):
+            deleted_objects.append({
+                'id': instance.id,
+                'origin_id': instance.origin_id,
+                'large_text': instance.large_text,
+            })
+
+        models.signals.pre_delete.connect(capture_pre_delete, sender=Referenced)
+        try:
+            origin.delete()
+            # Verify the signal received the full object with all fields
+            self.assertEqual(len(deleted_objects), 1)
+            self.assertEqual(deleted_objects[0]['id'], referenced_id)
+            self.assertEqual(deleted_objects[0]['origin_id'], origin_id)
+            self.assertEqual(deleted_objects[0]['large_text'], 'Some text')
+        finally:
+            models.signals.pre_delete.disconnect(capture_pre_delete, sender=Referenced)

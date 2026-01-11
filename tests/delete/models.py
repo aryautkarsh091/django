@@ -126,3 +126,15 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """Test model to verify deletion optimization."""
+    name = models.CharField(max_length=100)
+
+
+class Referenced(models.Model):
+    """Test model to verify that only required fields are fetched during cascade deletion."""
+    origin = models.ForeignKey(Origin, on_delete=models.CASCADE)
+    # Add a text field that could have invalid unicode data
+    large_text = models.TextField(blank=True, default='')

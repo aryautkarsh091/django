@@ -232,9 +232,19 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        qs = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+        # Fetch only the primary key field to avoid loading unnecessary data,
+        # unless the model has signals that require full object data.
+        model = related.related_model
+        if not (signals.pre_delete.has_listeners(model) or
+                signals.post_delete.has_listeners(model) or
+                signals.m2m_changed.has_listeners(model)):
+            # Only load the primary key field for better performance and to
+            # avoid issues with corrupted data in other fields.
+            qs = qs.only('pk')
+        return qs
 
     def instances_with_model(self):
         for model, instances in self.data.items():
