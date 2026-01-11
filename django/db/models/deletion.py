@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -257,6 +257,43 @@ class Collector:
             **{"%s__in" % related.field.name: objs}
         )
 
+    def _combine_fast_deletes(self):
+        """
+        Group fast deletes by table and combine WHERE conditions
+        for the same table to reduce the number of database queries.
+
+        Returns a list of querysets with combined conditions.
+        """
+        # Group querysets by (model, db_table)
+        grouped_deletes = defaultdict(list)
+        for qs in self.fast_deletes:
+            model = qs.model
+            db_table = model._meta.db_table
+            grouped_deletes[(model, db_table)].append(qs)
+
+        # Combine conditions for the same table
+        combined_deletes = []
+        for (model, db_table), querysets in grouped_deletes.items():
+            if len(querysets) == 1:
+                # Single queryset, no need to combine
+                combined_deletes.append(querysets[0])
+            else:
+                # Multiple querysets for the same table - combine with OR
+                # Create a new queryset with combined WHERE conditions
+                combined_qs = model._base_manager.using(self.using).all()
+                # Combine all WHERE clauses with OR connector
+                from django.db.models.sql.where import WhereNode
+                combined_where = WhereNode(connector='OR')
+                for qs in querysets:
+                    if qs.query.where:
+                        # Clone the where node and add it to combined_where
+                        combined_where.children.append(qs.query.where)
+
+                combined_qs.query.where = combined_where
+                combined_deletes.append(combined_qs)
+
+        return combined_deletes
+
     def instances_with_model(self):
         for model, instances in self.data.items():
             for obj in instances:
@@ -309,8 +346,8 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
-            for qs in self.fast_deletes:
+            # fast deletes (combined by table to reduce queries)
+            for qs in self._combine_fast_deletes():
                 count = qs._raw_delete(using=self.using)
                 deleted_counter[qs.model._meta.label] += count
 
