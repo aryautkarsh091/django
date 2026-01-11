@@ -139,6 +139,18 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        # When an explicit pk value is set on a model instance whose pk field
+        # has a default, the save should attempt an UPDATE (not skip it).
+        # This is the regression test for the issue where Django 3.0 changed
+        # to always INSERT when pk has a default, even when an explicit pk is set.
+        s0 = PrimaryKeyWithDefault.objects.create()
+        s1 = PrimaryKeyWithDefault(uuid=s0.pk)
+        # This should do an UPDATE, not an INSERT (which would fail)
+        s1.save()
+        # Verify we still have only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

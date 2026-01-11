@@ -470,9 +470,19 @@ class Model(metaclass=ModelBase):
                         # default argument on pop because we don't want
                         # get_default() to be evaluated, and then not used.
                         # Refs #12057.
-                        val = field.get_default()
+                        # Don't apply default for primary key fields with defaults
+                        # to allow proper INSERT vs UPDATE detection in save().
+                        if field.primary_key and field.default and field.default is not NOT_PROVIDED:
+                            val = None
+                        else:
+                            val = field.get_default()
             else:
-                val = field.get_default()
+                # Don't apply default for primary key fields with defaults
+                # to allow proper INSERT vs UPDATE detection in save().
+                if field.primary_key and field.default and field.default is not NOT_PROVIDED:
+                    val = None
+                else:
+                    val = field.get_default()
 
             if is_related_object:
                 # If we are passed a related instance, set it using the
@@ -686,7 +696,9 @@ class Model(metaclass=ModelBase):
                 # database to raise an IntegrityError if applicable. If
                 # constraints aren't supported by the database, there's the
                 # unavoidable risk of data corruption.
-                if obj.pk is None:
+                # If the pk is None but the pk field has a default, the pk will
+                # be generated on save, so we allow the save to proceed.
+                if obj.pk is None and not (obj._meta.pk.default and obj._meta.pk.default is not NOT_PROVIDED):
                     # Remove the object from a related instance cache.
                     if not field.remote_field.multiple:
                         field.remote_field.delete_cached_value(obj)
@@ -840,9 +852,11 @@ class Model(metaclass=ModelBase):
                        if f.name in update_fields or f.attname in update_fields]
 
         pk_val = self._get_pk_val(meta)
+        pk_is_from_default = False
         if pk_val is None:
             pk_val = meta.pk.get_pk_value_on_save(self)
             setattr(self, meta.pk.attname, pk_val)
+            pk_is_from_default = pk_val is not None
         pk_set = pk_val is not None
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
@@ -850,6 +864,7 @@ class Model(metaclass=ModelBase):
         # Skip an UPDATE when adding an instance and primary key has a default.
         if (
             not force_insert and
+            pk_is_from_default and
             self._state.adding and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
