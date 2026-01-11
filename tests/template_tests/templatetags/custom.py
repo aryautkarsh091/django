@@ -99,6 +99,12 @@ def simple_keyword_only_default(*, kwarg=42):
 
 
 @register.simple_tag
+def simple_kwonly_no_default(*, greeting):
+    """Tag to test duplicate kwarg error messages"""
+    return "greeting: %s" % greeting
+
+
+@register.simple_tag
 def simple_one_default(one, two='hi'):
     """Expected simple_one_default __doc__"""
     return "simple_one_default - Expected result: %s, %s" % (one, two)
