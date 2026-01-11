@@ -254,6 +254,71 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_mutually_exclusive_group_required_options(self):
+        """
+        call_command() should handle required mutually exclusive groups correctly
+        when passing options as kwargs.
+        """
+        # Test with shop_id
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_mutually_exclusive_group_required_options_positional(self):
+        """
+        call_command() should handle required mutually exclusive groups correctly
+        when passing options as positional arguments.
+        """
+        # Test with --shop-id
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with --shop
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_mutually_exclusive_group_required_options_mixed(self):
+        """
+        call_command() should handle required mutually exclusive groups correctly
+        when mixing positional arguments and kwargs.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', use_json=True, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+        self.assertIn('format=json', out.getvalue())
+
+    def test_mutually_exclusive_group_required_missing(self):
+        """
+        call_command() should raise CommandError when required mutually
+        exclusive group argument is missing.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive')
+
+    def test_mutually_exclusive_group_optional(self):
+        """
+        call_command() should handle optional mutually exclusive groups correctly.
+        """
+        # Test with optional group argument
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, use_json=True, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+        self.assertIn('format=json', out.getvalue())
+
+        # Test without optional group argument
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=2, stdout=out)
+        self.assertIn('shop_id=2', out.getvalue())
+        self.assertNotIn('format=', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
