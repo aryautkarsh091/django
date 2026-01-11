@@ -18,6 +18,14 @@ from .models import (
 )
 
 
+class JSONModel(models.Model):
+    """Test model with JSONField for admin display tests."""
+    data = models.JSONField()
+
+    class Meta:
+        app_label = 'admin_utils'
+
+
 class NestedObjectsTests(TestCase):
     """
     Tests for ``NestedObject`` utility collection.
@@ -387,3 +395,44 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON when readonly.
+        """
+        from django.forms.fields import InvalidJSONInput
+
+        json_field = models.JSONField()
+
+        # Test dict value
+        display_value = display_for_field({'foo': 'bar'}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test list value
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test nested dict
+        display_value = display_for_field({'nested': {'key': 'value'}}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"nested": {"key": "value"}}')
+
+        # Test None value
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test string value (should be JSON-encoded)
+        display_value = display_for_field('test', json_field, self.empty_value)
+        self.assertEqual(display_value, '"test"')
+
+        # Test number value
+        display_value = display_for_field(42, json_field, self.empty_value)
+        self.assertEqual(display_value, '42')
+
+        # Test boolean value
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
+
+        # Test InvalidJSONInput value (should return as-is)
+        invalid_json = InvalidJSONInput('{"invalid": json}')
+        display_value = display_for_field(invalid_json, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"invalid": json}')
