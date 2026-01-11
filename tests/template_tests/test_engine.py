@@ -21,6 +21,41 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Test that Engine.render_to_string() respects autoescape=False.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        output = engine.render_to_string('test_autoescape.html', {'var': '<b>bold</b>'})
+        self.assertEqual(output, '<b>bold</b>\n')
+
+    def test_autoescape_on(self):
+        """
+        Test that Engine.render_to_string() respects autoescape=True (default).
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        output = engine.render_to_string('test_autoescape.html', {'var': '<b>bold</b>'})
+        self.assertEqual(output, '&lt;b&gt;bold&lt;/b&gt;\n')
+
+    def test_autoescape_default(self):
+        """
+        Test that Engine.render_to_string() has autoescape=True by default.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR])
+        output = engine.render_to_string('test_autoescape.html', {'var': '<b>bold</b>'})
+        self.assertEqual(output, '&lt;b&gt;bold&lt;/b&gt;\n')
+
+    def test_render_to_string_with_context_instance(self):
+        """
+        Test that when a Context instance is passed to render_to_string(),
+        the Context's autoescape setting is preserved.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        # Pass a Context instance with autoescape=True
+        context = Context({'var': '<b>bold</b>'}, autoescape=True)
+        output = engine.render_to_string('test_autoescape.html', context)
+        self.assertEqual(output, '&lt;b&gt;bold&lt;/b&gt;\n')
+
 
 class GetDefaultTests(SimpleTestCase):
 
