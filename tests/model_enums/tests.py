@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,40 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+    def test_choices_in_templates(self):
+        """
+        Test that enumeration types can be used in templates.
+        The Choices classes should have do_not_call_in_templates = True
+        to prevent the template system from trying to call them.
+        """
+        engine = Engine()
+
+        # Test IntegerChoices in template comparisons
+        context = Context({
+            'YearInSchool': YearInSchool,
+            'student_year': YearInSchool.FRESHMAN,
+        })
+
+        # Test that we can compare enum members in templates
+        t = engine.from_string('{% if student_year == YearInSchool.FRESHMAN %}freshman{% endif %}')
+        self.assertEqual(t.render(context), 'freshman')
+
+        # Test TextChoices as well
+        t = engine.from_string('{% if student_year == YearInSchool.SOPHOMORE %}sophomore{% else %}not sophomore{% endif %}')
+        self.assertEqual(t.render(context), 'not sophomore')
+
+        # Test IntegerChoices
+        context = Context({
+            'Suit': Suit,
+            'card_suit': Suit.DIAMOND,
+        })
+        t = engine.from_string('{% if card_suit == Suit.DIAMOND %}diamond{% endif %}')
+        self.assertEqual(t.render(context), 'diamond')
+
+        # Test accessing enum class attributes
+        t = engine.from_string('{{ Suit.DIAMOND.value }}')
+        self.assertEqual(t.render(context), '1')
+
+        t = engine.from_string('{{ Suit.DIAMOND.label }}')
+        self.assertEqual(t.render(context), 'Diamond')
