@@ -5,8 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
-    ModelToValidate,
+    Article, Author, FavoriteArticle, GenericIPAddressTestModel,
+    GenericIPAddrUnpackUniqueTest, ModelToValidate, PublishedArticle,
 )
 
 
@@ -194,3 +194,56 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyValidationWithCustomManagerTests(ValidationAssertions, TestCase):
+    """Test that ForeignKey validation uses _base_manager instead of _default_manager."""
+
+    def test_foreignkey_validation_with_custom_manager(self):
+        """
+        ForeignKey validation should use the base manager, not the default manager.
+        This allows validation to pass for objects that are filtered out by a custom
+        default manager.
+        """
+        # Create an archived article that is filtered out by the default manager
+        archived_article = PublishedArticle.objects.create(
+            title="Archived Article",
+            archived=True
+        )
+
+        # The default manager should not include archived articles
+        self.assertFalse(PublishedArticle.objects.filter(pk=archived_article.pk).exists())
+
+        # The base manager should include archived articles
+        self.assertTrue(PublishedArticle._base_manager.filter(pk=archived_article.pk).exists())
+
+        # ForeignKey validation should pass because it uses _base_manager
+        favorite = FavoriteArticle(article_id=archived_article.pk)
+        # This should not raise a ValidationError
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_published_article(self):
+        """
+        ForeignKey validation should still work for non-archived articles.
+        """
+        # Create a non-archived article
+        published_article = PublishedArticle.objects.create(
+            title="Published Article",
+            archived=False
+        )
+
+        # Both managers should include non-archived articles
+        self.assertTrue(PublishedArticle.objects.filter(pk=published_article.pk).exists())
+        self.assertTrue(PublishedArticle._base_manager.filter(pk=published_article.pk).exists())
+
+        # ForeignKey validation should pass
+        favorite = FavoriteArticle(article_id=published_article.pk)
+        self.assertIsNone(favorite.full_clean())
+
+    def test_foreignkey_validation_with_nonexistent_article(self):
+        """
+        ForeignKey validation should fail for articles that don't exist.
+        """
+        # Use a non-existent ID
+        favorite = FavoriteArticle(article_id=999999)
+        self.assertFailsValidation(favorite.full_clean, ['article'])
