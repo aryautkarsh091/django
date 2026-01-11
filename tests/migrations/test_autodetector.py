@@ -821,6 +821,101 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Tests that altering a field to a FK adds a dependency on the
+        other app.
+        """
+        # Model with a UUIDField
+        before = [
+            ModelState('app1', 'Model1', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('field', models.UUIDField(null=True)),
+            ]),
+            ModelState('app2', 'Model2', [
+                ('id', models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        # Change UUIDField to ForeignKey
+        after = [
+            ModelState('app1', 'Model1', [
+                ('id', models.UUIDField(primary_key=True)),
+                ('field', models.ForeignKey('app2.Model2', models.SET_NULL, null=True)),
+            ]),
+            ModelState('app2', 'Model2', [
+                ('id', models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ["AlterField"])
+        # Check that the migration has a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        Tests that altering a field to a FK doesn't create a dependency when
+        the related model is in the same app.
+        """
+        # Model with a CharField
+        before = [
+            ModelState('app1', 'Model1', [
+                ('id', models.AutoField(primary_key=True)),
+                ('field', models.CharField(max_length=100, null=True)),
+            ]),
+            ModelState('app1', 'Model2', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        # Change CharField to ForeignKey
+        after = [
+            ModelState('app1', 'Model1', [
+                ('id', models.AutoField(primary_key=True)),
+                ('field', models.ForeignKey('app1.Model2', models.SET_NULL, null=True)),
+            ]),
+            ModelState('app1', 'Model2', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ["AlterField"])
+        # No external dependencies expected
+        self.assertMigrationDependencies(changes, 'app1', 0, [])
+
+    def test_alter_field_to_m2m_dependency_other_app(self):
+        """
+        Tests that altering a field to a M2M adds a dependency on the
+        other app.
+        """
+        # Model with a CharField
+        before = [
+            ModelState('app1', 'Model1', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app2', 'Model2', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        # Add a ManyToManyField
+        after = [
+            ModelState('app1', 'Model1', [
+                ('id', models.AutoField(primary_key=True)),
+                ('m2m_field', models.ManyToManyField('app2.Model2')),
+            ]),
+            ModelState('app2', 'Model2', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ["AddField"])
+        # Check that the migration has a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
+
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
         changes = self.get_changes(
