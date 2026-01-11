@@ -118,3 +118,41 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line is not empty.
+        This is a common pattern where the docstring starts on the same line as the quotes.
+        """
+        docstring = """test tests something.
+
+        More details about the test.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\n\nMore details about the test."
+        self.assertEqual(trimmed, expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test that trim_docstring works correctly with a single-line docstring."""
+        docstring = """Single line docstring."""
+        trimmed = trim_docstring(docstring)
+        expected = "Single line docstring."
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """
+        Test that parse_rst works correctly when the docstring starts on the first line.
+        This should not raise "Error in 'default-role' directive: no content permitted."
+        """
+        # This is a typical docstring format where text starts on the first line
+        docstring = """View that displays something.
+
+        Returns a response.
+        """
+        title, body, metadata = parse_docstring(docstring)
+        # Should not raise an error when parsing
+        try:
+            result = parse_rst(title, 'view')
+            self.assertIn('View that displays something', result)
+        except Exception as e:
+            self.fail(f"parse_rst raised an exception: {e}")
