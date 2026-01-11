@@ -92,7 +92,8 @@ class Options:
         self.default_permissions = ('add', 'change', 'delete', 'view')
         self.permissions = []
         self.object_name = None
-        self.app_label = app_label
+        # Normalize app_label to lowercase for consistency with app registry.
+        self.app_label = app_label.lower() if app_label else None
         self.get_latest_by = None
         self.order_with_respect_to = None
         self.db_tablespace = settings.DEFAULT_TABLESPACE
@@ -170,10 +171,18 @@ class Options:
                     del meta_attrs[name]
             for attr_name in DEFAULT_NAMES:
                 if attr_name in meta_attrs:
-                    setattr(self, attr_name, meta_attrs.pop(attr_name))
+                    value = meta_attrs.pop(attr_name)
+                    # Normalize app_label to lowercase for consistency with app registry.
+                    if attr_name == 'app_label' and isinstance(value, str):
+                        value = value.lower()
+                    setattr(self, attr_name, value)
                     self.original_attrs[attr_name] = getattr(self, attr_name)
                 elif hasattr(self.meta, attr_name):
-                    setattr(self, attr_name, getattr(self.meta, attr_name))
+                    value = getattr(self.meta, attr_name)
+                    # Normalize app_label to lowercase for consistency with app registry.
+                    if attr_name == 'app_label' and isinstance(value, str):
+                        value = value.lower()
+                    setattr(self, attr_name, value)
                     self.original_attrs[attr_name] = getattr(self, attr_name)
 
             self.unique_together = normalize_together(self.unique_together)

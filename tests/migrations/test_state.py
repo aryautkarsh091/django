@@ -896,6 +896,34 @@ class StateTests(SimpleTestCase):
             1,
         )
 
+    def test_mixed_case_app_label(self):
+        """
+        ForeignKey references work correctly when the app label has mixed case.
+        Regression test for #31561.
+        """
+        new_apps = Apps()
+
+        class Author(models.Model):
+            name = models.CharField(max_length=255)
+
+            class Meta:
+                app_label = "MixedCase_App"
+                apps = new_apps
+
+        class Book(models.Model):
+            author = models.ForeignKey("MixedCase_App.Author", models.CASCADE)
+
+            class Meta:
+                app_label = "MixedCase_App"
+                apps = new_apps
+
+        # Ensure the ProjectState can be successfully rendered
+        project_state = ProjectState()
+        project_state.add_model(ModelState.from_model(Author))
+        project_state.add_model(ModelState.from_model(Book))
+        # Should not raise ValueError about lazy references
+        self.assertEqual(len(project_state.apps.get_models()), 2)
+
     def test_ignore_order_wrt(self):
         """
         Makes sure ProjectState doesn't include OrderWrt fields when
