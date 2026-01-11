@@ -215,6 +215,47 @@ class BulkCreateTests(TestCase):
             TwoFields.objects.bulk_create(objs, len(objs))
 
     @skipUnlessDBFeature('has_bulk_insert')
+    def test_explicit_batch_size_respects_max_batch_size(self):
+        """
+        When a large batch_size is specified, ensure it doesn't exceed the
+        database's maximum batch size (as returned by bulk_batch_size()).
+        """
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 100)]
+        # Get the max_batch_size from the database backend
+        max_batch_size = connection.ops.bulk_batch_size(
+            [f for f in TwoFields._meta.get_fields() if f.concrete], objs
+        )
+        # If there is a limit, test that batch_size parameter doesn't exceed it
+        if max_batch_size < len(objs):
+            # Request a batch_size larger than the backend's limit
+            objs_created = TwoFields.objects.bulk_create(objs, batch_size=max_batch_size * 2)
+            # All objects should still be created
+            self.assertEqual(len(objs_created), len(objs))
+            self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_with_min_logic(self):
+        """
+        batch_size should be the minimum of the user-provided batch_size and
+        the backend's max_batch_size, similar to bulk_update().
+        """
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 50)]
+        # Get the concrete fields for the model
+        fields = [f for f in TwoFields._meta.get_fields() if f.concrete]
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # Test with batch_size smaller than max_batch_size
+        if max_batch_size > 10:
+            TwoFields.objects.bulk_create(objs, batch_size=10)
+            self.assertEqual(TwoFields.objects.count(), len(objs))
+            TwoFields.objects.all().delete()
+
+        # Test with batch_size larger than max_batch_size
+        # The effective batch_size should be clamped to max_batch_size
+        TwoFields.objects.bulk_create(objs, batch_size=max_batch_size + 100)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    @skipUnlessDBFeature('has_bulk_insert')
     def test_bulk_insert_expressions(self):
         Restaurant.objects.bulk_create([
             Restaurant(name="Sam's Shake Shack"),
