@@ -25,13 +25,13 @@ from .models import (
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
     ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    Page, Paragraph, Person, Plaything, PointerA, ProductMetaData,
+    ProductMetaDataType, Program, ProxyCategory, ProxyObjectA, ProxyObjectB,
+    Ranking, Related, RelatedIndividual, RelatedObject, Report, ReportComment,
+    ReservedName, Responsibility, School, SharedConnection, SimpleCategory,
+    SingleObject, SpecialCategory, Staff, StaffUser, Student, Tag, Task,
+    Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A, Ticket23605B,
+    Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,87 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableAttributeTests(TestCase):
+    """
+    Test that model instances with a field named 'filterable' can be used
+    in querysets without raising NotSupportedError.
+
+    Regression test for ticket #XXXXX where check_filterable() was incorrectly
+    checking model instance attributes instead of only checking for Expression
+    class attributes.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.metadata_type = ProductMetaDataType.objects.create(
+            label='Brand', filterable=True
+        )
+        cls.non_filterable_type = ProductMetaDataType.objects.create(
+            label='Internal', filterable=False
+        )
+
+    def test_filter_with_filterable_field_true(self):
+        """
+        Filtering with a model instance that has filterable=True should work.
+        """
+        ProductMetaData.objects.create(
+            value='Nike', metadata_type=self.metadata_type
+        )
+        # This should not raise NotSupportedError
+        qs = ProductMetaData.objects.filter(
+            value='Nike', metadata_type=self.metadata_type
+        )
+        self.assertEqual(qs.count(), 1)
+
+    def test_filter_with_filterable_field_false(self):
+        """
+        Filtering with a model instance that has filterable=False should work.
+        This was the original bug - it raised NotSupportedError because
+        check_filterable() was checking the instance's filterable field value.
+        """
+        ProductMetaData.objects.create(
+            value='Secret', metadata_type=self.non_filterable_type
+        )
+        # This should not raise NotSupportedError
+        qs = ProductMetaData.objects.filter(
+            value='Secret', metadata_type=self.non_filterable_type
+        )
+        self.assertEqual(qs.count(), 1)
+
+    def test_filter_by_related_filterable_field(self):
+        """
+        Test filtering by the actual filterable field value works correctly.
+        """
+        ProductMetaData.objects.create(
+            value='Public', metadata_type=self.metadata_type
+        )
+        ProductMetaData.objects.create(
+            value='Private', metadata_type=self.non_filterable_type
+        )
+
+        # Filter by the filterable field itself through relation
+        filterable_data = ProductMetaData.objects.filter(
+            metadata_type__filterable=True
+        )
+        self.assertEqual(filterable_data.count(), 1)
+
+        non_filterable_data = ProductMetaData.objects.filter(
+            metadata_type__filterable=False
+        )
+        self.assertEqual(non_filterable_data.count(), 1)
+
+    def test_window_expression_still_not_filterable(self):
+        """
+        Verify that Window expressions (which have filterable=False as a class
+        attribute) still raise NotSupportedError when used in filters.
+        """
+        from django.db import NotSupportedError
+        from django.db.models import F, Window
+        from django.db.models.functions import RowNumber
+
+        # Window expressions should still raise NotSupportedError
+        with self.assertRaises(NotSupportedError):
+            list(ProductMetaData.objects.filter(
+                value=Window(expression=RowNumber())
+            ))

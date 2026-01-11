@@ -1124,11 +1124,17 @@ class Query(BaseExpression):
 
     def check_filterable(self, expression):
         """Raise an error if expression cannot be used in a WHERE clause."""
-        if not getattr(expression, 'filterable', True):
-            raise NotSupportedError(
-                expression.__class__.__name__ + ' is disallowed in the filter '
-                'clause.'
-            )
+        # Only check the filterable attribute if it's defined on the class,
+        # not on an instance (to avoid clashing with model fields named 'filterable').
+        # We need to check the class dict to avoid triggering descriptors (e.g., model fields).
+        for cls in expression.__class__.__mro__:
+            if 'filterable' in cls.__dict__:
+                if not cls.__dict__['filterable']:
+                    raise NotSupportedError(
+                        expression.__class__.__name__ + ' is disallowed in the filter '
+                        'clause.'
+                    )
+                break
         if hasattr(expression, 'get_source_expressions'):
             for expr in expression.get_source_expressions():
                 self.check_filterable(expr)

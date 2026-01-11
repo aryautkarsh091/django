@@ -745,3 +745,19 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Models for testing filterable attribute collision (ticket #XXXXX)
+class ProductMetaDataType(models.Model):
+    label = models.CharField(max_length=255, unique=True, blank=False, null=False)
+    filterable = models.BooleanField(default=False)
+
+    def __str__(self):
+        return self.label
+
+
+class ProductMetaData(models.Model):
+    value = models.TextField(blank=False, null=False)
+    metadata_type = models.ForeignKey(
+        ProductMetaDataType, blank=False, null=False, on_delete=models.CASCADE
+    )
