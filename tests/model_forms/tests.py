@@ -2916,3 +2916,78 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverrideDefaultTests(TestCase):
+    def test_cleaned_data_overrides_default_when_field_not_in_form(self):
+        """
+        Test that cleaned_data can override a field's default value when
+        the field is not included in the form but is set by the form's clean()
+        method.
+        Regression test for the issue where construct_instance() would skip
+        fields with defaults even if they were set in cleaned_data.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title']  # mode is NOT in the form
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set mode field (which is not in the form) based on title
+                if 'delayed' in cleaned_data.get('title', '').lower():
+                    cleaned_data['mode'] = 'de'
+                else:
+                    cleaned_data['mode'] = 'di'
+                return cleaned_data
+
+        # Create a form with title containing 'delayed'
+        form = PublicationDefaultsForm(data={'title': 'Delayed Publication'})
+
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+
+        # The clean method sets mode to 'de' in cleaned_data
+        self.assertEqual(form.cleaned_data['mode'], 'de')
+
+        # Save the form
+        instance = form.save()
+
+        # The instance should have mode='de' from cleaned_data, not 'di' from default
+        self.assertEqual(instance.mode, 'de',
+                        "Expected mode='de' from cleaned_data, but got the default value")
+
+    def test_cleaned_data_overrides_callable_default(self):
+        """
+        Test that cleaned_data can override a callable default value when
+        the field is not included in the form.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title']  # category is NOT in the form
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set category field (has callable default) based on title
+                if 'game' in cleaned_data.get('title', '').lower():
+                    cleaned_data['category'] = 1
+                elif 'comic' in cleaned_data.get('title', '').lower():
+                    cleaned_data['category'] = 2
+                else:
+                    cleaned_data['category'] = 3
+                return cleaned_data
+
+        # Create a form with title containing 'game'
+        form = PublicationDefaultsForm(data={'title': 'Game Review'})
+
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+
+        # The clean method sets category to 1 in cleaned_data
+        self.assertEqual(form.cleaned_data['category'], 1)
+
+        # Save the form
+        instance = form.save()
+
+        # The instance should have category=1 from cleaned_data, not 3 from default
+        self.assertEqual(instance.category, 1,
+                        "Expected category=1 from cleaned_data, but got the default value")
