@@ -10,7 +10,7 @@ from django.db import DatabaseError, NotSupportedError, models
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.db.models.expressions import Col
 from django.utils import timezone
-from django.utils.dateparse import parse_date, parse_datetime, parse_time
+from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 from django.utils.duration import duration_microseconds
 from django.utils.functional import cached_property
 
@@ -269,6 +269,8 @@ class DatabaseOperations(BaseDatabaseOperations):
             converters.append(self.convert_datefield_value)
         elif internal_type == 'TimeField':
             converters.append(self.convert_timefield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type == 'DecimalField':
             converters.append(self.get_decimalfield_converter(expression))
         elif internal_type == 'UUIDField':
@@ -316,6 +318,17 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_uuidfield_value(self, value, expression, connection):
         if value is not None:
             value = uuid.UUID(value)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # If the value is an integer, it's microseconds from the database
+            if isinstance(value, int):
+                return datetime.timedelta(0, 0, value)
+            # If the value is a string, it's from a duration expression
+            # (e.g., django_format_dtdelta returns string representation)
+            elif isinstance(value, str):
+                return parse_duration(value)
         return value
 
     def convert_booleanfield_value(self, value, expression, connection):

@@ -1,8 +1,10 @@
+import datetime
 import uuid
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from django.utils.duration import duration_microseconds
 from django.utils.encoding import force_str
 
@@ -296,6 +298,8 @@ class DatabaseOperations(BaseDatabaseOperations):
         elif internal_type == 'DateTimeField':
             if settings.USE_TZ:
                 converters.append(self.convert_datetimefield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
         return converters
@@ -308,6 +312,18 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_datetimefield_value(self, value, expression, connection):
         if value is not None:
             value = timezone.make_aware(value, self.connection.timezone)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL can return duration values as integers (microseconds) or
+            # as timedelta objects from expressions
+            if isinstance(value, int):
+                return datetime.timedelta(0, 0, value)
+            # MySQL may also return datetime.timedelta objects directly
+            elif not isinstance(value, datetime.timedelta):
+                # Try to parse string representations
+                return parse_duration(value)
         return value
 
     def convert_uuidfield_value(self, value, expression, connection):
