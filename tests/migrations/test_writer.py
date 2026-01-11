@@ -265,14 +265,16 @@ class WriterTests(SimpleTestCase):
             A = 1
             B = 2
 
+        # Regular Enum uses name-based serialization
         self.assertSerializedResultEqual(
             TextEnum.A,
-            ("migrations.test_writer.TextEnum('a-value')", {'import migrations.test_writer'})
+            ("migrations.test_writer.TextEnum['A']", {'import migrations.test_writer'})
         )
         self.assertSerializedResultEqual(
             BinaryEnum.A,
-            ("migrations.test_writer.BinaryEnum(b'a-value')", {'import migrations.test_writer'})
+            ("migrations.test_writer.BinaryEnum['A']", {'import migrations.test_writer'})
         )
+        # IntEnum uses value-based serialization for backward compatibility
         self.assertSerializedResultEqual(
             IntEnum.B,
             ("migrations.test_writer.IntEnum(2)", {'import migrations.test_writer'})
@@ -283,18 +285,18 @@ class WriterTests(SimpleTestCase):
         self.assertEqual(
             string,
             "models.CharField(choices=["
-            "('a-value', migrations.test_writer.TextEnum('a-value')), "
-            "('value-b', migrations.test_writer.TextEnum('value-b'))], "
-            "default=migrations.test_writer.TextEnum('value-b'))"
+            "('a-value', migrations.test_writer.TextEnum['A']), "
+            "('value-b', migrations.test_writer.TextEnum['B'])], "
+            "default=migrations.test_writer.TextEnum['B'])"
         )
         field = models.CharField(default=BinaryEnum.B, choices=[(m.value, m) for m in BinaryEnum])
         string = MigrationWriter.serialize(field)[0]
         self.assertEqual(
             string,
             "models.CharField(choices=["
-            "(b'a-value', migrations.test_writer.BinaryEnum(b'a-value')), "
-            "(b'value-b', migrations.test_writer.BinaryEnum(b'value-b'))], "
-            "default=migrations.test_writer.BinaryEnum(b'value-b'))"
+            "(b'a-value', migrations.test_writer.BinaryEnum['A']), "
+            "(b'value-b', migrations.test_writer.BinaryEnum['B'])], "
+            "default=migrations.test_writer.BinaryEnum['B'])"
         )
         field = models.IntegerField(default=IntEnum.A, choices=[(m.value, m) for m in IntEnum])
         string = MigrationWriter.serialize(field)[0]
@@ -305,6 +307,27 @@ class WriterTests(SimpleTestCase):
             "(2, migrations.test_writer.IntEnum(2))], "
             "default=migrations.test_writer.IntEnum(1))"
         )
+
+    def test_serialize_enums_with_translated_values(self):
+        """
+        Test that enum serialization uses names instead of values to support
+        translated enum values that can change across languages.
+        """
+        class TranslatedEnum(enum.Enum):
+            GOOD = _('Good')
+            BAD = _('Bad')
+
+        # Serialize the enum member
+        string, imports = MigrationWriter.serialize(TranslatedEnum.GOOD)
+        # Should use name-based access, not value
+        self.assertEqual(string, "migrations.test_writer.TranslatedEnum['GOOD']")
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Verify the name is used (this is the key fix)
+        # With name-based access, the enum value can change (e.g., via translation)
+        # without breaking migrations
+        self.assertIn(TranslatedEnum.GOOD.name, string)
+        self.assertNotIn(str(TranslatedEnum.GOOD.value), string)
 
     def test_serialize_choices(self):
         class TextChoices(models.TextChoices):
