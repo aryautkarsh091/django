@@ -1,6 +1,7 @@
+from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase
 
-from .models import Flea, House, Person, Pet, Room
+from .models import Activity, Flea, House, Person, Pet, Room
 
 
 class UUIDPrefetchRelated(TestCase):
@@ -102,3 +103,58 @@ class UUIDPrefetchRelatedLookups(TestCase):
             redwood = House.objects.prefetch_related('rooms__fleas__pets_visited').get(name='Redwood')
         with self.assertNumQueries(0):
             self.assertEqual('Spooky', redwood.rooms.all()[0].fleas.all()[0].pets_visited.all()[0].name)
+
+    def test_generic_foreign_key_to_uuid_model(self):
+        """Test that prefetch_related works with GFK to UUID pk model."""
+        pet = Pet.objects.create(name='Fluffy')
+        activity = Activity.objects.create(content_object=pet)
+
+        with self.assertNumQueries(2):
+            activities = list(Activity.objects.prefetch_related('content_object'))
+
+        with self.assertNumQueries(0):
+            # This should not be None
+            self.assertEqual(activities[0].content_object, pet)
+            self.assertEqual(activities[0].content_object.name, 'Fluffy')
+
+    def test_generic_foreign_key_to_uuid_model_multiple_objects(self):
+        """Test that prefetch_related works with GFK to UUID pk model with multiple objects."""
+        pet1 = Pet.objects.create(name='Fluffy')
+        pet2 = Pet.objects.create(name='Spot')
+        flea1 = Flea.objects.create()
+        flea2 = Flea.objects.create()
+
+        activity1 = Activity.objects.create(content_object=pet1)
+        activity2 = Activity.objects.create(content_object=pet2)
+        activity3 = Activity.objects.create(content_object=flea1)
+        activity4 = Activity.objects.create(content_object=flea2)
+
+        # Should be 3 queries: 1 for activities, 1 for pets, 1 for fleas
+        with self.assertNumQueries(3):
+            activities = list(Activity.objects.prefetch_related('content_object'))
+
+        with self.assertNumQueries(0):
+            self.assertEqual(activities[0].content_object, pet1)
+            self.assertEqual(activities[0].content_object.name, 'Fluffy')
+            self.assertEqual(activities[1].content_object, pet2)
+            self.assertEqual(activities[1].content_object.name, 'Spot')
+            self.assertEqual(activities[2].content_object, flea1)
+            self.assertEqual(activities[3].content_object, flea2)
+
+    def test_generic_foreign_key_to_uuid_and_integer_models(self):
+        """Test that prefetch_related works with GFK to both UUID and integer pk models."""
+        pet = Pet.objects.create(name='Fluffy')
+        person = Person.objects.create(name='Alice')
+
+        activity1 = Activity.objects.create(content_object=pet)
+        activity2 = Activity.objects.create(content_object=person)
+
+        # Should be 3 queries: 1 for activities, 1 for pets (UUID), 1 for persons (integer)
+        with self.assertNumQueries(3):
+            activities = list(Activity.objects.prefetch_related('content_object'))
+
+        with self.assertNumQueries(0):
+            self.assertEqual(activities[0].content_object, pet)
+            self.assertEqual(activities[0].content_object.name, 'Fluffy')
+            self.assertEqual(activities[1].content_object, person)
+            self.assertEqual(activities[1].content_object.name, 'Alice')
