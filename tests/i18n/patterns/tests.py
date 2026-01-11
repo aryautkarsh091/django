@@ -163,6 +163,30 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_optional_named_group(self):
+        """
+        Test translate_url with URL patterns containing optional named groups.
+        When an optional named group is not matched, the regex groupdict()
+        returns None for that parameter, which should be filtered out before
+        passing to reverse() to avoid creating URLs with 'None' as a string.
+
+        Regression test for the issue where translate_url() would create
+        incorrect URLs like '/news/2023/None/' instead of '/news/2023/'
+        when an optional named group was not present in the source URL.
+        """
+        with translation.override('en'):
+            # Test URL without optional month parameter
+            # The key assertion is that the result doesn't contain '/None/'
+            result_without_month = translate_url('/en/news/2023/', 'nl')
+            self.assertNotIn('/None/', result_without_month)
+            # It should end with the year and trailing slash
+            self.assertTrue(result_without_month.endswith('/2023/'))
+
+            # Test URL with optional month parameter
+            result_with_month = translate_url('/en/news/2023/12/', 'nl')
+            self.assertNotIn('/None/', result_with_month)
+            self.assertTrue(result_with_month.endswith('/2023/12/'))
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
