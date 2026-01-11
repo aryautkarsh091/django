@@ -225,3 +225,50 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_multiple_evaluations_with_different_values(self):
+        """
+        Composed queries can change the list of columns when
+        values()/values_list() is evaluated multiple times.
+        Regression test for #30628.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First evaluation with two columns
+        result = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second evaluation with different column - should not use cached values
+        result = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
+        # Third evaluation with first column again
+        result = qs1.union(qs1).values_list('name').get()
+        self.assertEqual(result, ('a',))
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_multiple_evaluations_with_different_values(self):
+        """
+        Test that intersection() also handles multiple evaluations correctly.
+        """
+        ReservedName.objects.create(name='b', order=3)
+        qs1 = ReservedName.objects.all()
+        # First evaluation with two columns
+        result = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('b', 3))
+        # Second evaluation with different column
+        result = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result, (3,))
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_multiple_evaluations_with_different_values(self):
+        """
+        Test that difference() also handles multiple evaluations correctly.
+        """
+        ReservedName.objects.create(name='c', order=4)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        # First evaluation with two columns
+        result = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result, ('c', 4))
+        # Second evaluation with different column
+        result = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result, (4,))
