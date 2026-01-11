@@ -328,6 +328,16 @@ class Query(BaseExpression):
             obj.subq_aliases = self.subq_aliases.copy()
         obj.used_aliases = self.used_aliases.copy()
         obj._filtered_relations = self._filtered_relations.copy()
+        # Clone order_by so that UNION doesn't affect the original query when
+        # it transforms ordering expressions to positional column references.
+        obj.order_by = tuple(
+            expr.copy() if hasattr(expr, 'copy') else expr
+            for expr in obj.order_by
+        )
+        obj.extra_order_by = tuple(
+            expr.copy() if hasattr(expr, 'copy') else expr
+            for expr in obj.extra_order_by
+        )
         # Clear the cached_property
         try:
             del obj.base_table

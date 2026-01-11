@@ -228,3 +228,29 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_qs(self):
+        """
+        Test that creating a derived queryset from a union query with ordering
+        doesn't affect the original queryset.
+        Regression test for bug where qs.order_by().values_list() would break
+        subsequent evaluations of the original qs because ORDER BY expressions
+        were being mutated in place during SQL compilation.
+        """
+        qs = (
+            Number.objects.filter(num__lte=1)
+            .union(Number.objects.filter(num__gte=8))
+            .order_by('num')
+        )
+
+        # Create a derived queryset that removes ordering and changes select
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        list(derived_qs)
+
+        # Re-evaluate the original queryset - this should not raise an error
+        # about "ORDER BY position X is not in select list"
+        list(qs)
+
+        # Also test that a new derived queryset works correctly
+        derived_qs2 = qs.order_by('-num').values_list('num', flat=True)
+        self.assertEqual(set(derived_qs2), {0, 1, 8, 9})
