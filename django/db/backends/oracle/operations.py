@@ -99,9 +99,24 @@ END;
             return field_name
         if not self._tzname_re.match(tzname):
             raise ValueError("Invalid time zone name: %s" % tzname)
-        # Convert from UTC to local time, returning TIMESTAMP WITH TIME ZONE
+        # Get the database's timezone name for the source timezone.
+        # If the database has a custom TIME_ZONE setting, use that as the source.
+        # Otherwise, datetimes are stored in UTC (specified as offset '0:00').
+        # The FROM_TZ function takes a TIMESTAMP and a timezone specification (offset or name)
+        # and returns a TIMESTAMP WITH TIME ZONE.
+        if self.connection.timezone:
+            # Use the database's configured timezone
+            from_tz_name = self.connection.timezone_name
+            if not self._tzname_re.match(from_tz_name):
+                raise ValueError("Invalid time zone name: %s" % from_tz_name)
+            # FROM_TZ can accept timezone names or offsets. We'll use the timezone name.
+            from_tz_spec = "'%s'" % from_tz_name
+        else:
+            # Datetimes are stored as naive in UTC, so use offset 0:00
+            from_tz_spec = "'0:00'"
+        # Convert from database timezone to target time zone, returning TIMESTAMP WITH TIME ZONE
         # and cast it back to TIMESTAMP to strip the TIME ZONE details.
-        return "CAST((FROM_TZ(%s, '0:00') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, tzname)
+        return "CAST((FROM_TZ(%s, %s) AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, from_tz_spec, tzname)
 
     def datetime_cast_date_sql(self, field_name, tzname):
         field_name = self._convert_field_to_tz(field_name, tzname)
