@@ -459,6 +459,39 @@ class ModelAdminTests(TestCase):
         # Without the override this would be ForeignKeyRawIdWidget.
         self.assertIsInstance(band_widget, Select)
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget for a ManyToManyField can be overridden by specifying a
+        widget parameter in formfield_for_manytomany().
+        """
+        class SongAdmin(ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'featuring':
+                    kwargs['widget'] = Select
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        form = ma.get_form(request)()
+        # The custom widget should be used (wrapped in RelatedFieldWidgetWrapper).
+        self.assertIsInstance(form.fields['featuring'].widget.widget, Select)
+
+    def test_formfield_for_manytomany_widget_override_with_filter_horizontal(self):
+        """
+        The widget parameter should override filter_horizontal.
+        """
+        class SongAdmin(ModelAdmin):
+            filter_horizontal = ('featuring',)
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'featuring':
+                    kwargs['widget'] = Select
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        form = ma.get_form(request)()
+        # The custom widget should override filter_horizontal widget.
+        self.assertIsInstance(form.fields['featuring'].widget.widget, Select)
+
     def test_queryset_override(self):
         # If the queryset of a ModelChoiceField in a custom form is overridden,
         # RelatedFieldWidgetWrapper doesn't mess that up.
