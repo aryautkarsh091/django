@@ -803,10 +803,27 @@ class Model(metaclass=ModelBase):
         meta = cls._meta
         inserted = False
         for parent, field in meta.parents.items():
+            # At this point, we need to determine whether the parent should be inserted
+            # or updated. The parent PK is stored in parent._meta.pk.attname.
+            # In multi-table inheritance, if the child's PK (meta.pk) is None, it means
+            # the user wants to create a new object. In this case, we should also
+            # clear the parent's PK to ensure an INSERT.
+            parent_pk_val = getattr(self, parent._meta.pk.attname)
+            child_pk_val = self._get_pk_val(meta)
+
+            # If the child's PK is explicitly None but the parent's PK still has a value,
+            # clear the parent's PK to force an INSERT for the parent.
+            if child_pk_val is None and parent_pk_val is not None:
+                setattr(self, parent._meta.pk.attname, None)
+                parent_pk_val = None
+
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
+            if (field and parent_pk_val is None and
                     getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+                # Only restore parent pk from ptr field if child pk is not None.
+                # If child pk is None, the user wants to create a new object.
+                if child_pk_val is not None:
+                    setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
