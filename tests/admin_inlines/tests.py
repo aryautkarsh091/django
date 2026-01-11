@@ -977,3 +977,153 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestManyToManyInlinePermissions(TestDataMixin, TestCase):
+    """
+    Test that auto-created ManyToMany inlines respect view-only permissions.
+    Regression test for ticket #8060.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        # Create test data
+        cls.author = Author.objects.create(name='Test Author')
+        cls.book = Book.objects.create(name='Test Book')
+        cls.author.books.add(cls.book)
+
+        # Create a user with only view permissions
+        cls.view_user = User.objects.create_user(
+            username='view_only',
+            password='secret'
+        )
+
+        # Get content types
+        author_ct = ContentType.objects.get_for_model(Author)
+        book_ct = ContentType.objects.get_for_model(Book)
+
+        # Grant view permissions only
+        view_author = Permission.objects.get(
+            content_type=author_ct,
+            codename='view_author'
+        )
+        view_book = Permission.objects.get(
+            content_type=book_ct,
+            codename='view_book'
+        )
+        cls.view_user.user_permissions.add(view_author, view_book)
+
+        # Create a user with change permissions
+        cls.change_user = User.objects.create_user(
+            username='change_user',
+            password='secret'
+        )
+        change_author = Permission.objects.get(
+            content_type=author_ct,
+            codename='change_author'
+        )
+        change_book = Permission.objects.get(
+            content_type=book_ct,
+            codename='change_book'
+        )
+        cls.change_user.user_permissions.add(
+            view_author, view_book, change_author, change_book
+        )
+
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def test_inline_add_permission_with_view_only(self):
+        """
+        User with view-only permission should not have add permission
+        on auto-created ManyToMany intermediate model inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+
+        # This should return False for users with only view permission
+        self.assertFalse(
+            inline.has_add_permission(request, self.author),
+            "User with only view permission should not have add permission on M2M inline"
+        )
+
+    def test_inline_change_permission_with_view_only(self):
+        """
+        User with view-only permission should not have change permission
+        on auto-created ManyToMany intermediate model inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+
+        # This should return False for users with only view permission
+        self.assertFalse(
+            inline.has_change_permission(request, self.author),
+            "User with only view permission should not have change permission on M2M inline"
+        )
+
+    def test_inline_delete_permission_with_view_only(self):
+        """
+        User with view-only permission should not have delete permission
+        on auto-created ManyToMany intermediate model inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+
+        # This should return False for users with only view permission
+        self.assertFalse(
+            inline.has_delete_permission(request, self.author),
+            "User with only view permission should not have delete permission on M2M inline"
+        )
+
+    def test_inline_permissions_with_change(self):
+        """
+        User with change permission should have add/change/delete permissions
+        on auto-created ManyToMany intermediate model inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.change_user
+
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+
+        # These should all return True for users with change permission
+        self.assertTrue(
+            inline.has_add_permission(request, self.author),
+            "User with change permission should have add permission on M2M inline"
+        )
+        self.assertTrue(
+            inline.has_change_permission(request, self.author),
+            "User with change permission should have change permission on M2M inline"
+        )
+        self.assertTrue(
+            inline.has_delete_permission(request, self.author),
+            "User with change permission should have delete permission on M2M inline"
+        )
+
+    def test_inline_view_permission(self):
+        """
+        User with view-only permission should still have view permission
+        on auto-created ManyToMany intermediate model inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        from .admin import BookInline
+        inline = BookInline(Author, admin_site)
+
+        # This should return True for users with view permission
+        self.assertTrue(
+            inline.has_view_permission(request, self.author),
+            "User with view permission should have view permission on M2M inline"
+        )
