@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,63 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_reset_primary_key_for_child_model(self):
+        """
+        Test that resetting the primary key to None on a child model
+        creates a new object instead of updating the existing one.
+        Regression test for bug where resetting PK on child model
+        didn't work correctly due to parent link field not being cleared.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+        self.assertEqual(Item.objects.count(), 1)
+        self.assertEqual(Derived.objects.count(), 1)
+
+        # Get the object through parent and then access the child
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the primary key and field value
+        obj1.reset()
+        self.assertIsNone(obj1.uid)
+        self.assertFalse(obj1.f)
+
+        # Save should create a new object
+        obj1.save()
+
+        # After saving with None PK, should have created a new object
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+        # The original object should still have f=True
+        original_item = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_item.f)
+
+        # The new object should have f=False and a different PK
+        new_item = Item.objects.get(pk=obj1.pk)
+        self.assertFalse(new_item.f)
+        self.assertNotEqual(obj1.pk, original_pk)
+
+    def test_update_child_model_with_pk_still_works(self):
+        """
+        Test that normal updates still work correctly after the fix.
+        This ensures we didn't break the existing update functionality.
+        """
+        # Create an object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Update the object normally (without resetting PK)
+        derived.f = False
+        derived.save()
+
+        # Should still be only one object
+        self.assertEqual(Item.objects.count(), 1)
+        self.assertEqual(Derived.objects.count(), 1)
+
+        # The object should be updated
+        item = Item.objects.get(pk=original_pk)
+        self.assertFalse(item.f)
+        self.assertEqual(item.pk, original_pk)
