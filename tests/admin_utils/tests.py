@@ -14,7 +14,7 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -196,6 +196,86 @@ class UtilsTests(SimpleTestCase):
 
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12,345')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are properly formatted as JSON strings in readonly
+        fields. Dicts should use double quotes, not single quotes.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'foo': 'bar', 'baz': 'qux'}, None),  # Order may vary, test keys
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test', '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+            ({'nested': {'key': 'value'}}, '{"nested": {"key": "value"}}'),
+        ]
+
+        json_field = models.JSONField()
+
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, json_field, self.empty_value)
+                if expected is None:
+                    # For dicts with multiple keys, just verify it's valid JSON
+                    # and contains the expected keys
+                    import json
+                    parsed = json.loads(display_value)
+                    self.assertEqual(parsed, value)
+                else:
+                    self.assertEqual(display_value, expected)
+
+    def test_json_display_for_field_with_none(self):
+        """
+        JSONField with None value should display empty_value_display.
+        Note: JSON null (the value None) is different from a database NULL.
+        """
+        json_field = models.JSONField()
+        # When value is None (database NULL), it should hit the general None check
+        # before the JSONField-specific handling
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+    def test_json_display_for_field_with_custom_encoder(self):
+        """
+        JSONField with custom encoder should use it for display.
+        """
+        import json
+        from datetime import date
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, date):
+                    return obj.isoformat()
+                return super().default(obj)
+
+        json_field = models.JSONField(encoder=CustomEncoder)
+        value = {'date': date(2023, 1, 15)}
+        display_value = display_for_field(value, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"date": "2023-01-15"}')
+
+    def test_json_display_for_field_uses_double_quotes(self):
+        """
+        Regression test for the issue: JSONField values should be displayed
+        with double quotes (valid JSON), not single quotes (Python repr).
+
+        Before the fix, {"foo": "bar"} would be displayed as {'foo': 'bar'}.
+        After the fix, it's displayed as {"foo": "bar"} (valid JSON).
+        """
+        json_field = models.JSONField()
+        value = {'foo': 'bar'}
+        display_value = display_for_field(value, json_field, self.empty_value)
+
+        # The display value should be valid JSON with double quotes
+        self.assertEqual(display_value, '{"foo": "bar"}')
+        # Verify it's actually valid JSON
+        import json
+        self.assertEqual(json.loads(display_value), value)
+        # Ensure it doesn't contain single quotes (which would be invalid JSON)
+        self.assertNotIn("'foo'", display_value)
+        self.assertNotIn("'bar'", display_value)
 
     def test_list_display_for_value(self):
         display_value = display_for_value([1, 2, 3], self.empty_value)

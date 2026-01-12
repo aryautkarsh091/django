@@ -398,6 +398,17 @@ def display_for_field(value, field, empty_value_display):
         return formats.number_format(value)
     elif isinstance(field, models.FileField) and value:
         return format_html('<a href="{}">{}</a>', value.url, value)
+    elif isinstance(field, models.JSONField):
+        try:
+            import json
+            from django.forms.fields import InvalidJSONInput
+            # Use json.dumps to properly format the value with double quotes
+            # Handle InvalidJSONInput case (which shouldn't happen in readonly display)
+            if isinstance(value, InvalidJSONInput):
+                return value
+            return json.dumps(value, cls=field.encoder)
+        except (TypeError, ValueError):
+            return display_for_value(value, empty_value_display)
     else:
         return display_for_value(value, empty_value_display)
 
