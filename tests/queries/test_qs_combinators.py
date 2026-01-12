@@ -228,3 +228,36 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_ordering_with_derived_queryset(self):
+        """
+        Test that creating a derived queryset from a union with ordering
+        doesn't break the original queryset.
+        Regression test for #30385.
+        """
+        ReservedName.objects.all().delete()
+        ReservedName.objects.bulk_create([
+            ReservedName(name='a', order=1),
+            ReservedName(name='b', order=2),
+            ReservedName(name='c', order=3),
+            ReservedName(name='d', order=4),
+        ])
+        pks = list(ReservedName.objects.values_list('pk', flat=True))
+
+        # Create union query with ordering
+        qs = (
+            ReservedName.objects.filter(pk__in=pks[:2])
+            .union(ReservedName.objects.filter(pk__in=pks[2:]))
+            .order_by('order')
+        )
+
+        # Create a derived queryset with cleared ordering and values_list
+        # This triggers the issue by modifying the select list
+        qs_derived = qs.order_by().values_list('pk', flat=True)
+        result_derived = list(qs_derived)
+        self.assertEqual(len(result_derived), 4)
+
+        # Re-evaluate the original queryset - this should NOT fail
+        # The bug causes this to fail with "ORDER BY position X is not in select list"
+        result1 = list(qs)
+        self.assertEqual(len(result1), 4)
