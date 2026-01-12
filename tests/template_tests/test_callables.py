@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from django.db import models
 from django.template import Context, Engine
 
 
@@ -123,3 +124,74 @@ class CallableVariablesTests(TestCase):
         # Double-check that the object was really never called during the
         # template rendering.
         self.assertEqual(my_doodad.num_calls, 0)
+
+    def test_choices_enums_not_called(self):
+        """
+        Test that Choices enums are not called in templates, allowing access
+        to enum members for comparisons.
+        """
+        class YearInSchool(models.TextChoices):
+            FRESHMAN = 'FR', 'Freshman'
+            SOPHOMORE = 'SO', 'Sophomore'
+            JUNIOR = 'JR', 'Junior'
+            SENIOR = 'SR', 'Senior'
+
+        c = Context({'year_choices': YearInSchool, 'current_year': YearInSchool.FRESHMAN})
+
+        # Access enum members directly
+        t = self.engine.from_string('{{ year_choices.FRESHMAN }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Compare enum values in if statements
+        t = self.engine.from_string(
+            '{% if current_year == year_choices.FRESHMAN %}Is Freshman{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'Is Freshman')
+
+        # Test with different value
+        c = Context({'year_choices': YearInSchool, 'current_year': YearInSchool.SOPHOMORE})
+        t = self.engine.from_string(
+            '{% if current_year == year_choices.FRESHMAN %}Is Freshman{% else %}Not Freshman{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'Not Freshman')
+
+    def test_integer_choices_not_called(self):
+        """Test that IntegerChoices enums work correctly in templates."""
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            MEDIUM = 2, 'Medium'
+            HIGH = 3, 'High'
+
+        c = Context({'priority_choices': Priority, 'current_priority': Priority.HIGH})
+
+        # Access enum members
+        t = self.engine.from_string('{{ priority_choices.HIGH }}')
+        self.assertEqual(t.render(c), '3')
+
+        # Compare in templates
+        t = self.engine.from_string(
+            '{% if current_priority == priority_choices.HIGH %}High Priority{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'High Priority')
+
+        # Access label
+        t = self.engine.from_string('{{ current_priority.label }}')
+        self.assertEqual(t.render(c), 'High')
+
+    def test_choices_not_called(self):
+        """Test that base Choices class works in templates."""
+        class Status(str, models.Choices):
+            ACTIVE = 'active', 'Active'
+            INACTIVE = 'inactive', 'Inactive'
+
+        c = Context({'status_choices': Status, 'current_status': Status.ACTIVE})
+
+        # Access enum members
+        t = self.engine.from_string('{{ status_choices.ACTIVE }}')
+        self.assertEqual(t.render(c), 'active')
+
+        # Compare in templates
+        t = self.engine.from_string(
+            '{% if current_status == status_choices.ACTIVE %}Active{% endif %}'
+        )
+        self.assertEqual(t.render(c), 'Active')
