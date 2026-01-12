@@ -2251,6 +2251,92 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book")
         self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        Changing a field to a ForeignKey should add a dependency on the
+        related model's app.
+        """
+        # Create initial model states - author with a UUID field and a book model
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        book = ModelState("otherapp", "Book", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # Change the UUID field to a ForeignKey
+        author_with_book_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes([author_with_uuid, book], [author_with_book_fk, book])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # The AlterField operation should have a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_not_fk_dependency_other_app(self):
+        """
+        Changing a field from a ForeignKey to a non-ForeignKey removes the
+        dependency.
+        """
+        # Create initial model states - author with a FK field and a book model
+        author_with_book_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        book = ModelState("otherapp", "Book", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # Change the FK field to a UUID field
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        changes = self.get_changes([author_with_book_fk, book], [author_with_uuid, book])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # The AlterField operation should not have a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
+
+    def test_alter_fk_to_different_fk_dependency_other_app(self):
+        """
+        Changing a field from one ForeignKey to another ForeignKey should add
+        a dependency on the new related model's app.
+        """
+        # Create initial model states - author with a FK to Book
+        author_with_book_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("thing_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        book = ModelState("otherapp", "Book", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # Change the FK field to point to Edition in thirdapp
+        author_with_edition_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("thing_id", models.ForeignKey("thirdapp.Edition", models.SET_NULL, null=True, blank=True)),
+        ])
+        edition = ModelState("thirdapp", "Edition", [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        changes = self.get_changes([author_with_book_fk, book], [author_with_edition_fk, book, edition])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="thing_id")
+        # The AlterField operation should have a dependency on thirdapp
+        # Since the Edition model is created in the same migration run,
+        # it depends on the auto_1 migration, not __first__
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("thirdapp", "auto_1")])
+
     def test_circular_dependency_mixed_addcreate(self):
         """
         #23315 - The dependency resolver knows to put all CreateModel
