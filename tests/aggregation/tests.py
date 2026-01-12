@@ -6,8 +6,9 @@ from unittest import skipIf
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Avg, Case, Count, DecimalField, DurationField, Exists, F, FloatField, Func,
-    IntegerField, Max, Min, OuterRef, Subquery, Sum, Value, When,
+    Avg, Case, Count, DecimalField, DurationField, Exists, ExpressionWrapper,
+    F, FloatField, Func, IntegerField, Max, Min, OuterRef, Subquery, Sum,
+    Value, When,
 )
 from django.db.models.functions import Coalesce
 from django.test import TestCase
@@ -984,6 +985,26 @@ class AggregateTestCase(TestCase):
                 {'name': 'Adrian Holovaty', 'combined_age': 63},
             ]
         )
+
+    def test_constant_expression_wrapper_group_by(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols() to its
+        wrapped expression, so constant expressions are not incorrectly
+        included in the GROUP BY clause.
+        """
+        # Test with a constant Value wrapped in ExpressionWrapper
+        qs = Author.objects.annotate(
+            const=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('const', 'age').annotate(count=Count('id'))
+        # This should work without raising a database error
+        list(qs)
+
+        # Test that non-constant expressions still work correctly
+        qs = Author.objects.annotate(
+            age_plus_one=ExpressionWrapper(F('age') + 1, output_field=IntegerField())
+        ).values('age_plus_one').annotate(count=Count('id'))
+        results = list(qs)
+        self.assertTrue(len(results) > 0)
 
     def test_annotate_values_aggregate(self):
         alias_age = Author.objects.annotate(

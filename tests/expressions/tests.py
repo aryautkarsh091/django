@@ -1806,6 +1806,26 @@ class ReprTests(SimpleTestCase):
         )
 
 
+class ExpressionWrapperTests(SimpleTestCase):
+    def test_get_group_by_cols_delegates_to_wrapped_expression(self):
+        """
+        ExpressionWrapper.get_group_by_cols() should delegate to the
+        wrapped expression's get_group_by_cols() method.
+        """
+        # Value expressions return empty list for GROUP BY
+        wrapped_value = ExpressionWrapper(Value(3), output_field=IntegerField())
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
+        # RawSQL expressions should be included in GROUP BY
+        wrapped_raw = ExpressionWrapper(
+            RawSQL('1 + 1', [], output_field=IntegerField()),
+            output_field=IntegerField()
+        )
+        cols = wrapped_raw.get_group_by_cols()
+        self.assertEqual(len(cols), 1)
+        self.assertIsInstance(cols[0], RawSQL)
+
+
 class CombinableTests(SimpleTestCase):
     bitwise_msg = 'Use .bitand() and .bitor() for bitwise logical operations.'
 
