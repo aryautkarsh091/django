@@ -1196,6 +1196,15 @@ class ModelChoiceField(ChoiceField):
             self, required=required, widget=widget, label=label,
             initial=initial, help_text=help_text, **kwargs
         )
+
+        # RadioSelect and CheckboxSelectMultiple have an inherent empty state
+        # (no option selected), so they should not present a blank choice when
+        # the field is required. Check after Field.__init__() since the widget
+        # is instantiated there.
+        from django.forms.widgets import RadioSelect, CheckboxSelectMultiple
+        if required and isinstance(self.widget, (RadioSelect, CheckboxSelectMultiple)):
+            self.empty_label = None
+
         self.queryset = queryset
         self.limit_choices_to = limit_choices_to   # limit the queryset later.
         self.to_field_name = to_field_name
