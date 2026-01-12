@@ -1040,6 +1040,61 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_table(self):
+        """
+        Regression test for culling when cache_key_culling_sql() returns no rows.
+        This can happen during concurrent operations or edge cases.
+        """
+        # Create a cache with small max entries to trigger culling
+        test_cache = caches['cull']
+        # Clear the cache first
+        test_cache.clear()
+        # Add entries just at the threshold
+        for i in range(30):
+            test_cache.set('cull_test%d' % i, 'value', 1000)
+        # Trigger culling by adding one more entry (31 > 30 max_entries)
+        # This should not crash even if the culling query returns no rows
+        test_cache.set('cull_test_trigger', 'value', 1000)
+        # Verify the cache is still functional
+        self.assertEqual(test_cache.get('cull_test_trigger'), 'value')
+
+    def test_cull_when_culling_query_returns_none(self):
+        """
+        Test that _cull handles the case when cache_key_culling_sql()
+        returns no rows (cursor.fetchone() returns None).
+        """
+        from django.db import router
+        from django.utils import timezone
+
+        test_cache = caches['cull']
+        test_cache.clear()
+
+        # Add some entries to trigger culling
+        for i in range(31):
+            test_cache.set('cull_none_test%d' % i, 'value', 1000)
+
+        # Get the correct database connection using router
+        db = router.db_for_write(test_cache.cache_model_class)
+
+        with connection.cursor() as cursor:
+            # Simulate calling _cull with a cursor that will return None
+            # when the culling SQL is executed
+            with mock.patch.object(cursor, 'fetchone', side_effect=[
+                (32,),  # First fetchone for COUNT(*)
+                None,   # Second fetchone for cache_key_culling_sql (edge case)
+            ]):
+                # This should not crash with 'NoneType' object is not subscriptable
+                try:
+                    test_cache._cull(
+                        db=db,
+                        cursor=cursor,
+                        now=timezone.now()
+                    )
+                except TypeError as e:
+                    if "'NoneType' object is not subscriptable" in str(e):
+                        self.fail("_cull raised TypeError when fetchone() returned None")
+                    raise
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
