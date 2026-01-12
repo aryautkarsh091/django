@@ -1302,3 +1302,62 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+class GetResolverCachingTests(SimpleTestCase):
+    """
+    Tests for the optimization of get_resolver() caching behavior.
+
+    get_resolver() should return the same cached URLResolver instance
+    regardless of whether it's called with None or with an explicit
+    urlconf that matches settings.ROOT_URLCONF. This prevents multiple
+    expensive URLResolver._populate() calls.
+    """
+
+    def test_get_resolver_caches_with_none_and_explicit_urlconf(self):
+        """
+        get_resolver(None) and get_resolver(settings.ROOT_URLCONF) should
+        return the same cached URLResolver instance.
+        """
+        from django.urls.base import clear_url_caches
+
+        # Clear caches to ensure we start fresh
+        clear_url_caches()
+
+        # Get resolver with None (typical for early calls, e.g., at import time)
+        resolver_with_none = get_resolver(None)
+
+        # Get resolver with explicit ROOT_URLCONF (typical after request handling)
+        resolver_with_explicit = get_resolver(settings.ROOT_URLCONF)
+
+        # They should be the exact same object (same id in memory)
+        self.assertIs(
+            resolver_with_none,
+            resolver_with_explicit,
+            "get_resolver(None) and get_resolver(settings.ROOT_URLCONF) should "
+            "return the same cached URLResolver instance to avoid duplicate "
+            "_populate() calls."
+        )
+
+    def test_get_resolver_different_urlconfs_are_cached_separately(self):
+        """
+        Different urlconf values should be cached separately.
+        """
+        from django.urls.base import clear_url_caches
+
+        # Clear caches to ensure we start fresh
+        clear_url_caches()
+
+        # Get resolver with default ROOT_URLCONF
+        resolver_default = get_resolver(settings.ROOT_URLCONF)
+
+        # Get resolver with a different urlconf
+        resolver_different = get_resolver('urlpatterns_reverse.urls')
+
+        # They should be different objects
+        self.assertIsNot(
+            resolver_default,
+            resolver_different,
+            "get_resolver() with different urlconf values should return "
+            "different URLResolver instances."
+        )
