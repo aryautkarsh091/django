@@ -232,9 +232,21 @@ class Collector:
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
         """
-        return related.related_model._base_manager.using(self.using).filter(
+        queryset = related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+        # Only fetch the fields needed for deletion to avoid fetching all
+        # fields. This is an optimization to reduce the amount of data
+        # transferred from the database and to avoid decoding errors on
+        # fields with potentially problematic data.
+        model_opts = related.related_model._meta
+        # We need: pk, the foreign key field, and any parent link fields
+        # (for multi-table inheritance).
+        fields_to_fetch = [model_opts.pk.name, related.field.name]
+        for parent_link in model_opts.parents.values():
+            if parent_link:
+                fields_to_fetch.append(parent_link.name)
+        return queryset.only(*fields_to_fetch)
 
     def instances_with_model(self):
         for model, instances in self.data.items():

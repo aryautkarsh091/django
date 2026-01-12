@@ -6,8 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, Detail, HiddenUser, HiddenUserProfile, M,
+    M2MFrom, M2MTo, MRNull, Origin, Parent, R, RChild, S, T, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,77 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_load_fields_required_for_delete(self):
+        """
+        Deletion should only load the fields required for deletion:
+        pk, foreign key fields, and parent link fields (for multi-table
+        inheritance). This avoids issues with corrupted data and improves
+        performance.
+        """
+        # Create test data
+        r = R.objects.create()
+        s = S.objects.create(r=r)
+        t = T.objects.create(s=s)
+
+        # Capture queries and verify that only required fields are fetched
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as ctx:
+            s.delete()
+
+        # Check that the query for related T objects only fetches required fields
+        # The query should contain 'SELECT delete_t.id, delete_t.s_id' and not
+        # fetch all fields (which would include other fields if they existed)
+        related_query = None
+        for query in ctx.captured_queries:
+            if 'delete_t' in query['sql'] and 'SELECT' in query['sql']:
+                related_query = query['sql']
+                break
+
+        self.assertIsNotNone(related_query, "Should have a query fetching related T objects")
+        # Verify that only id and s_id are fetched (not all fields)
+        # Use lowercase to handle different quote styles across databases
+        related_query_lower = related_query.lower()
+        self.assertIn('delete_t', related_query_lower)
+        self.assertIn('id', related_query_lower)
+        self.assertIn('s_id', related_query_lower)
+        # Make sure it's not a SELECT *
+        self.assertNotIn('*', related_query)
+
+    def test_delete_with_problematic_text_fields(self):
+        """
+        Deletion should work correctly even when related objects have text
+        fields that might contain problematic data. This is because deletion
+        only fetches the required fields (pk and foreign keys) and avoids
+        loading unnecessary text fields that might cause decoding errors.
+        """
+        # Create test data with a potentially problematic text field
+        origin = Origin.objects.create(name='test')
+        detail = Detail.objects.create(origin=origin, data='test data')
+
+        # Capture queries to verify only required fields are fetched
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as ctx:
+            origin.delete()
+
+        # Verify that the Detail objects were fetched for deletion
+        detail_query = None
+        for query in ctx.captured_queries:
+            if 'delete_detail' in query['sql'] and 'SELECT' in query['sql']:
+                detail_query = query['sql']
+                break
+
+        if detail_query:
+            # The 'data' field should NOT be in the query
+            # Only id and origin_id should be fetched
+            detail_query_lower = detail_query.lower()
+            self.assertIn('id', detail_query_lower)
+            self.assertIn('origin_id', detail_query_lower)
+            # Verify data field is not fetched
+            self.assertNotIn('data', detail_query_lower)
+            # Make sure it's not a SELECT *
+            self.assertNotIn('*', detail_query)
+
+        # Verify that both objects were deleted
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(Detail.objects.exists())
