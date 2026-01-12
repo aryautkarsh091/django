@@ -113,3 +113,41 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """Test that resolve_lookup_value preserves list type."""
+        query = Query(Author)
+        # Test with a list
+        result = query.resolve_lookup_value([1, 2, 3], None, True, False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, [1, 2, 3])
+
+    def test_resolve_lookup_value_preserves_tuple_type(self):
+        """Test that resolve_lookup_value preserves tuple type."""
+        query = Query(Author)
+        # Test with a tuple
+        result = query.resolve_lookup_value((1, 2, 3), None, True, False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, (1, 2, 3))
+
+    def test_resolve_lookup_value_preserves_list_with_expressions(self):
+        """Test that resolve_lookup_value preserves list type with F expressions."""
+        query = Query(Author)
+        # Test with a list containing F expressions
+        result = query.resolve_lookup_value([F('num'), 2, F('id')], None, True, True)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+        self.assertIsInstance(result[0], SimpleCol)
+        self.assertEqual(result[1], 2)
+        self.assertIsInstance(result[2], SimpleCol)
+
+    def test_resolve_lookup_value_preserves_tuple_with_expressions(self):
+        """Test that resolve_lookup_value preserves tuple type with F expressions."""
+        query = Query(Author)
+        # Test with a tuple containing F expressions
+        result = query.resolve_lookup_value((F('num'), 2, F('id')), None, True, True)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
+        self.assertIsInstance(result[0], SimpleCol)
+        self.assertEqual(result[1], 2)
+        self.assertIsInstance(result[2], SimpleCol)
