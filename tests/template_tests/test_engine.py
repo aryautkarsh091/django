@@ -21,6 +21,45 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute.
+        """
+        engine_autoescape_off = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        html_content = '<script>alert("XSS")</script>'
+        # With autoescape=False, HTML should not be escaped
+        output = engine_autoescape_off.render_to_string(
+            'test_autoescape.html',
+            {'html_content': html_content}
+        )
+        self.assertEqual(output, html_content)
+
+    def test_autoescape_on(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute.
+        """
+        engine_autoescape_on = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        html_content = '<script>alert("XSS")</script>'
+        # With autoescape=True (default), HTML should be escaped
+        output = engine_autoescape_on.render_to_string(
+            'test_autoescape.html',
+            {'html_content': html_content}
+        )
+        self.assertEqual(output, '&lt;script&gt;alert(&quot;XSS&quot;)&lt;/script&gt;')
+
+    def test_autoescape_off_with_context_input(self):
+        """
+        When a Context object is passed to render_to_string(), its autoescape
+        setting should be preserved (not overridden by the engine's setting).
+        """
+        engine_autoescape_off = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        html_content = '<script>alert("XSS")</script>'
+        # Create a Context with autoescape=True (different from engine's False)
+        context = Context({'html_content': html_content}, autoescape=True)
+        # The Context's autoescape=True should be honored
+        output = engine_autoescape_off.render_to_string('test_autoescape.html', context)
+        self.assertEqual(output, '&lt;script&gt;alert(&quot;XSS&quot;)&lt;/script&gt;')
+
 
 class GetDefaultTests(SimpleTestCase):
 
