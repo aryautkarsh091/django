@@ -521,6 +521,20 @@ class Model(metaclass=ModelBase):
     def __str__(self):
         return '%s object (%s)' % (self.__class__.__name__, self.pk)
 
+    def __int__(self):
+        """
+        Return the primary key as an integer.
+        This allows model instances to be used in contexts that expect integers,
+        such as when filtering with SimpleLazyObject-wrapped instances.
+        """
+        if self.pk is None:
+            raise TypeError(
+                "Cannot convert unsaved %s instance to int. "
+                "Save the instance before using it in an integer context."
+                % self.__class__.__name__
+            )
+        return int(self.pk)
+
     def __eq__(self, other):
         if not isinstance(other, Model):
             return NotImplemented
