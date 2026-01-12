@@ -1407,6 +1407,7 @@ class SQLInsertCompiler(SQLCompiler):
 class SQLDeleteCompiler(SQLCompiler):
     @cached_property
     def single_alias(self):
+        # Check that exactly one table is involved in the query.
         return sum(self.query.alias_refcount[t] > 0 for t in self.query.alias_map) == 1
 
     def _as_sql(self, query):
@@ -1423,8 +1424,26 @@ class SQLDeleteCompiler(SQLCompiler):
         Create the SQL for this query. Return the SQL string and list of
         parameters.
         """
+        # Prefer using a simple DELETE statement when possible.
+        # A subquery is only required when multiple tables are involved
+        # (i.e., the delete uses JOINs).
         if self.single_alias:
             return self._as_sql(self.query)
+        # For queries that reference multiple aliases, check if the WHERE clause
+        # is empty. An empty WHERE clause means we're deleting all rows and
+        # don't need a subquery (avoiding performance issues and LOCK TABLE problems).
+        try:
+            where, _ = self.compile(self.query.where) if self.query.where is not None else ("", [])
+        except (AttributeError, EmptyResultSet):
+            # If compilation fails, fall through to the subquery approach
+            where = True
+        if not where:
+            # No effective WHERE clause, but we still need a proper query with
+            # base_table set. Create a simple query for this.
+            outerq = Query(self.query.model)
+            outerq.get_initial_alias()
+            outerq.where = self.query.where_class()
+            return self._as_sql(outerq)
         innerq = self.query.clone()
         innerq.__class__ = Query
         innerq.clear_select_clause()
