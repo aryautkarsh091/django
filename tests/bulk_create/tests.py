@@ -201,6 +201,31 @@ class BulkCreateTests(TestCase):
         TwoFields.objects.bulk_create(objs, batch_size=num_objs)
         self.assertEqual(TwoFields.objects.count(), num_objs)
 
+    def test_batch_size_respects_max_batch_size(self):
+        # Ensure batch_size can't override the compatible batch size calculation.
+        # This test verifies that when a user-supplied batch_size exceeds the
+        # database's max_batch_size, the minimum of the two is used.
+        objs = [TwoFields(f1=i, f2=i + 1000) for i in range(0, 100)]
+        # Get the max_batch_size for the database
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+        # Use a batch size larger than max_batch_size to ensure it's capped
+        large_batch_size = max_batch_size * 2
+        # This should not raise an error and should respect max_batch_size
+        TwoFields.objects.bulk_create(objs, batch_size=large_batch_size)
+        self.assertEqual(TwoFields.objects.count(), 100)
+        TwoFields.objects.all().delete()
+        # Test with a batch_size that exactly equals max_batch_size
+        TwoFields.objects.bulk_create(objs, batch_size=max_batch_size)
+        self.assertEqual(TwoFields.objects.count(), 100)
+        TwoFields.objects.all().delete()
+        # Test with a smaller batch_size - should use the smaller value
+        if max_batch_size > 10:
+            small_batch_size = 10
+            with self.assertNumQueries(10):  # 100 objects / 10 batch_size = 10 queries
+                TwoFields.objects.bulk_create(objs, batch_size=small_batch_size)
+            self.assertEqual(TwoFields.objects.count(), 100)
+
     def test_empty_model(self):
         NoFields.objects.bulk_create([NoFields() for i in range(2)])
         self.assertEqual(NoFields.objects.count(), 2)
