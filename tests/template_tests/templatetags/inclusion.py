@@ -241,3 +241,9 @@ def inclusion_extends1():
 @register.inclusion_tag('inclusion_extends2.html')
 def inclusion_extends2():
     return {}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_kwonly_with_default(*, greeting='hello'):
+    """Test inclusion tag for keyword-only arg with default that can be overridden"""
+    return {"result": f'{greeting} world'}

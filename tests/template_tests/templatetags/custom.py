@@ -99,6 +99,18 @@ def simple_keyword_only_default(*, kwarg=42):
 
 
 @register.simple_tag
+def simple_kwonly_with_default(*, greeting='hello'):
+    """Test tag for keyword-only arg with default that can be overridden"""
+    return f'{greeting} world'
+
+
+@register.simple_tag
+def kwonly_no_default(*, greeting):
+    """Test tag for keyword-only arg without default for duplicate error test"""
+    return f'{greeting} world'
+
+
+@register.simple_tag
 def simple_one_default(one, two='hi'):
     """Expected simple_one_default __doc__"""
     return "simple_one_default - Expected result: %s, %s" % (one, two)
