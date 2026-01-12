@@ -226,6 +226,39 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_none_username(self):
+        """
+        ModelBackend.authenticate() returns early if username is None,
+        without making a database query.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_none_password(self):
+        """
+        ModelBackend.authenticate() returns early if password is None,
+        without making a database query.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username='test', password=None))
+
+    def test_authenticate_credentials_for_another_backend(self):
+        """
+        ModelBackend.authenticate() returns early without querying the
+        database when credentials are provided for another backend.
+        This is typical when using multiple authentication backends.
+        """
+        backend = ModelBackend()
+        # Simulate credentials meant for another backend (e.g., a token-based backend)
+        with self.assertNumQueries(0):
+            # No username provided, typically indicates credentials for another backend
+            self.assertIsNone(backend.authenticate(None, token='some-token', password='test'))
+        with self.assertNumQueries(0):
+            # No password provided, typical for token-based authentication
+            self.assertIsNone(backend.authenticate(None, username='test', token='some-token'))
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
