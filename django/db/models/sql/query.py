@@ -1124,14 +1124,20 @@ class Query(BaseExpression):
 
     def check_filterable(self, expression):
         """Raise an error if expression cannot be used in a WHERE clause."""
-        if not getattr(expression, 'filterable', True):
-            raise NotSupportedError(
-                expression.__class__.__name__ + ' is disallowed in the filter '
-                'clause.'
-            )
+        if isinstance(expression, BaseExpression):
+            if not expression.filterable:
+                raise NotSupportedError(
+                    expression.__class__.__name__ + ' is disallowed in the filter '
+                    'clause.'
+                )
+        # Check nested expressions (both BaseExpression and Lookup have this method)
         if hasattr(expression, 'get_source_expressions'):
             for expr in expression.get_source_expressions():
                 self.check_filterable(expr)
+        # WhereNode and Q objects have a 'children' list that needs checking
+        elif hasattr(expression, 'children') and hasattr(expression.children, '__iter__'):
+            for child in expression.children:
+                self.check_filterable(child)
 
     def build_lookup(self, lookups, lhs, rhs):
         """

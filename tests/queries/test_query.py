@@ -8,10 +8,13 @@ from django.db.models.functions import Lower
 from django.db.models.lookups import Exact, GreaterThan, IsNull, LessThan
 from django.db.models.sql.query import Query
 from django.db.models.sql.where import OR
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.test.utils import register_lookup
 
-from .models import Author, Item, ObjectC, Ranking
+from .models import (
+    Author, Item, ModelWithFilterableField, ObjectC, Ranking,
+    RelatedModelWithFilterable,
+)
 
 
 class TestQuery(SimpleTestCase):
@@ -150,3 +153,41 @@ class TestQuery(SimpleTestCase):
         msg = 'Cannot filter against a non-conditional expression.'
         with self.assertRaisesMessage(TypeError, msg):
             query.build_where(Func(output_field=CharField()))
+
+    def test_filter_with_filterable_field(self):
+        """
+        Filtering by a model instance that has a 'filterable' field
+        should not raise NotSupportedError. The 'filterable' attribute
+        is only meaningful for Expression subclasses, not model instances.
+        Regression test for #31707.
+        """
+        query = Query(RelatedModelWithFilterable)
+        # This should not raise NotSupportedError
+        where, _ = query.build_filter(('related__filterable', True))
+        self.assertIsNotNone(where)
+
+
+class FilterableFieldTests(TestCase):
+    """
+    Tests for filtering with model instances that have a 'filterable' field.
+    Regression test for #31707.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.related_obj = ModelWithFilterableField.objects.create(
+            name='test', filterable=False
+        )
+        cls.instance = RelatedModelWithFilterable.objects.create(
+            value='test value', related=cls.related_obj
+        )
+
+    def test_filter_by_model_instance_with_filterable_field(self):
+        """
+        Filtering by a model instance that has a 'filterable' field
+        should not raise NotSupportedError.
+        """
+        # This should not raise NotSupportedError
+        qs = RelatedModelWithFilterable.objects.filter(related=self.related_obj)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.instance)
