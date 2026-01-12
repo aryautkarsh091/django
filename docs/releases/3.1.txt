@@ -379,6 +379,17 @@ Dropped support for MariaDB 10.1
 Upstream support for MariaDB 10.1 ends in October 2020. Django 3.1 supports
 MariaDB 10.2 and higher.
 
+:mod:`django.middleware.security.SecurityMiddleware`
+-----------------------------------------------------
+
+* The default value of the :setting:`SECURE_REFERRER_POLICY` setting is changed
+  from ``None`` to ``'same-origin'``. With the new default, the
+  ``SecurityMiddleware`` sets the :ref:`referrer-policy` header to
+  ``same-origin`` on all responses that do not already have it. This prevents
+  the ``Referer`` header being sent to other origins. If you need the previous
+  behavior, explicitly set :setting:`SECURE_REFERRER_POLICY` to ``None`` in your
+  project settings.
+
 Miscellaneous
 -------------
 
