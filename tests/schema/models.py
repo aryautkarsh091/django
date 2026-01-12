@@ -232,3 +232,13 @@ class Node(models.Model):
 
     class Meta:
         apps = new_apps
+
+
+class AuthorWithUniqueAndIndexTogether(models.Model):
+    name = models.CharField(max_length=255)
+    birth_year = models.IntegerField()
+
+    class Meta:
+        apps = new_apps
+        unique_together = [['name', 'birth_year']]
+        index_together = [['name', 'birth_year']]
