@@ -403,6 +403,48 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_sum_distinct(self):
+        """
+        Sum can be called with distinct=True to only sum distinct values.
+        """
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Sum of all ratings: 4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0 = 24.5
+        vals = Book.objects.aggregate(Sum("rating"))
+        self.assertEqual(vals, {"rating__sum": Approximate(24.5, places=1)})
+        # Sum of distinct ratings: 4.5 + 3.0 + 4.0 + 5.0 = 16.5
+        vals = Book.objects.aggregate(Sum("rating", distinct=True))
+        self.assertEqual(vals, {"rating__sum": Approximate(16.5, places=1)})
+
+    def test_avg_distinct(self):
+        """
+        Avg can be called with distinct=True to only average distinct values.
+        """
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Average of all ratings: 24.5 / 6 = 4.083...
+        vals = Book.objects.aggregate(Avg("rating"))
+        self.assertEqual(vals, {"rating__avg": Approximate(4.083, places=2)})
+        # Average of distinct ratings: 16.5 / 4 = 4.125
+        vals = Book.objects.aggregate(Avg("rating", distinct=True))
+        self.assertEqual(vals, {"rating__avg": Approximate(4.125, places=2)})
+
+    def test_max_distinct(self):
+        """
+        Max can be called with distinct=True (though it's pointless).
+        """
+        vals = Book.objects.aggregate(Max("rating"))
+        self.assertEqual(vals, {"rating__max": 5.0})
+        vals = Book.objects.aggregate(Max("rating", distinct=True))
+        self.assertEqual(vals, {"rating__max": 5.0})
+
+    def test_min_distinct(self):
+        """
+        Min can be called with distinct=True (though it's pointless).
+        """
+        vals = Book.objects.aggregate(Min("rating"))
+        self.assertEqual(vals, {"rating__min": 3.0})
+        vals = Book.objects.aggregate(Min("rating", distinct=True))
+        self.assertEqual(vals, {"rating__min": 3.0})
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
