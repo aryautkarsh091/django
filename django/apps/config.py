@@ -29,6 +29,9 @@ class AppConfig:
         # This value must be unique across a Django project.
         if not hasattr(self, 'label'):
             self.label = app_name.rpartition(".")[2]
+        # Ensure app labels are always lowercase to match how models are
+        # registered and looked up in the app registry.
+        self.label = self.label.lower()
 
         # Human-readable name for the application e.g. "Admin".
         if not hasattr(self, 'verbose_name'):
