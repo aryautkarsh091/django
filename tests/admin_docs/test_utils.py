@@ -118,3 +118,50 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() should handle docstrings where the first line is not
+        empty (typical Python style). The first line should not be used when
+        calculating indentation.
+        """
+        # Typical Python docstring style where text starts on the first line
+        docstring = """test tests something.
+    More details here.
+    """
+        expected = 'test tests something.\nMore details here.'
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_with_nested_indentation(self):
+        """
+        trim_docstring() should correctly handle nested indentation when the
+        first line is not empty.
+        """
+        docstring = """Summary line.
+
+    Details:
+        - Point 1
+        - Point 2
+    """
+        expected = 'Summary line.\n\nDetails:\n    - Point 1\n    - Point 2'
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """trim_docstring() should handle single-line docstrings."""
+        docstring = """Single line docstring."""
+        expected = 'Single line docstring.'
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """
+        parse_rst() should not raise an error when the first line of the
+        docstring is not empty.
+        """
+        docstring = """test tests something.
+    More details.
+    """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error about "no content permitted"
+        result = parse_rst(trimmed, 'view')
+        self.assertIn('test tests something', result)
+        self.assertIn('More details', result)

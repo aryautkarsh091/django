@@ -34,7 +34,12 @@ def trim_docstring(docstring):
         return ''
     # Convert tabs to spaces and split into lines
     lines = docstring.expandtabs().splitlines()
-    indent = min(len(line) - len(line.lstrip()) for line in lines if line.lstrip())
+    # Determine minimum indentation (first line doesn't count)
+    indent = (
+        min(len(line) - len(line.lstrip()) for line in lines[1:] if line.lstrip())
+        if len(lines) > 1
+        else 0
+    )
     trimmed = [lines[0].lstrip()] + [line[indent:].rstrip() for line in lines[1:]]
     return "\n".join(trimmed).strip()
 
