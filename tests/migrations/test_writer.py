@@ -188,6 +188,14 @@ class WriterTests(SimpleTestCase):
         A = 1
         B = 2
 
+    class NestedClass:
+        """A nested class to test serialization of inner classes."""
+        pass
+
+    class OuterClass:
+        class InnerClassField(models.CharField):
+            pass
+
     def safe_exec(self, string, value=None):
         d = {}
         try:
@@ -269,6 +277,26 @@ class WriterTests(SimpleTestCase):
             [list, tuple, dict, set, frozenset],
             ("[list, tuple, dict, set, frozenset]", set())
         )
+
+    def test_serialize_nested_class(self):
+        self.assertSerializedResultEqual(
+            self.NestedClass,
+            (
+                "migrations.test_writer.WriterTests.NestedClass",
+                {'import migrations.test_writer'},
+            ),
+        )
+
+    def test_serialize_nested_field_class(self):
+        """
+        Tests serialization of an inner field subclass.
+        This is a real-world scenario where fields are defined as inner classes
+        of model or outer classes (e.g., EnumField with an inner Enum class).
+        """
+        field = self.OuterClass.InnerClassField(max_length=100)
+        string = MigrationWriter.serialize(field)[0]
+        # The field path should include the outer class name
+        self.assertIn("migrations.test_writer.WriterTests.OuterClass.InnerClassField", string)
 
     def test_serialize_lazy_objects(self):
         pattern = re.compile(r'^foo$')

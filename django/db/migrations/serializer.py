@@ -90,13 +90,32 @@ class DeconstructableSerializer(BaseSerializer):
 
     @staticmethod
     def _serialize_path(path):
-        module, name = path.rsplit(".", 1)
+        # For paths with nested classes (e.g., "myapp.models.Outer.Inner"),
+        # we need to find where the module ends and the class path begins.
+        # We try importing progressively shorter paths until we find a valid module.
+        parts = path.split(".")
+        module = None
+        for i in range(len(parts), 0, -1):
+            potential_module = ".".join(parts[:i])
+            try:
+                __import__(potential_module)
+                module = potential_module
+                break
+            except ImportError:
+                continue
+
+        if module is None:
+            # Fallback to old behavior if we can't find a valid module
+            module, name = path.rsplit(".", 1)
+        else:
+            # Found a valid module, everything after it is the class path
+            name = path
+
         if module == "django.db.models":
             imports = {"from django.db import models"}
-            name = "models.%s" % name
+            name = "models.%s" % ".".join(parts[len(module.split(".")):])
         else:
             imports = {"import %s" % module}
-            name = path
         return name, imports
 
     def serialize(self):
@@ -267,9 +286,15 @@ class TypeSerializer(BaseSerializer):
         if hasattr(self.value, "__module__"):
             module = self.value.__module__
             if module == builtins.__name__:
-                return self.value.__name__, set()
+                return self.value.__qualname__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                # For local classes (e.g., defined inside functions), __qualname__
+                # includes '<locals>' which is not a valid import path, so fall
+                # back to __name__ in those cases.
+                qualname = self.value.__qualname__
+                if '<locals>' in qualname:
+                    qualname = self.value.__name__
+                return "%s.%s" % (module, qualname), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):
