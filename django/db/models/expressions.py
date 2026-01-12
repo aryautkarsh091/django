@@ -565,7 +565,11 @@ class ResolvedOuterRef(F):
 class OuterRef(F):
     def resolve_expression(self, query=None, allow_joins=True, reuse=None,
                            summarize=False, for_save=False, simple_col=False):
-        if isinstance(self.name, self.__class__):
+        # Handle nested OuterRef: OuterRef(OuterRef('field')) should return
+        # the inner OuterRef to be resolved at the next level.
+        # Also handle OuterRef(ResolvedOuterRef('field')) which can occur when
+        # split_exclude creates a nested subquery with an existing OuterRef.
+        if isinstance(self.name, (self.__class__, ResolvedOuterRef)):
             return self.name
         return ResolvedOuterRef(self.name)
 

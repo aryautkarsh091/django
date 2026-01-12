@@ -1701,8 +1701,23 @@ class Query(BaseExpression):
         saner null handling, and is easier for the backend's optimizer to
         handle.
         """
+        from django.db.models.expressions import OuterRef, ResolvedOuterRef
         filter_lhs, filter_rhs = filter_expr
-        if isinstance(filter_rhs, F):
+        if isinstance(filter_rhs, ResolvedOuterRef):
+            # If filter_rhs is a ResolvedOuterRef, it means an OuterRef was used
+            # in the query. When split_exclude() creates a nested subquery, we need
+            # to wrap it in another OuterRef to reference the correct outer query
+            # level, not the intermediate query level.
+            # For example: Number.objects.annotate(foo=Exists(
+            #     Item.objects.exclude(tags__category_id=OuterRef('pk'))))
+            # creates a nested structure:
+            #   - Level 0: Number query
+            #   - Level 1: Item query (subquery inside Exists)
+            #   - Level 2: split_exclude subquery
+            # OuterRef(ResolvedOuterRef('pk')) at level 2 ensures it references
+            # level 0 (Number.pk) instead of level 1 (Item.pk).
+            filter_expr = (filter_lhs, OuterRef(filter_rhs))
+        elif isinstance(filter_rhs, F):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
