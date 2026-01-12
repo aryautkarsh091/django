@@ -704,6 +704,17 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Handle expressions (e.g., OrderBy, F) that can appear in Meta.ordering
+        if hasattr(name, 'resolve_expression'):
+            # If name is already an expression, wrap it in OrderBy if needed
+            if not isinstance(name, OrderBy):
+                name = name.asc()
+            # For reverse ordering, we need to flip the direction
+            if default_order == 'DESC':
+                name = name.copy()
+                name.reverse_ordering()
+            return [(name, False)]
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
