@@ -414,6 +414,8 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+        # Track which fields were explicitly set (not from defaults)
+        self._state._pk_set_on_creation = False
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -432,6 +434,8 @@ class Model(metaclass=ModelBase):
             for val, field in zip(args, fields_iter):
                 if val is _DEFERRED:
                     continue
+                if field.primary_key:
+                    self._state._pk_set_on_creation = True
                 _setattr(self, field.attname, val)
         else:
             # Slower, kwargs-ready version.
@@ -439,6 +443,8 @@ class Model(metaclass=ModelBase):
             for val, field in zip(args, fields_iter):
                 if val is _DEFERRED:
                     continue
+                if field.primary_key:
+                    self._state._pk_set_on_creation = True
                 _setattr(self, field.attname, val)
                 kwargs.pop(field.name, None)
 
@@ -456,15 +462,21 @@ class Model(metaclass=ModelBase):
                         # Assume object instance was passed in.
                         rel_obj = kwargs.pop(field.name)
                         is_related_object = True
+                        if field.primary_key:
+                            self._state._pk_set_on_creation = True
                     except KeyError:
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            if field.primary_key:
+                                self._state._pk_set_on_creation = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        if field.primary_key:
+                            self._state._pk_set_on_creation = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -494,6 +506,9 @@ class Model(metaclass=ModelBase):
                     if prop in property_names or opts.get_field(prop):
                         if kwargs[prop] is not _DEFERRED:
                             _setattr(self, prop, kwargs[prop])
+                            # Track if pk was explicitly set via 'pk' property
+                            if prop == 'pk':
+                                self._state._pk_set_on_creation = True
                         del kwargs[prop]
                 except (AttributeError, FieldDoesNotExist):
                     pass
@@ -840,23 +855,26 @@ class Model(metaclass=ModelBase):
                        if f.name in update_fields or f.attname in update_fields]
 
         pk_val = self._get_pk_val(meta)
-        if pk_val is None:
+        pk_set = pk_val is not None
+        if not pk_set:
             pk_val = meta.pk.get_pk_value_on_save(self)
             setattr(self, meta.pk.attname, pk_val)
-        pk_set = pk_val is not None
-        if not pk_set and (force_update or update_fields):
+        pk_is_set = pk_val is not None
+        if not pk_is_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default
+        # and was NOT explicitly set by the user.
         if (
             not force_insert and
             self._state.adding and
+            not getattr(self._state, '_pk_set_on_creation', False) and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
-        if pk_set and not force_insert:
+        if pk_is_set and not force_insert:
             base_qs = cls._base_manager.using(using)
             values = [(f, None, (getattr(self, f.attname) if raw else f.pre_save(self, False)))
                       for f in non_pks]
@@ -880,7 +898,7 @@ class Model(metaclass=ModelBase):
                     ),
                 )['_order__max']
             fields = meta.local_concrete_fields
-            if not pk_set:
+            if not pk_is_set:
                 fields = [f for f in fields if f is not meta.auto_field]
 
             returning_fields = meta.db_returning_fields
