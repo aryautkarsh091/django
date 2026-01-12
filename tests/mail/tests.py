@@ -14,6 +14,7 @@ from email.utils import parseaddr
 from io import StringIO
 from smtplib import SMTP, SMTPAuthenticationError, SMTPException
 from ssl import SSLError
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.mail import (
@@ -402,6 +403,47 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
         self.assertTrue(
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
+
+    def test_unicode_dns_non_unicode_email(self):
+        """
+        Regression test: Non-ASCII hostname with non-unicode email encoding.
+
+        When the hostname contains non-ASCII characters and the email encoding
+        is non-unicode (e.g., iso-8859-1), the domain name should be converted
+        to punycode to avoid encoding errors in the Message-ID header.
+        """
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with unicode hostname '漢字'
+        with patch('socket.getfqdn', return_value='漢字'):
+            # Create a new CachedDnsName instance that will use the mocked hostname
+            mock_dns = CachedDnsName()
+            with patch('django.core.mail.message.DNS_NAME', mock_dns):
+                email = EmailMessage('Subject', 'Content', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                message = email.message()
+                # The Message-ID should contain the punycode version
+                self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test with another unicode hostname '正宗'
+        with patch('socket.getfqdn', return_value='正宗'):
+            mock_dns = CachedDnsName()
+            with patch('django.core.mail.message.DNS_NAME', mock_dns):
+                email = EmailMessage('Subject', 'Content', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                message = email.message()
+                self.assertIn('xn--', message['Message-ID'])
+
+        # Test that ASCII hostnames are not affected
+        with patch('socket.getfqdn', return_value='example.com'):
+            mock_dns = CachedDnsName()
+            with patch('django.core.mail.message.DNS_NAME', mock_dns):
+                email = EmailMessage('Subject', 'Content', 'from@example.com', ['to@example.com'])
+                email.encoding = 'iso-8859-1'
+                message = email.message()
+                # ASCII domain should remain as-is
+                self.assertIn('example.com', message['Message-ID'])
+                self.assertNotIn('xn--', message['Message-ID'])
 
     def test_attachments(self):
         """Regression test for #9367"""
