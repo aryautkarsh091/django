@@ -198,6 +198,19 @@ class LoaderTests(TestCase):
             )
 
     @override_settings(
+        INSTALLED_APPS=['migrations.migrations_test_apps.namespace_package_app'],
+        MIGRATION_MODULES={'namespace_package_app': 'migrations.migrations_test_apps.namespace_package_app.migrations'},
+    )
+    def test_load_namespace_package(self):
+        """
+        Migration directories without an __init__.py file are allowed.
+        """
+        loader = MigrationLoader(connection)
+        self.assertIn('namespace_package_app', loader.migrated_apps)
+        self.assertNotIn('namespace_package_app', loader.unmigrated_apps)
+        self.assertIn(('namespace_package_app', '0001_initial'), loader.disk_migrations)
+
+    @override_settings(
         INSTALLED_APPS=['migrations.migrations_test_apps.migrated_app'],
     )
     def test_marked_as_migrated(self):
