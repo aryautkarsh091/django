@@ -52,3 +52,46 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorFieldDescriptor:
+    """
+    Descriptor that raises an exception when accessed on the model class
+    (not an instance), similar to django-positions PositionField.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing on the class raises an exception
+            raise AttributeError(
+                f"'{owner.__name__}' object has no attribute '{self.field.name}'"
+            )
+        # This would normally return the value for an instance
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A model field that uses a descriptor which raises AttributeError when
+    accessed on the model class (not an instance). This simulates the behavior
+    of django-positions PositionField.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the field on the class with our descriptor
+        setattr(cls, self.name, DescriptorFieldDescriptor(self))
+
+
+class DescriptorModel(models.Model):
+    """Model with a descriptor field for testing list_display checks."""
+    normal_field = models.IntegerField(default=0)
+    descriptor_field = DescriptorField()
+
+    class Meta:
+        # Ensure this model is created during tests
+        app_label = 'modeladmin'

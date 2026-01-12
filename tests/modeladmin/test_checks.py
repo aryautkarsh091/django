@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel,
+    ValidationTestModel,
 )
 
 
@@ -508,6 +509,28 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_descriptor_field(self):
+        """
+        Regression test for #30158. A model field that uses a descriptor which
+        raises AttributeError when accessed on the model class (not an instance)
+        should not raise admin.E108. This simulates the behavior of fields like
+        django-positions PositionField.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('normal_field', 'descriptor_field')
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
+
+    def test_descriptor_field_only_in_list_display(self):
+        """
+        Regression test for #30158. Ensure a descriptor field works when it's
+        the only field in list_display.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('descriptor_field',)
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):
