@@ -146,8 +146,11 @@ class SplitArrayWidget(forms.Widget):
                 widget_value = None
             if id_:
                 final_attrs = {**final_attrs, 'id': '%s_%s' % (id_, i)}
+            # Create a copy of final_attrs for each widget to prevent
+            # modifications by one widget from affecting others (e.g.,
+            # CheckboxInput setting 'checked' attribute).
             context['widget']['subwidgets'].append(
-                self.widget.get_context(name + '_%s' % i, widget_value, final_attrs)['widget']
+                self.widget.get_context(name + '_%s' % i, widget_value, final_attrs.copy())['widget']
             )
         return context
 

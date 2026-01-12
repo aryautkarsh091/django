@@ -2,9 +2,9 @@ import copy
 from datetime import datetime
 
 from django.forms import (
-    CharField, FileInput, MultipleChoiceField, MultiValueField, MultiWidget,
-    RadioSelect, SelectMultiple, SplitDateTimeField, SplitDateTimeWidget,
-    TextInput,
+    CharField, CheckboxInput, FileInput, MultipleChoiceField, MultiValueField,
+    MultiWidget, RadioSelect, SelectMultiple, SplitDateTimeField,
+    SplitDateTimeWidget, TextInput,
 )
 
 from .base import WidgetTest
@@ -183,3 +183,31 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_attrs_not_shared(self):
+        """
+        Test that CheckboxInput widgets don't share attrs dict.
+        Regression test for issue where all checkboxes after the first True
+        value remained checked because the attrs dict was being mutated and
+        shared across widgets.
+        """
+        class MultiCheckboxWidget(MultiWidget):
+            def __init__(self):
+                widgets = [CheckboxInput() for _ in range(5)]
+                super().__init__(widgets)
+
+            def decompress(self, value):
+                if value:
+                    return value
+                return [None] * 5
+
+        widget = MultiCheckboxWidget()
+        context = widget.get_context('name', [False, True, False, True, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Check that only the widgets with True values have 'checked' attribute
+        self.assertNotIn('checked', subwidgets[0]['attrs'])
+        self.assertEqual(subwidgets[1]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[2]['attrs'])
+        self.assertEqual(subwidgets[3]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
