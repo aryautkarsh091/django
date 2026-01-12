@@ -522,3 +522,51 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    @isolate_apps('model_inheritance')
+    def test_multiple_onetoone_parent_link_order_independence(self):
+        """
+        Test that having multiple OneToOneFields to the parent model doesn't
+        depend on field declaration order when one has parent_link=True.
+
+        Regression test for a bug where the field with parent_link=True would
+        be ignored if it was declared before another OneToOneField to the same
+        parent model, causing an ImproperlyConfigured error.
+        """
+        # This should work regardless of field order
+        class Document(models.Model):
+            pass
+
+        # Test case 1: document_ptr declared before origin (should work)
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking1',
+                on_delete=models.PROTECT
+            )
+
+        # Test case 2: origin declared before document_ptr (should also work)
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking2',
+                on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+        # Both should have the correct parent link
+        self.assertEqual(Picking1._meta.parents[Document].name, 'document_ptr')
+        self.assertTrue(Picking1._meta.parents[Document].remote_field.parent_link)
+        self.assertEqual(Picking2._meta.parents[Document].name, 'document_ptr')
+        self.assertTrue(Picking2._meta.parents[Document].remote_field.parent_link)
