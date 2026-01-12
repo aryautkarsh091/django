@@ -147,3 +147,19 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+# Models for testing combined fast delete queries
+class Person(models.Model):
+    name = models.CharField(max_length=100)
+    friends = models.ManyToManyField('self', symmetrical=True)
+
+
+class Account(models.Model):
+    username = models.CharField(max_length=100)
+
+
+class Post(models.Model):
+    title = models.CharField(max_length=200)
+    created_by = models.ForeignKey(Account, models.CASCADE, related_name='created_posts')
+    updated_by = models.ForeignKey(Account, models.CASCADE, related_name='updated_posts')
