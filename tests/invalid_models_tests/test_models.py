@@ -917,6 +917,61 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_with_isnull_lookup(self):
+        """
+        Ordering by lookups (like __isnull) should be allowed.
+        """
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_exact_lookup(self):
+        """
+        Ordering by lookups (like __exact) should be allowed.
+        """
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Stock(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+            class Meta:
+                ordering = ('product__name__exact',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_invalid_lookup(self):
+        """
+        Ordering by invalid lookups should still raise errors.
+        """
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Stock(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+            class Meta:
+                ordering = ('product__name__invalid_lookup',)
+
+        self.assertEqual(Stock.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'product__name__invalid_lookup'.",
+                obj=Stock,
+                id='models.E015',
+            )
+        ])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
