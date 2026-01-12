@@ -1708,6 +1708,10 @@ class Model(metaclass=ModelBase):
             fld = None
             for part in field.split(LOOKUP_SEP):
                 try:
+                    # Skip ordering on pk. This is always a valid order_by field
+                    # but is an alias and therefore won't be found by opts.get_field.
+                    if part == 'pk':
+                        continue
                     fld = _cls._meta.get_field(part)
                     if fld.is_relation:
                         _cls = fld.get_path_info()[-1].to_opts.model
