@@ -138,6 +138,16 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value, converting Choices enums to their underlying value.
+        """
+        # Convert Choices enums to their underlying value without full validation.
+        # This ensures consistent behavior between created and retrieved instances.
+        if hasattr(value, '_value2label_map_'):
+            value = value.value
+        instance.__dict__[self.field.attname] = value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

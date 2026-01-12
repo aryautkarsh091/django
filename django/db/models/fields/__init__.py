@@ -1008,6 +1008,9 @@ class CharField(Field):
         return "CharField"
 
     def to_python(self, value):
+        # Convert Choices enums to their value.
+        if hasattr(value, '_value2label_map_'):
+            return value.value
         if isinstance(value, str) or value is None:
             return value
         return str(value)
@@ -1769,6 +1772,9 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Convert Choices enums to their value.
+        if hasattr(value, '_value2label_map_'):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -2023,6 +2029,9 @@ class TextField(Field):
         return "TextField"
 
     def to_python(self, value):
+        # Convert Choices enums to their value.
+        if hasattr(value, '_value2label_map_'):
+            return value.value
         if isinstance(value, str) or value is None:
             return value
         return str(value)

@@ -154,6 +154,38 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_integerchoices_consistent_type(self):
+        """
+        Test that IntegerChoices enum values are properly converted to their
+        underlying integer value in both created and retrieved instances.
+        This ensures the value has consistent type regardless of how the
+        instance was obtained.
+        """
+        class MyIntChoice(models.IntegerChoices):
+            FIRST = 1, "First Choice"
+            SECOND = 2, "Second Choice"
+
+        # Test field to_python method directly
+        field = models.IntegerField()
+        converted = field.to_python(MyIntChoice.FIRST)
+        self.assertIsInstance(converted, int)
+        self.assertNotIsInstance(converted, MyIntChoice)
+        self.assertEqual(converted, 1)
+
+        # Test with model instance creation
+        instance = self.model.objects.create(value=MyIntChoice.FIRST)
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+
+        # Test with model instance retrieval from database
+        retrieved = self.model.objects.get(pk=instance.pk)
+        self.assertIsInstance(retrieved.value, int)
+        self.assertEqual(retrieved.value, 1)
+
+        # Verify consistent behavior between created and retrieved
+        self.assertEqual(instance.value, retrieved.value)
+        self.assertEqual(type(instance.value), type(retrieved.value))
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel
