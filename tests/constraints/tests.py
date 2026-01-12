@@ -79,6 +79,75 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_or_with_and(self):
+        """
+        Test that CheckConstraint with OR and AND operators generates SQL
+        without table-qualified column references.
+
+        This is a regression test for a bug where nested Q expressions with
+        OR connectors would use Col (table-qualified) instead of SimpleCol
+        (unqualified column names), causing malformed database schema errors
+        on SQLite and Oracle.
+        """
+        # Create a constraint with both OR and AND operators
+        # This mimics the exact pattern from the bug report
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=10, discounted_price__isnull=False) |
+                  models.Q(price__lte=10),
+            name='test_constraint'
+        )
+
+        # Get the generated SQL
+        sql = constraint._get_check_sql(Product, connection.schema_editor())
+
+        # The SQL should not contain table-qualified column references
+        # It should only use unqualified column names
+        # On SQLite, table names would be like "constraints_product"
+        # We check that the SQL doesn't have patterns like "table_name"."column"
+        self.assertNotIn('constraints_product', sql.lower())
+
+        # Verify that column names are present (without table qualification)
+        # The exact format depends on the database, but column names should be present
+        self.assertTrue(
+            'price' in sql.lower() or '"price"' in sql.lower(),
+            'Column name "price" should be present in generated SQL'
+        )
+        self.assertTrue(
+            'discounted_price' in sql.lower() or '"discounted_price"' in sql.lower(),
+            'Column name "discounted_price" should be present in generated SQL'
+        )
+
+    def test_check_constraint_complex_or(self):
+        """
+        Test that CheckConstraint with complex nested OR/AND combinations
+        generates SQL without table-qualified column references.
+
+        This test case closely matches the scenario from the bug report.
+        """
+        # Test case from the bug report: Q(flag=True, field__isnull=False) | Q(flag=False)
+        constraint = models.CheckConstraint(
+            check=models.Q(price__isnull=False, discounted_price__gt=0) |
+                  models.Q(discounted_price__isnull=True),
+            name='complex_or_constraint'
+        )
+
+        sql = constraint._get_check_sql(Product, connection.schema_editor())
+
+        # Ensure no table-qualified references exist
+        self.assertNotIn('constraints_product', sql.lower())
+
+        # Additional test: nested OR inside AND
+        constraint2 = models.CheckConstraint(
+            check=models.Q(
+                price__gt=0,
+                discounted_price__isnull=False
+            ) | models.Q(discounted_price__exact=0),
+            name='nested_or_and_constraint'
+        )
+
+        sql2 = constraint2._get_check_sql(Product, connection.schema_editor())
+        self.assertNotIn('constraints_product', sql2.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
