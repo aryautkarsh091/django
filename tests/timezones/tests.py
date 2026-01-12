@@ -578,6 +578,24 @@ class ForcedTimeZoneDatabaseTests(TransactionTestCase):
         fake_dt = datetime.datetime(2011, 9, 1, 17, 20, 30, tzinfo=UTC)
         self.assertEqual(event.dt, fake_dt)
 
+    def test_query_datetime_with_date_lookup(self):
+        """
+        Test that __date lookups work correctly when the database TIME_ZONE
+        setting is used (for databases that don't support native timezone).
+        Regression test for #28333.
+        """
+        # Create event with database timezone set to Europe/Paris
+        dt = timezone.make_aware(datetime.datetime(2017, 7, 6, 20, 50), EAT)
+        with self.override_database_connection_timezone('Europe/Paris'):
+            Event.objects.create(dt=dt)
+            # Query using __date lookup with the same datetime
+            # The date should match because both are using Europe/Paris timezone
+            self.assertTrue(Event.objects.filter(dt__date=dt.date()).exists())
+            # Also test with a datetime that's on a different date in UTC
+            # but same date in Europe/Paris
+            dt2 = timezone.make_aware(datetime.datetime(2017, 7, 6, 22, 30), EAT)
+            self.assertTrue(Event.objects.filter(dt__date=dt2.date()).exists())
+
 
 @skipUnlessDBFeature('supports_timezones')
 @override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)

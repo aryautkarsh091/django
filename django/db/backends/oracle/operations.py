@@ -99,9 +99,18 @@ END;
             return field_name
         if not self._tzname_re.match(tzname):
             raise ValueError("Invalid time zone name: %s" % tzname)
-        # Convert from UTC to local time, returning TIMESTAMP WITH TIME ZONE
-        # and cast it back to TIMESTAMP to strip the TIME ZONE details.
-        return "CAST((FROM_TZ(%s, '0:00') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, tzname)
+        # Get the database timezone from connection settings
+        # When USE_TZ is True and the database doesn't support time zones,
+        # Django stores datetimes in the database timezone (from TIME_ZONE setting)
+        # and needs to convert to the current timezone for datetime lookups
+        db_tz = self.connection.timezone_name
+        if not self._tzname_re.match(db_tz):
+            raise ValueError("Invalid database time zone name: %s" % db_tz)
+        # Convert from database timezone to target timezone
+        # FROM_TZ creates a TIMESTAMP WITH TIME ZONE from a naive timestamp
+        # AT TIME ZONE converts it to the target timezone
+        # Oracle accepts timezone names like 'UTC', 'America/New_York', or offsets like '+00:00'
+        return "CAST((FROM_TZ(%s, '%s') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, db_tz, tzname)
 
     def datetime_cast_date_sql(self, field_name, tzname):
         field_name = self._convert_field_to_tz(field_name, tzname)

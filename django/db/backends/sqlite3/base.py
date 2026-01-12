@@ -196,9 +196,13 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         conn.create_function("django_date_extract", 2, _sqlite_datetime_extract)
         conn.create_function("django_date_trunc", 2, _sqlite_date_trunc)
         conn.create_function("django_datetime_cast_date", 2, _sqlite_datetime_cast_date)
+        conn.create_function("django_datetime_cast_date", 3, _sqlite_datetime_cast_date)
         conn.create_function("django_datetime_cast_time", 2, _sqlite_datetime_cast_time)
+        conn.create_function("django_datetime_cast_time", 3, _sqlite_datetime_cast_time)
         conn.create_function("django_datetime_extract", 3, _sqlite_datetime_extract)
+        conn.create_function("django_datetime_extract", 4, _sqlite_datetime_extract)
         conn.create_function("django_datetime_trunc", 3, _sqlite_datetime_trunc)
+        conn.create_function("django_datetime_trunc", 4, _sqlite_datetime_trunc)
         conn.create_function("django_time_extract", 2, _sqlite_time_extract)
         conn.create_function("django_time_trunc", 2, _sqlite_time_trunc)
         conn.create_function("django_time_diff", 2, _sqlite_time_diff)
@@ -398,14 +402,33 @@ class SQLiteCursorWrapper(Database.Cursor):
         return FORMAT_QMARK_REGEX.sub('?', query).replace('%%', '%')
 
 
-def _sqlite_datetime_parse(dt, tzname=None):
+def _sqlite_datetime_parse(dt, tzname=None, db_tzname=None):
     if dt is None:
         return None
     try:
         dt = backend_utils.typecast_timestamp(dt)
     except (TypeError, ValueError):
         return None
-    if tzname is not None:
+    # typecast_timestamp returns an aware datetime in UTC if USE_TZ is True
+    # db_tzname is the timezone the datetime is stored in (from settings.DATABASES[...]['TIME_ZONE'])
+    # tzname is the target timezone to convert to (from timezone.get_current_timezone())
+    if db_tzname is not None and db_tzname != 'NULL':
+        # The datetime is currently in UTC (from typecast_timestamp when USE_TZ is True)
+        # But it was actually stored in the database timezone, so we need to correct it
+        if timezone.is_aware(dt):
+            # Remove the UTC timezone and replace with the database timezone
+            dt = dt.replace(tzinfo=None)
+            dt = timezone.make_aware(dt, pytz.timezone(db_tzname))
+        else:
+            # This shouldn't happen if USE_TZ is True, but handle it anyway
+            dt = timezone.make_aware(dt, pytz.timezone(db_tzname))
+        # Then convert to the target timezone if provided
+        if tzname is not None and tzname != 'NULL':
+            dt = timezone.localtime(dt, pytz.timezone(tzname))
+    elif tzname is not None and tzname != 'NULL':
+        # Old behavior for backward compatibility: datetime is in UTC
+        if not timezone.is_aware(dt):
+            dt = timezone.make_aware(dt, timezone.utc)
         dt = timezone.localtime(dt, pytz.timezone(tzname))
     return dt
 
@@ -443,22 +466,22 @@ def _sqlite_time_trunc(lookup_type, dt):
         return "%02i:%02i:%02i" % (dt.hour, dt.minute, dt.second)
 
 
-def _sqlite_datetime_cast_date(dt, tzname):
-    dt = _sqlite_datetime_parse(dt, tzname)
+def _sqlite_datetime_cast_date(dt, tzname, db_tzname=None):
+    dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
     if dt is None:
         return None
     return dt.date().isoformat()
 
 
-def _sqlite_datetime_cast_time(dt, tzname):
-    dt = _sqlite_datetime_parse(dt, tzname)
+def _sqlite_datetime_cast_time(dt, tzname, db_tzname=None):
+    dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
     if dt is None:
         return None
     return dt.time().isoformat()
 
 
-def _sqlite_datetime_extract(lookup_type, dt, tzname=None):
-    dt = _sqlite_datetime_parse(dt, tzname)
+def _sqlite_datetime_extract(lookup_type, dt, tzname=None, db_tzname=None):
+    dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
     if dt is None:
         return None
     if lookup_type == 'week_day':
@@ -473,8 +496,8 @@ def _sqlite_datetime_extract(lookup_type, dt, tzname=None):
         return getattr(dt, lookup_type)
 
 
-def _sqlite_datetime_trunc(lookup_type, dt, tzname):
-    dt = _sqlite_datetime_parse(dt, tzname)
+def _sqlite_datetime_trunc(lookup_type, dt, tzname, db_tzname=None):
+    dt = _sqlite_datetime_parse(dt, tzname, db_tzname)
     if dt is None:
         return None
     if lookup_type == 'year':
