@@ -172,3 +172,21 @@ class DecimalFieldTest(FormFieldAssertionsMixin, SimpleTestCase):
         msg = "'Enter a number.'"
         with self.assertRaisesMessage(ValidationError, msg):
             f.clean('1,001.1')
+
+    def test_decimalfield_with_dict(self):
+        """DecimalField raises ValidationError when given a dict."""
+        f = DecimalField(max_digits=4, decimal_places=2)
+        with self.assertRaisesMessage(ValidationError, "'Enter a number.'"):
+            f.clean({'a': 1})
+
+    def test_decimalfield_with_list(self):
+        """DecimalField raises ValidationError when given a list."""
+        f = DecimalField(max_digits=4, decimal_places=2)
+        with self.assertRaisesMessage(ValidationError, "'Enter a number.'"):
+            f.clean([1, 2, 3])
+
+    def test_decimalfield_with_set(self):
+        """DecimalField raises ValidationError when given a set."""
+        f = DecimalField(max_digits=4, decimal_places=2)
+        with self.assertRaisesMessage(ValidationError, "'Enter a number.'"):
+            f.clean({1, 2})
