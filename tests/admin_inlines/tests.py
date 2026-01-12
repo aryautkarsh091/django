@@ -804,6 +804,34 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        # Regression test for #8060 - User with view-only permission
+        # on Books should not be able to add/change/delete m2m instances
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View-only perm on books, so no inline should appear
+        self.assertNotContains(response, '<h2>Author-book relationships</h2>')
+        self.assertNotContains(response, 'Add another Author-book relationship')
+        self.assertNotContains(response, 'id="id_Author_books-TOTAL_FORMS"')
+
+    def test_inline_change_fk_view_only_perm(self):
+        # User with view-only permission on a regular FK inline (not auto-created)
+        # should still see the inline in read-only mode (this is different from
+        # auto-created M2M intermediate models where view-only hides the inline)
+        permission = Permission.objects.get(codename='view_inner2', content_type=self.inner_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.holder_change_url)
+        # View-only perm on inner2s, the inline should appear but be read-only
+        # (this is expected behavior for regular FK inlines, unlike auto-created M2M)
+        self.assertContains(response, '<h2>Inner2s</h2>')
+        # But should not be able to add new ones (max_num should be 0)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-MAX_NUM_FORMS" value="0" name="inner2_set-MAX_NUM_FORMS">',
+            html=True
+        )
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
