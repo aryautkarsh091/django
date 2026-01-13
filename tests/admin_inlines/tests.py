@@ -1,4 +1,4 @@
-from django.contrib.admin import ModelAdmin, TabularInline
+from django.contrib.admin import ModelAdmin, TabularInline, StackedInline
 from django.contrib.admin.helpers import InlineAdminForm
 from django.contrib.admin.tests import AdminSeleniumTestCase
 from django.contrib.auth.models import Permission, User
@@ -1024,3 +1024,175 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestGetInlinesHook(TestDataMixin, TestCase):
+    """
+    Tests for the get_inlines() hook that allows customizing inlines based on
+    the request or model instance.
+    """
+    factory = RequestFactory()
+
+    def test_get_inlines_default_behavior(self):
+        """
+        get_inlines() should return self.inlines by default.
+        """
+        class Inner2Inline(TabularInline):
+            model = Inner2
+
+        class TestHolderAdmin(ModelAdmin):
+            inlines = [InnerInline, Inner2Inline]
+
+        holder_admin = TestHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        inlines = holder_admin.get_inlines(request)
+        self.assertEqual(inlines, [InnerInline, Inner2Inline])
+
+    def test_get_inlines_with_request_customization(self):
+        """
+        get_inlines() can be overridden to customize inlines based on request.
+        """
+        class Inner2Inline(TabularInline):
+            model = Inner2
+
+        class TestHolderAdmin(ModelAdmin):
+            inlines = [InnerInline, Inner2Inline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show InnerInline for superusers
+                if request.user.is_superuser:
+                    return [InnerInline, Inner2Inline]
+                return [InnerInline]
+
+        holder_admin = TestHolderAdmin(Holder, admin_site)
+
+        # Test with superuser
+        request = self.factory.get('/')
+        request.user = self.superuser
+        inlines = holder_admin.get_inlines(request)
+        self.assertEqual(inlines, [InnerInline, Inner2Inline])
+
+        # Test with regular user
+        regular_user = User.objects.create_user(username='regular', password='pass')
+        request = self.factory.get('/')
+        request.user = regular_user
+        inlines = holder_admin.get_inlines(request)
+        self.assertEqual(inlines, [InnerInline])
+
+    def test_get_inlines_with_obj_customization(self):
+        """
+        get_inlines() can be overridden to customize inlines based on obj.
+        """
+        class Inner2Inline(TabularInline):
+            model = Inner2
+
+        class TestHolderAdmin(ModelAdmin):
+            inlines = [InnerInline, Inner2Inline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show Inner2Inline when editing an existing object
+                if obj is not None:
+                    return [InnerInline, Inner2Inline]
+                return [InnerInline]
+
+        holder_admin = TestHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        # Test without obj (add view)
+        inlines = holder_admin.get_inlines(request, obj=None)
+        self.assertEqual(inlines, [InnerInline])
+
+        # Test with obj (change view)
+        holder = Holder.objects.create(dummy=42)
+        inlines = holder_admin.get_inlines(request, obj=holder)
+        self.assertEqual(inlines, [InnerInline, Inner2Inline])
+
+    def test_get_inline_instances_uses_get_inlines(self):
+        """
+        get_inline_instances() should use get_inlines() to get inline classes.
+        """
+        class Inner2Inline(TabularInline):
+            model = Inner2
+
+        class TestHolderAdmin(ModelAdmin):
+            inlines = [InnerInline, Inner2Inline]
+
+            def get_inlines(self, request, obj=None):
+                # Return different inlines based on obj
+                if obj is not None and obj.dummy > 50:
+                    return [Inner2Inline]
+                return [InnerInline]
+
+        holder_admin = TestHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        # Test with obj.dummy <= 50
+        holder1 = Holder.objects.create(dummy=42)
+        inline_instances = holder_admin.get_inline_instances(request, holder1)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], InnerInline)
+
+        # Test with obj.dummy > 50
+        holder2 = Holder.objects.create(dummy=100)
+        inline_instances = holder_admin.get_inline_instances(request, holder2)
+        self.assertEqual(len(inline_instances), 1)
+        self.assertIsInstance(inline_instances[0], Inner2Inline)
+
+    def test_get_inlines_empty_list(self):
+        """
+        get_inlines() can return an empty list to show no inlines.
+        """
+        class TestHolderAdmin(ModelAdmin):
+            inlines = [InnerInline]
+
+            def get_inlines(self, request, obj=None):
+                # Don't show any inlines for this request
+                return []
+
+        holder_admin = TestHolderAdmin(Holder, admin_site)
+        request = self.factory.get('/')
+        request.user = self.superuser
+
+        inlines = holder_admin.get_inlines(request)
+        self.assertEqual(inlines, [])
+
+        inline_instances = holder_admin.get_inline_instances(request)
+        self.assertEqual(inline_instances, [])
+
+    def test_get_inlines_with_request_attributes(self):
+        """
+        get_inlines() can use request attributes to determine which inlines to show.
+        """
+        class Inner2Inline(TabularInline):
+            model = Inner2
+
+        class Inner3Inline(StackedInline):
+            model = Inner3
+
+        class TestHolderAdmin(ModelAdmin):
+            inlines = [InnerInline, Inner2Inline, Inner3Inline]
+
+            def get_inlines(self, request, obj=None):
+                # Vary inlines based on request method
+                if request.method == 'POST':
+                    return [InnerInline]
+                return [InnerInline, Inner2Inline, Inner3Inline]
+
+        holder_admin = TestHolderAdmin(Holder, admin_site)
+
+        # Test GET request
+        request = self.factory.get('/')
+        request.user = self.superuser
+        inlines = holder_admin.get_inlines(request)
+        self.assertEqual(len(inlines), 3)
+
+        # Test POST request
+        request = self.factory.post('/')
+        request.user = self.superuser
+        inlines = holder_admin.get_inlines(request)
+        self.assertEqual(len(inlines), 1)
