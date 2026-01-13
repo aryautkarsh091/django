@@ -1713,6 +1713,9 @@ class Model(metaclass=ModelBase):
                         _cls = fld.get_path_info()[-1].to_opts.model
                 except (FieldDoesNotExist, AttributeError):
                     if fld is None or fld.get_transform(part) is None:
+                        # pk is a valid field alias for related models
+                        if part == 'pk' and fld is not None and fld.is_relation:
+                            continue
                         errors.append(
                             checks.Error(
                                 "'ordering' refers to the nonexistent field, "
