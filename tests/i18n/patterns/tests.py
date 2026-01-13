@@ -163,6 +163,26 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_optional_named_groups(self):
+        """Test translate_url with optional named groups in URL patterns."""
+        with translation.override('en'):
+            # URL with both year and month
+            url_with_month = translate_url('/en/account/articles/2024/12/', 'nl')
+            self.assertEqual(url_with_month, '/nl/profiel/artikelen/2024/12/')
+
+            # URL with only year (month is optional and missing)
+            # This used to fail because match.kwargs would contain {'year': '2024', 'month': None}
+            url_without_month = translate_url('/en/account/articles/2024/', 'nl')
+            self.assertEqual(url_without_month, '/nl/profiel/artikelen/2024/')
+
+        with translation.override('nl'):
+            # Reverse translation
+            url_with_month = translate_url('/nl/profiel/artikelen/2024/12/', 'en')
+            self.assertEqual(url_with_month, '/en/account/articles/2024/12/')
+
+            url_without_month = translate_url('/nl/profiel/artikelen/2024/', 'en')
+            self.assertEqual(url_without_month, '/en/account/articles/2024/')
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
