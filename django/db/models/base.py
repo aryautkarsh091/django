@@ -399,6 +399,8 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Set to True when the primary key is explicitly provided during initialization.
+    pk_set_explicitly = False
 
 
 class Model(metaclass=ModelBase):
@@ -433,6 +435,9 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                # Track if primary key was explicitly provided
+                if field.primary_key and val is not None:
+                    self._state.pk_set_explicitly = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -441,6 +446,9 @@ class Model(metaclass=ModelBase):
                     continue
                 _setattr(self, field.attname, val)
                 kwargs.pop(field.name, None)
+                # Track if primary key was explicitly provided
+                if field.primary_key and val is not None:
+                    self._state.pk_set_explicitly = True
 
         # Now we're left with the unprocessed fields that *must* come from
         # keywords, or default.
@@ -465,6 +473,9 @@ class Model(metaclass=ModelBase):
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        # Track if primary key was explicitly provided
+                        if field.primary_key:
+                            self._state.pk_set_explicitly = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -494,6 +505,9 @@ class Model(metaclass=ModelBase):
                     if prop in property_names or opts.get_field(prop):
                         if kwargs[prop] is not _DEFERRED:
                             _setattr(self, prop, kwargs[prop])
+                            # Track if primary key was explicitly provided via pk property
+                            if prop == 'pk' and kwargs[prop] is not None:
+                                self._state.pk_set_explicitly = True
                         del kwargs[prop]
                 except (AttributeError, FieldDoesNotExist):
                     pass
@@ -840,23 +854,25 @@ class Model(metaclass=ModelBase):
                        if f.name in update_fields or f.attname in update_fields]
 
         pk_val = self._get_pk_val(meta)
-        if pk_val is None:
+        pk_set = pk_val is not None
+        if not pk_set:
             pk_val = meta.pk.get_pk_value_on_save(self)
             setattr(self, meta.pk.attname, pk_val)
-        pk_set = pk_val is not None
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default
+        # but was not explicitly set by the user.
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_set_explicitly and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
-        if pk_set and not force_insert:
+        if pk_val is not None and not force_insert:
             base_qs = cls._base_manager.using(using)
             values = [(f, None, (getattr(self, f.attname) if raw else f.pre_save(self, False)))
                       for f in non_pks]

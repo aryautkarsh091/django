@@ -139,6 +139,42 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        """
+        When saving a model instance with an explicit pk value that already exists,
+        it should UPDATE, not INSERT, even if the pk field has a default value.
+        Regression test for https://code.djangoproject.com/ticket/XXXXX
+        """
+        # Create an initial object
+        obj = PrimaryKeyWithDefault.objects.create()
+        original_pk = obj.uuid
+
+        # Create a new instance with the same pk - this should UPDATE
+        obj2 = PrimaryKeyWithDefault(uuid=original_pk)
+        obj2.save()  # Should UPDATE, not INSERT
+
+        # Verify we still have only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, original_pk)
+
+    def test_save_with_explicit_pk_from_database(self):
+        """
+        Test the scenario from the ticket: creating a new instance with a pk
+        value from an existing database object should UPDATE, not INSERT.
+        """
+        # Create first object
+        s0 = PrimaryKeyWithDefault.objects.create()
+        original_pk = s0.uuid
+
+        # Create a new instance with the same pk (simulating loading from fixture)
+        s1 = PrimaryKeyWithDefault(uuid=s0.uuid)
+        s1.save()  # Should UPDATE the existing row, not try to INSERT
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        # Verify the pk is unchanged
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, original_pk)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
