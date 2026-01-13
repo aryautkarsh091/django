@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -309,10 +309,38 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
+            # fast deletes - group by model to combine queries for the same table
+            grouped_deletes = defaultdict(list)
             for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+                grouped_deletes[qs.model].append(qs)
+
+            for model, qs_list in grouped_deletes.items():
+                if len(qs_list) == 1:
+                    # Single query, execute as-is
+                    count = qs_list[0]._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple queries for the same table - combine with OR
+                    # Build a combined delete query
+                    delete_query = sql.DeleteQuery(model)
+                    delete_query.get_initial_alias()
+
+                    # Create OR-combined where clause
+                    combined_where = delete_query.where_class(connector='OR')
+
+                    for qs in qs_list:
+                        # Get the where clause from each queryset
+                        inner_query = qs.query
+                        inner_query.get_initial_alias()
+
+                        # Only add non-empty where clauses
+                        if inner_query.where.children:
+                            combined_where.add(inner_query.where, 'OR')
+
+                    # Only execute if we have conditions to delete
+                    if combined_where.children:
+                        count = delete_query.do_query(model._meta.db_table, combined_where, using=self.using)
+                        deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
