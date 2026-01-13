@@ -1163,3 +1163,23 @@ class AggregateTestCase(TestCase):
             Exists(long_books_qs),
         ).annotate(total=Count('*'))
         self.assertEqual(dict(has_long_books_breakdown), {True: 2, False: 3})
+
+    def test_distinct_aggregates(self):
+        """
+        Test that Avg, Sum, Min, and Max aggregates support DISTINCT.
+        """
+        # Test that DISTINCT is accepted for Avg
+        vals = Book.objects.aggregate(Avg('rating', distinct=True))
+        self.assertEqual(vals, {'rating__avg': 4.125})
+
+        # Test that DISTINCT is accepted for Sum
+        vals = Book.objects.aggregate(Sum('rating', distinct=True))
+        self.assertEqual(vals, {'rating__sum': 16.5})
+
+        # Test that DISTINCT is accepted for Min (though pointless)
+        vals = Book.objects.aggregate(Min('rating', distinct=True))
+        self.assertEqual(vals, {'rating__min': 3.0})
+
+        # Test that DISTINCT is accepted for Max (though pointless)
+        vals = Book.objects.aggregate(Max('rating', distinct=True))
+        self.assertEqual(vals, {'rating__max': 5.0})
