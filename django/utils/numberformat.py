@@ -31,6 +31,18 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
         # scientific notation to avoid high memory usage in {:f}'.format().
         _, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
+            # If decimal_pos is specified and the number is very small (close to
+            # zero), check if it would round to zero with the given decimal_pos.
+            # If so, format as 0.000...000 instead of exponential notation.
+            if decimal_pos is not None and exponent < 0:
+                # Calculate the position of the first significant digit
+                # For a number like 1.234e-300, the first digit is at position 300
+                # For a number like 1e-200, the first digit is at position 200
+                first_digit_pos = abs(exponent) - len(digits) + 1
+                # If all significant digits are beyond decimal_pos, format as zero
+                if first_digit_pos > decimal_pos:
+                    sign = '-' if number < 0 else ''
+                    return sign + '0' + (decimal_sep + '0' * decimal_pos if decimal_pos else '')
             number = '{:e}'.format(number)
             coefficient, exponent = number.split('e')
             # Format the coefficient.
