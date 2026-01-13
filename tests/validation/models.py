@@ -118,6 +118,53 @@ class GenericIPAddrUnpackUniqueTest(models.Model):
     generic_v4unpack_ip = models.GenericIPAddressField(null=True, blank=True, unique=True, unpack_ipv4=True)
 
 
+# Models for testing ForeignKey validation with custom managers
+class BlogPostManager(models.Manager):
+    """Custom manager that filters out archived blog posts."""
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(archived=False)
+
+
+class BlogPost(models.Model):
+    """Test model with a custom manager that filters archived posts."""
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Don't include archived blog posts by default
+    objects = BlogPostManager()
+
+
+class FavoriteBlogPost(models.Model):
+    """Model with ForeignKey to BlogPost for testing base manager validation."""
+    post = models.ForeignKey(BlogPost, on_delete=models.CASCADE)
+
+
+class NewsItemManager(models.Manager):
+    """Custom manager that filters out archived news items."""
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(archived=False)
+
+
+class NewsItem(models.Model):
+    """Test model with custom manager and additional published field."""
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+    published = models.BooleanField(default=True)
+
+    objects = NewsItemManager()
+
+
+class FavoritePublishedNewsItem(models.Model):
+    """Model with ForeignKey that uses limit_choices_to."""
+    news_item = models.ForeignKey(
+        NewsItem,
+        on_delete=models.CASCADE,
+        limit_choices_to={'published': True}
+    )
+
+
 # A model can't have multiple AutoFields
 # Refs #12467.
 assertion_error = None
