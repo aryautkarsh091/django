@@ -305,3 +305,56 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Test that batch_size parameter does not override the database's
+        maximum batch size calculation. The effective batch size should
+        be the minimum of the user-provided batch_size and the database's
+        max_batch_size.
+        """
+        from unittest import mock
+
+        objs = [TwoFields(f1=i, f2=i) for i in range(10)]
+
+        # Mock bulk_batch_size to return a small max batch size (e.g., 5)
+        # Simulates database limitations like SQLite's variable limits
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=5
+        ) as mock_bulk_batch_size:
+            # Try to insert with batch_size=10, which is larger than max (5)
+            # The actual batch size used should be 5, not 10
+            # This means we should see 2 batches (5 objects each) instead of 1 batch
+            with self.assertNumQueries(2):
+                TwoFields.objects.bulk_create(objs, batch_size=10)
+
+            # Verify bulk_batch_size was called
+            self.assertTrue(mock_bulk_batch_size.called)
+
+        # All objects should still be created correctly
+        self.assertEqual(TwoFields.objects.count(), 10)
+
+    def test_batch_size_smaller_than_max_batch_size(self):
+        """
+        Test that when batch_size is smaller than max_batch_size,
+        the user-provided batch_size is respected.
+        """
+        from unittest import mock
+
+        objs = [TwoFields(f1=i, f2=i) for i in range(10)]
+
+        # Mock bulk_batch_size to return a large max batch size (e.g., 100)
+        with mock.patch.object(
+            connection.ops,
+            'bulk_batch_size',
+            return_value=100
+        ):
+            # User wants batch_size=2, which is smaller than max (100)
+            # This should create 5 batches (2 objects each)
+            with self.assertNumQueries(5):
+                TwoFields.objects.bulk_create(objs, batch_size=2)
+
+        # All objects should still be created correctly
+        self.assertEqual(TwoFields.objects.count(), 10)
