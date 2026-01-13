@@ -563,6 +563,19 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # Check if this base class is in old state and has fields that
+                    # need to be removed before creating the subclass (to avoid field clashes)
+                    base_key = (base_app_label, base_name.lower())
+                    if base_key in self.kept_model_keys:
+                        # Get the old base model state
+                        old_base_name = self.renamed_models.get(base_key, base_name.lower())
+                        old_base_state = self.from_state.models.get((base_app_label, old_base_name))
+                        if old_base_state:
+                            # For each field in the new model, check if it exists in the old base
+                            for field_name, _ in model_state.fields.items():
+                                if field_name in old_base_state.fields:
+                                    # This field exists in old base and new subclass - depend on removal
+                                    dependencies.append((base_app_label, base_name.lower(), field_name, False))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((
