@@ -917,6 +917,36 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_with_isnull_lookup(self):
+        """
+        Ordering should allow __isnull lookup on fields (both direct and related).
+        """
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_builtin_lookup(self):
+        """
+        Ordering should allow built-in lookups on fields.
+        """
+        class Model(models.Model):
+            field = models.CharField(max_length=100, null=True)
+
+            class Meta:
+                ordering = ('field__isnull', '-field__isnull')
+
+        self.assertEqual(Model.check(), [])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
