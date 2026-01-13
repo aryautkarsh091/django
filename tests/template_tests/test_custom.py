@@ -62,6 +62,10 @@ class SimpleTagTests(TagTestCase):
                 'simple_keyword_only_param - Expected result: 37'),
             ('{% load custom %}{% simple_keyword_only_default %}',
                 'simple_keyword_only_default - Expected result: 42'),
+            ('{% load custom %}{% simple_kwonly_default_with_arg %}',
+                'hello world'),
+            ('{% load custom %}{% simple_kwonly_default_with_arg greeting="hi" %}',
+                'hi world'),
             ('{% load custom %}{% simple_one_default 37 %}', 'simple_one_default - Expected result: 37, hi'),
             ('{% load custom %}{% simple_one_default 37 two="hello" %}',
                 'simple_one_default - Expected result: 37, hello'),
@@ -101,6 +105,8 @@ class SimpleTagTests(TagTestCase):
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 40|add:2 eggs="scrambled" 56 four=1|add:3 %}'),
             ("'simple_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load custom %}{% simple_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            ("'simple_kwonly_default_with_arg' received multiple values for keyword argument 'greeting'",
+                '{% load custom %}{% simple_kwonly_default_with_arg greeting="hi" greeting="hello" %}'),
         ]
 
         for entry in errors:
@@ -190,6 +196,10 @@ class InclusionTagTests(TagTestCase):
                 'inclusion_only_unlimited_args - Expected result: 37, 42, 56, 89\n'),
             ('{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 40|add:2 56 eggs="scrambled" four=1|add:3 %}',
                 'inclusion_unlimited_args_kwargs - Expected result: 37, 42, 56 / eggs=scrambled, four=4\n'),
+            ('{% load inclusion %}{% inclusion_kwonly_default_with_arg %}',
+                'hello world\n'),
+            ('{% load inclusion %}{% inclusion_kwonly_default_with_arg greeting="hi" %}',
+                'hi world\n'),
         ]
 
         for entry in templates:
@@ -215,6 +225,8 @@ class InclusionTagTests(TagTestCase):
             ),
             ("'inclusion_unlimited_args_kwargs' received multiple values for keyword argument 'eggs'",
                 '{% load inclusion %}{% inclusion_unlimited_args_kwargs 37 eggs="scrambled" eggs="scrambled" %}'),
+            ("'inclusion_kwonly_default_with_arg' received multiple values for keyword argument 'greeting'",
+                '{% load inclusion %}{% inclusion_kwonly_default_with_arg greeting="hi" greeting="hello" %}'),
         ]
 
         for entry in errors:

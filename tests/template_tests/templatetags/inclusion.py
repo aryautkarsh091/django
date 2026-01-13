@@ -224,6 +224,12 @@ def inclusion_unlimited_args_kwargs(one, two='hi', *args, **kwargs):
 inclusion_unlimited_args_kwargs.anything = "Expected inclusion_unlimited_args_kwargs __dict__"
 
 
+@register.inclusion_tag('inclusion.html')
+def inclusion_kwonly_default_with_arg(*, greeting='hello'):
+    """Test keyword-only arg with default that can be overridden"""
+    return {"result": "%s world" % greeting}
+
+
 @register.inclusion_tag('inclusion.html', takes_context=True)
 def inclusion_tag_without_context_parameter(arg):
     """Expected inclusion_tag_without_context_parameter __doc__"""
