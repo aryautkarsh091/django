@@ -23,11 +23,12 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableField, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,110 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableAttributeRegressionTests(TestCase):
+    """
+    Tests for regression where model instances with a 'filterable' field
+    were incorrectly treated as non-filterable expressions in queries.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        # Create instances with filterable=False
+        cls.obj1 = ModelWithFilterableField.objects.create(
+            name='Object 1',
+            filterable=False
+        )
+        cls.obj2 = ModelWithFilterableField.objects.create(
+            name='Object 2',
+            filterable=True
+        )
+        cls.obj3 = ModelWithFilterableField.objects.create(
+            name='Object 3',
+            filterable=False
+        )
+
+        # Create related objects
+        cls.rel1 = RelatedModelWithFilterableField.objects.create(
+            description='Related 1',
+            related=cls.obj1
+        )
+        cls.rel2 = RelatedModelWithFilterableField.objects.create(
+            description='Related 2',
+            related=cls.obj2
+        )
+        cls.rel3 = RelatedModelWithFilterableField.objects.create(
+            description='Related 3',
+            related=cls.obj3
+        )
+
+    def test_filter_with_model_instance_with_filterable_field(self):
+        """
+        Test that model instances with a 'filterable' field can be used
+        in filter() without raising NotSupportedError.
+        """
+        # This should not raise NotSupportedError even though obj1.filterable is False
+        qs = RelatedModelWithFilterableField.objects.filter(related=self.obj1)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.rel1)
+
+    def test_filter_with_filterable_false_instance(self):
+        """
+        Test filtering with a model instance that has filterable=False.
+        """
+        # Both obj1 and obj3 have filterable=False
+        qs = RelatedModelWithFilterableField.objects.filter(
+            related__in=[self.obj1, self.obj3]
+        )
+        self.assertEqual(qs.count(), 2)
+        self.assertSetEqual(
+            set(qs.values_list('pk', flat=True)),
+            {self.rel1.pk, self.rel3.pk}
+        )
+
+    def test_filter_with_filterable_true_instance(self):
+        """
+        Test filtering with a model instance that has filterable=True.
+        """
+        qs = RelatedModelWithFilterableField.objects.filter(related=self.obj2)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.rel2)
+
+    def test_filter_on_filterable_field_value(self):
+        """
+        Test that we can still filter on the actual 'filterable' field value.
+        """
+        # Filter instances where filterable=False
+        qs = ModelWithFilterableField.objects.filter(filterable=False)
+        self.assertEqual(qs.count(), 2)
+        self.assertSetEqual(
+            set(qs.values_list('name', flat=True)),
+            {'Object 1', 'Object 3'}
+        )
+
+        # Filter instances where filterable=True
+        qs = ModelWithFilterableField.objects.filter(filterable=True)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first().name, 'Object 2')
+
+    def test_complex_filter_with_filterable_field(self):
+        """
+        Test more complex queries involving the filterable field.
+        """
+        # Combined filter on related object with filterable field
+        qs = RelatedModelWithFilterableField.objects.filter(
+            related=self.obj1,
+            description__icontains='Related'
+        )
+        self.assertEqual(qs.count(), 1)
+
+        # Filter with Q objects
+        qs = RelatedModelWithFilterableField.objects.filter(
+            Q(related=self.obj1) | Q(related=self.obj2)
+        )
+        self.assertEqual(qs.count(), 2)
+        self.assertSetEqual(
+            set(qs.values_list('pk', flat=True)),
+            {self.rel1.pk, self.rel2.pk}
+        )
