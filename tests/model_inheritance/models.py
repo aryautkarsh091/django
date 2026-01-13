@@ -194,3 +194,15 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Test models for ordering expressions bug
+class ParentWithOrderingExpression(models.Model):
+    name = models.CharField(max_length=50)
+
+    class Meta:
+        ordering = [models.F('name').desc()]
+
+
+class ChildOfParentWithOrderingExpression(ParentWithOrderingExpression):
+    age = models.IntegerField()

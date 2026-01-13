@@ -704,6 +704,17 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Handle expression objects (OrderBy, F, etc.) that may appear in Meta.ordering
+        if hasattr(name, 'resolve_expression'):
+            # Expression objects should be processed directly without going through
+            # the field resolution logic. Convert to OrderBy if needed.
+            if not isinstance(name, OrderBy):
+                name = name.asc()
+            if not self.query.standard_ordering:
+                name = name.copy()
+                name.reverse_ordering()
+            return [(name, False)]
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
@@ -722,8 +733,19 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
-                results.extend(self.find_ordering_name(item, opts, alias,
-                                                       order, already_seen))
+                # Check if item is an expression object (like OrderBy or F)
+                if hasattr(item, 'resolve_expression'):
+                    # Handle expression objects directly without recursing
+                    if not isinstance(item, OrderBy):
+                        item = item.asc()
+                    if order == 'DESC':
+                        item = item.copy()
+                        item.reverse_ordering()
+                    results.append((item, False))
+                else:
+                    # For string field names, recurse normally
+                    results.extend(self.find_ordering_name(item, opts, alias,
+                                                           order, already_seen))
             return results
         targets, alias, _ = self.query.trim_joins(targets, joins, path)
         return [(OrderBy(transform_function(t, alias), descending=descending), False) for t in targets]

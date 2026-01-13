@@ -6,9 +6,10 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, ChildOfParentWithOrderingExpression, CommonInfo, GrandChild,
+    GrandParent, ItalianRestaurant, MixinModel, ParentWithOrderingExpression,
+    ParkingLot, Place, Post, Restaurant, Student, SubBase, Supplier, Title,
+    Worker,
 )
 
 
@@ -522,3 +523,20 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_ordering_with_expressions_in_parent(self):
+        """
+        Test that ordering with expressions (OrderBy, F()) in parent model's
+        Meta.ordering doesn't crash when querying child model.
+        Regression test for issue where get_order_dir() expected strings but
+        received OrderBy objects during multi-table inheritance.
+        """
+        parent = ParentWithOrderingExpression.objects.create(name="Parent1")
+        child1 = ChildOfParentWithOrderingExpression.objects.create(name="Child1", age=10)
+        child2 = ChildOfParentWithOrderingExpression.objects.create(name="Child2", age=5)
+        # This should not crash - ordering is by F('name').desc()
+        result = list(ChildOfParentWithOrderingExpression.objects.all())
+        self.assertEqual(len(result), 2)
+        # Verify ordering is applied correctly (descending by name)
+        self.assertEqual(result[0].name, "Child2")
+        self.assertEqual(result[1].name, "Child1")
