@@ -24,6 +24,10 @@ class DecimalFieldTests(TestCase):
         msg = '“abc” value must be a decimal number.'
         with self.assertRaisesMessage(ValidationError, msg):
             f.to_python('abc')
+        # to_python() should raise ValidationError, not TypeError, on dict.
+        msg = '“%s” value must be a decimal number.' % {'foo': 'bar'}
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.to_python({'foo': 'bar'})
 
     def test_default(self):
         f = models.DecimalField(default=Decimal('0.00'))
