@@ -79,6 +79,26 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_sql_does_not_include_table_alias(self):
+        """Test that CheckConstraint with OR generates SQL without table aliases."""
+        from django.db.models.sql.query import Query
+
+        # Test the issue: Q object with OR should not generate table aliases
+        check = models.Q(price__gt=10, discounted_price__isnull=False) | models.Q(price__lte=10)
+
+        # Create a query and build where clause with simple_col=True
+        query = Query(Product)
+        where = query.build_where(check)
+
+        # Compile to SQL
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # The SQL should not contain table aliases
+        # It should only reference column names without table prefix
+        self.assertNotIn('product', sql.lower())
+        self.assertNotIn('constraints_product', sql.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
