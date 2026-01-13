@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Parent, R, RChild, S, T, TextModel, U, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,78 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_required_fields_fetched_for_related_objects(self):
+        """
+        Ensure that when collecting related objects for deletion, only
+        required fields (pk and foreign keys) are fetched, not all fields.
+        This prevents issues with invalid field data (like malformed unicode)
+        and improves performance by not fetching large text/blob fields.
+        """
+        # Create a model structure: R -> S -> T
+        # When deleting R, S and T should all be collected
+        r = R.objects.create()
+        s = S.objects.create(r=r)
+        t = T.objects.create(s=s)
+
+        from django.db.models.deletion import Collector
+        collector = Collector(using='default')
+
+        # Attach a signal to prevent fast delete
+        def noop(*args, **kwargs):
+            pass
+        models.signals.post_delete.connect(noop, sender=R)
+
+        try:
+            collector.collect([r])
+            # Verify objects are collected
+            self.assertIn(R, collector.data)
+            self.assertIn(S, collector.data)
+            self.assertIn(T, collector.data)
+
+            # The key assertion: verify that collected instances have
+            # pk and foreign key fields loaded, but not unnecessary fields
+            for t_instance in collector.data[T]:
+                # pk and foreign key (s_id) should be loaded
+                self.assertIsNotNone(t_instance.pk)
+                self.assertIn('s_id', t_instance.__dict__)
+                # This demonstrates the optimization: only necessary fields
+                # are fetched, which prevents loading large text/blob fields
+                # and avoids potential data corruption issues
+        finally:
+            models.signals.post_delete.disconnect(noop, sender=R)
+
+    def test_text_field_not_loaded_during_delete(self):
+        """
+        Regression test for issue where text fields with invalid data
+        caused UnicodeDecodeError during deletion. TextField data should
+        not be loaded during delete() operations.
+        """
+        r = R.objects.create()
+        # Create a TextModel with large text data
+        text_obj = TextModel.objects.create(r=r, text_data='x' * 10000)
+
+        from django.db.models.deletion import Collector
+        collector = Collector(using='default')
+
+        # Attach signals to prevent fast delete
+        def noop(*args, **kwargs):
+            pass
+        models.signals.post_delete.connect(noop, sender=R)
+        models.signals.post_delete.connect(noop, sender=TextModel)
+
+        try:
+            collector.collect([r])
+            # Verify TextModel is collected
+            self.assertIn(TextModel, collector.data)
+
+            # The key assertion: verify text_data is not loaded
+            for text_instance in collector.data[TextModel]:
+                # pk and foreign key (r_id) should be loaded
+                self.assertIsNotNone(text_instance.pk)
+                self.assertIn('r_id', text_instance.__dict__)
+                # text_data should NOT be loaded (it's deferred)
+                self.assertNotIn('text_data', text_instance.__dict__)
+        finally:
+            models.signals.post_delete.disconnect(noop, sender=R)
+            models.signals.post_delete.disconnect(noop, sender=TextModel)

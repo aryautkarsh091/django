@@ -126,3 +126,9 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class TextModel(models.Model):
+    """Model with a text field to test deletion without loading text data."""
+    r = models.ForeignKey(R, models.CASCADE)
+    text_data = models.TextField()
