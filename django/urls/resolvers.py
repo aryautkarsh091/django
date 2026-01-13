@@ -64,10 +64,27 @@ class ResolverMatch:
 
 
 @functools.lru_cache(maxsize=None)
+def _get_resolver_impl(urlconf):
+    """Internal implementation of get_resolver that is cached."""
+    return URLResolver(RegexPattern(r'^/'), urlconf)
+
+
 def get_resolver(urlconf=None):
+    """
+    Return a URLResolver for the given urlconf.
+
+    The resolver is cached using functools.lru_cache to avoid expensive
+    URLResolver._populate() calls. To ensure effective caching, this function
+    normalizes the urlconf parameter by converting None to settings.ROOT_URLCONF
+    before calling the cached implementation.
+
+    This optimization prevents duplicate URLResolver instances from being created
+    when get_resolver is called with None (before set_urlconf is called during
+    request handling) and then with settings.ROOT_URLCONF (after set_urlconf).
+    """
     if urlconf is None:
         urlconf = settings.ROOT_URLCONF
-    return URLResolver(RegexPattern(r'^/'), urlconf)
+    return _get_resolver_impl(urlconf)
 
 
 @functools.lru_cache(maxsize=None)
