@@ -522,3 +522,46 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    def test_reset_parent_pk_for_child_model(self):
+        """
+        Test that resetting the primary key to None on a child model
+        creates a new instance instead of updating the existing one.
+        """
+        # Create a Restaurant instance
+        restaurant = Restaurant.objects.create(
+            name="Test Restaurant",
+            address="123 Main St",
+            serves_hot_dogs=True,
+            serves_pizza=False,
+            rating=3,
+        )
+        original_pk = restaurant.pk
+        original_place_ptr_id = restaurant.place_ptr_id
+
+        # Get the restaurant through Place to simulate the scenario in the bug report
+        place = Place.objects.get(pk=original_pk)
+        restaurant_from_place = place.restaurant
+
+        # Reset the primary key (parent pk) to None
+        restaurant_from_place.pk = None
+        restaurant_from_place.name = "New Restaurant"
+        restaurant_from_place.save()
+
+        # After save, a new instance should be created with a different pk
+        self.assertNotEqual(restaurant_from_place.pk, original_pk)
+        self.assertNotEqual(restaurant_from_place.place_ptr_id, original_place_ptr_id)
+
+        # Both objects should exist in the database
+        self.assertEqual(Restaurant.objects.count(), 2)
+        self.assertEqual(Place.objects.count(), 2)
+
+        # Original object should still exist with original data
+        original_restaurant = Restaurant.objects.get(pk=original_pk)
+        self.assertEqual(original_restaurant.name, "Test Restaurant")
+        self.assertEqual(original_restaurant.address, "123 Main St")
+
+        # New object should have the new data
+        new_restaurant = Restaurant.objects.get(pk=restaurant_from_place.pk)
+        self.assertEqual(new_restaurant.name, "New Restaurant")
+        self.assertEqual(new_restaurant.address, "123 Main St")
