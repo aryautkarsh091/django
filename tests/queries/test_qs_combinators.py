@@ -228,3 +228,61 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        # Regression test for #30275 - derived querysets with .values_list()
+        # should not break the original queryset with ordering.
+        r1 = ReservedName.objects.create(name='item1', order=1)
+        r2 = ReservedName.objects.create(name='item2', order=2)
+        r3 = ReservedName.objects.create(name='item3', order=3)
+        r4 = ReservedName.objects.create(name='item4', order=4)
+        qs = (
+            ReservedName.objects.filter(pk__in=[r1.pk, r2.pk])
+            .union(ReservedName.objects.filter(pk__in=[r3.pk, r4.pk]))
+            .order_by('order')
+        )
+        # Create a derived queryset - this should not affect the original qs
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # The original qs should still work without errors
+        list(qs)
+        # Also test that we can do multiple operations on the original qs
+        self.assertEqual(qs.count(), 4)
+        names = [obj.name for obj in qs]
+        self.assertEqual(names, ['item1', 'item2', 'item3', 'item4'])
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_ordering_and_derived_queryset(self):
+        # Test that intersection also works correctly with derived querysets
+        r1 = ReservedName.objects.create(name='item1', order=1)
+        r2 = ReservedName.objects.create(name='item2', order=2)
+        r3 = ReservedName.objects.create(name='item3', order=3)
+        qs = (
+            ReservedName.objects.filter(pk__in=[r1.pk, r2.pk, r3.pk])
+            .intersection(ReservedName.objects.filter(order__lte=2))
+            .order_by('order')
+        )
+        # Create a derived queryset
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # The original qs should still work
+        names = [obj.name for obj in qs]
+        self.assertEqual(names, ['item1', 'item2'])
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_ordering_and_derived_queryset(self):
+        # Test that difference also works correctly with derived querysets
+        r1 = ReservedName.objects.create(name='item1', order=1)
+        r2 = ReservedName.objects.create(name='item2', order=2)
+        r3 = ReservedName.objects.create(name='item3', order=3)
+        qs = (
+            ReservedName.objects.filter(pk__in=[r1.pk, r2.pk, r3.pk])
+            .difference(ReservedName.objects.filter(pk=r2.pk))
+            .order_by('order')
+        )
+        # Create a derived queryset
+        derived = qs.order_by().values_list('pk', flat=True)
+        list(derived)
+        # The original qs should still work
+        names = [obj.name for obj in qs]
+        self.assertEqual(names, ['item1', 'item3'])
