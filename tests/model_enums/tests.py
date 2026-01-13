@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,120 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Test that Choices enums work correctly in Django templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_textchoices_in_template_comparison(self):
+        """Test that TextChoices can be compared in templates."""
+        c = Context({
+            'year': YearInSchool.FRESHMAN,
+            'YearInSchool': YearInSchool,
+        })
+
+        # Test equality comparison
+        t = self.engine.from_string('{% if year == YearInSchool.FRESHMAN %}Match{% endif %}')
+        self.assertEqual(t.render(c), 'Match')
+
+        # Test inequality comparison
+        t = self.engine.from_string('{% if year != YearInSchool.SENIOR %}Not Senior{% endif %}')
+        self.assertEqual(t.render(c), 'Not Senior')
+
+    def test_integerchoices_in_template_comparison(self):
+        """Test that IntegerChoices can be compared in templates."""
+        c = Context({
+            'suit': Suit.DIAMOND,
+            'Suit': Suit,
+        })
+
+        # Test equality comparison
+        t = self.engine.from_string('{% if suit == Suit.DIAMOND %}Diamond{% endif %}')
+        self.assertEqual(t.render(c), 'Diamond')
+
+        # Test inequality comparison
+        t = self.engine.from_string('{% if suit != Suit.SPADE %}Not Spade{% endif %}')
+        self.assertEqual(t.render(c), 'Not Spade')
+
+    def test_choices_class_not_called_in_template(self):
+        """Test that Choices classes are not called when accessed in templates."""
+        # This test verifies that the do_not_call_in_templates attribute works
+        c = Context({'YearInSchool': YearInSchool})
+
+        # Accessing the enum class member should work
+        t = self.engine.from_string('{{ YearInSchool.FRESHMAN }}')
+        # The enum member's __str__ method returns its value
+        self.assertEqual(t.render(c), 'FR')
+
+    def test_choices_enum_member_attributes_accessible(self):
+        """Test that enum member attributes are accessible in templates."""
+        c = Context({'year': YearInSchool.FRESHMAN})
+
+        # Test accessing value attribute
+        t = self.engine.from_string('{{ year.value }}')
+        self.assertEqual(t.render(c), 'FR')
+
+        # Test accessing label attribute
+        t = self.engine.from_string('{{ year.label }}')
+        self.assertEqual(t.render(c), 'Freshman')
+
+        # Test accessing name attribute
+        t = self.engine.from_string('{{ year.name }}')
+        self.assertEqual(t.render(c), 'FRESHMAN')
+
+    def test_choices_in_for_loop(self):
+        """Test that Choices can be iterated in template for loops."""
+        c = Context({'Suit': Suit})
+
+        # Iterate over all choices
+        t = self.engine.from_string(
+            '{% for choice in Suit %}{{ choice.name }}:{{ choice.value }} {% endfor %}'
+        )
+        result = t.render(c)
+        self.assertIn('DIAMOND:1', result)
+        self.assertIn('SPADE:2', result)
+        self.assertIn('HEART:3', result)
+        self.assertIn('CLUB:4', result)
+
+    def test_choices_with_empty_value(self):
+        """Test that Choices with __empty__ work in templates."""
+        c = Context({
+            'vehicle': None,
+            'Vehicle': Vehicle,
+        })
+
+        # Test comparison with None/empty
+        t = self.engine.from_string('{% if vehicle is None %}Empty{% endif %}')
+        self.assertEqual(t.render(c), 'Empty')
+
+        # Test accessing CAR member
+        t = self.engine.from_string('{{ Vehicle.CAR }}')
+        self.assertEqual(t.render(c), '1')
+
+    def test_multiple_choice_comparisons_in_template(self):
+        """Test multiple choice comparisons in a single template."""
+        c = Context({
+            'year': YearInSchool.SOPHOMORE,
+            'YearInSchool': YearInSchool,
+        })
+
+        t = self.engine.from_string('''
+            {% if year == YearInSchool.FRESHMAN %}
+                Freshman
+            {% elif year == YearInSchool.SOPHOMORE %}
+                Sophomore
+            {% elif year == YearInSchool.JUNIOR %}
+                Junior
+            {% elif year == YearInSchool.SENIOR %}
+                Senior
+            {% else %}
+                Graduate
+            {% endif %}
+        ''')
+        result = t.render(c).strip()
+        self.assertIn('Sophomore', result)
