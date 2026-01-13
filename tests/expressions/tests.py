@@ -1699,6 +1699,25 @@ class ValueTests(TestCase):
         with self.assertRaisesMessage(ValueError, msg):
             ExpressionList()
 
+    def test_expressionwrapper_with_value_in_group_by(self):
+        # Test that constant expressions wrapped in ExpressionWrapper
+        # are not included in GROUP BY clause
+        Employee.objects.bulk_create([
+            Employee(firstname='John', lastname='Doe', salary=50000),
+            Employee(firstname='Jane', lastname='Smith', salary=60000),
+            Employee(firstname='Bob', lastname='Johnson', salary=50000),
+        ])
+        # ExpressionWrapper with Value should behave like Value
+        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
+        queryset = Employee.objects.annotate(expr_res=expr).values('expr_res', 'salary').annotate(count=Count('id'))
+        # Should group by salary only, not by the constant
+        result = list(queryset.order_by('salary'))
+        self.assertEqual(len(result), 2)  # Two distinct salary values
+        self.assertEqual(result[0]['salary'], 50000)
+        self.assertEqual(result[0]['count'], 2)
+        self.assertEqual(result[1]['salary'], 60000)
+        self.assertEqual(result[1]['count'], 1)
+
 
 class FieldTransformTests(TestCase):
 
