@@ -7,8 +7,9 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, CustomDateNavigationMethods, CustomGetFieldDisplay, Foo,
+    RenamedField, VerboseNameField, Whiz, WhizDelayed, WhizIter,
+    WhizIterEmpty,
 )
 
 
@@ -185,6 +186,24 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_FIELD_display(self):
+        """
+        Can override the get_FIELD_display() method in models.
+        """
+        obj = CustomGetFieldDisplay(foo_bar=1)
+        self.assertEqual(obj.get_foo_bar_display(), "custom method")
+        # Test that __str__ uses the overridden method, as in the issue example
+        self.assertEqual(str(obj), "custom method")
+
+    def test_overriding_date_navigation_methods(self):
+        """
+        Can override get_next_by_FIELD() and get_previous_by_FIELD() methods.
+        """
+        from datetime import date
+        obj = CustomDateNavigationMethods(event_date=date(2020, 1, 1))
+        self.assertEqual(obj.get_next_by_event_date(), "custom next")
+        self.assertEqual(obj.get_previous_by_event_date(), "custom previous")
 
 
 class GetChoicesTests(SimpleTestCase):

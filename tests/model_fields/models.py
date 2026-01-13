@@ -76,6 +76,26 @@ class Choiceful(models.Model):
     empty_choices_text = models.TextField(choices=())
 
 
+class CustomGetFieldDisplay(models.Model):
+    foo_bar = models.CharField(max_length=10, choices=[(1, 'foo'), (2, 'bar')])
+
+    def get_foo_bar_display(self):
+        return "custom method"
+
+    def __str__(self):
+        return self.get_foo_bar_display()
+
+
+class CustomDateNavigationMethods(models.Model):
+    event_date = models.DateField()
+
+    def get_next_by_event_date(self, **kwargs):
+        return "custom next"
+
+    def get_previous_by_event_date(self, **kwargs):
+        return "custom previous"
+
+
 class BigD(models.Model):
     d = models.DecimalField(max_digits=32, decimal_places=30)
 
