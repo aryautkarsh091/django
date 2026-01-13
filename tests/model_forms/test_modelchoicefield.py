@@ -353,3 +353,93 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_no_blank_with_required(self):
+        """
+        RadioSelect widget for a required ModelChoiceField should not
+        present a blank option since RadioSelect has an inherent unfilled state.
+        """
+        # Test with RadioSelect widget
+        f_radio = forms.ModelChoiceField(
+            Category.objects.all(),
+            required=True,
+            widget=forms.RadioSelect
+        )
+        # Should not include the blank option
+        choices = list(f_radio.choices)
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices, [
+            (self.c1.pk, 'Entertainment'),
+            (self.c2.pk, 'A test'),
+            (self.c3.pk, 'Third'),
+        ])
+
+    def test_radioselect_blank_with_not_required(self):
+        """
+        RadioSelect widget for a non-required ModelChoiceField should
+        still include a blank option.
+        """
+        f_radio = forms.ModelChoiceField(
+            Category.objects.all(),
+            required=False,
+            widget=forms.RadioSelect
+        )
+        # Should include the blank option
+        choices = list(f_radio.choices)
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
+
+    def test_select_blank_with_required(self):
+        """
+        Regular Select widget for a required ModelChoiceField should
+        include a blank option (traditional behavior).
+        """
+        f_select = forms.ModelChoiceField(
+            Category.objects.all(),
+            required=True
+        )
+        # Should include the blank option
+        choices = list(f_select.choices)
+        self.assertEqual(len(choices), 4)
+        self.assertEqual(choices[0], ('', '---------'))
+
+    def test_radioselect_initial_no_blank(self):
+        """
+        RadioSelect widget for a required ModelChoiceField with initial value
+        should not present a blank option.
+        """
+        f_radio = forms.ModelChoiceField(
+            Category.objects.all(),
+            required=True,
+            initial=self.c1.pk,
+            widget=forms.RadioSelect
+        )
+        # Should not include the blank option
+        choices = list(f_radio.choices)
+        self.assertEqual(len(choices), 3)
+        self.assertNotIn(('', '---------'), choices)
+
+    def test_radioselect_in_modelform(self):
+        """
+        Test RadioSelect widget in ModelForm with a ForeignKey field that has
+        blank=False. This should not present a blank option.
+        """
+        class TestModelForm(forms.ModelForm):
+            class Meta:
+                model = Author
+                fields = ['full_name']
+
+            # Add a model choice field with RadioSelect
+            category = forms.ModelChoiceField(
+                Category.objects.all(),
+                widget=forms.RadioSelect,
+                required=True
+            )
+
+        form = TestModelForm()
+        # Check that the category field doesn't have a blank option
+        category_choices = list(form.fields['category'].choices)
+        self.assertEqual(len(category_choices), 3)
+        # First choice should not be blank
+        self.assertNotEqual(category_choices[0][0], '')
+        self.assertEqual(category_choices[0], (self.c1.pk, 'Entertainment'))
