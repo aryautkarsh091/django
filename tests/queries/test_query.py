@@ -113,3 +113,35 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_iterable_type(self):
+        """Test that resolve_lookup_value preserves list vs tuple type."""
+        query = Query(Author)
+
+        # Test with a list - should return a list
+        input_list = [1, 2, 3]
+        result = query.resolve_lookup_value(input_list, None, True, False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, [1, 2, 3])
+
+        # Test with a tuple - should return a tuple
+        input_tuple = (1, 2, 3)
+        result = query.resolve_lookup_value(input_tuple, None, True, False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(result, (1, 2, 3))
+
+    def test_resolve_lookup_value_with_expressions_preserves_type(self):
+        """Test that resolve_lookup_value preserves type with F expressions."""
+        query = Query(Author)
+
+        # Test with a list containing F expressions
+        input_list = [F('num'), 1, 2]
+        result = query.resolve_lookup_value(input_list, None, True, False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 3)
+
+        # Test with a tuple containing F expressions
+        input_tuple = (F('num'), 1, 2)
+        result = query.resolve_lookup_value(input_tuple, None, True, False)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 3)
