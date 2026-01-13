@@ -970,6 +970,14 @@ class ForeignKey(ForeignObject):
         return self.target_field.get_db_prep_value(value, connection, prepared)
 
     def get_prep_value(self, value):
+        if value is None:
+            return None
+        # If value is a model instance, extract the pk value for the target field
+        if hasattr(value, '_meta'):
+            if isinstance(value, self.remote_field.model):
+                return self.target_field.get_prep_value(
+                    getattr(value, self.target_field.attname)
+                )
         return self.target_field.get_prep_value(value)
 
     def contribute_to_related_class(self, cls, related):

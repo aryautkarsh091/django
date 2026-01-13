@@ -3950,3 +3950,70 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class SimpleLazyObjectSubqueryTests(TestCase):
+    """
+    Test that SimpleLazyObject works correctly with nested subquery annotations.
+    Regression test for issue where SimpleLazyObject wrapping a model instance
+    would fail with TypeError when used in a filter with a nested subquery.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.utils.functional import SimpleLazyObject
+        # Create test data - need ExtraInfo for Author
+        note1 = Note.objects.create(note='n1', misc='foo')
+        note2 = Note.objects.create(note='n2', misc='bar')
+        extra1 = ExtraInfo.objects.create(info='e1', note=note1, value=1)
+        extra2 = ExtraInfo.objects.create(info='e2', note=note2, value=2)
+
+        cls.author1 = Author.objects.create(name='author1', num=1, extra=extra1)
+        cls.author2 = Author.objects.create(name='author2', num=2, extra=extra2)
+
+        # Create items with authors
+        cls.item1 = Item.objects.create(name='item1', created=datetime.datetime.now(), creator=cls.author1, note=note1)
+        cls.item2 = Item.objects.create(name='item2', created=datetime.datetime.now(), creator=cls.author2, note=note2)
+
+    def test_simplelazyobject_with_nested_subquery(self):
+        """
+        Test that SimpleLazyObject wrapping a model instance works correctly
+        with nested subquery annotations.
+        """
+        from django.db.models import OuterRef, Subquery
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a nested subquery similar to the bug report
+        author_subquery = (
+            Item.objects.filter(creator=OuterRef('pk'))
+            .annotate(item_author=Subquery(
+                Author.objects.filter(pk=OuterRef('creator_id')).values('pk')[:1]
+            ))
+            .values('item_author')[:1]
+        )
+
+        # Wrap the author in a SimpleLazyObject (simulating request.user)
+        lazy_author = SimpleLazyObject(lambda: self.author1)
+
+        # This should not raise a TypeError
+        queryset = Author.objects.annotate(
+            item_author=Subquery(author_subquery)
+        ).filter(item_author=lazy_author)
+
+        # Verify the query can be evaluated
+        list(queryset)
+
+    def test_simplelazyobject_direct_filter(self):
+        """
+        Test that SimpleLazyObject works in a simple filter (without subquery).
+        This should work even before the fix as a baseline.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Wrap the author in a SimpleLazyObject
+        lazy_author = SimpleLazyObject(lambda: self.author1)
+
+        # Simple filter should work
+        items = Item.objects.filter(creator=lazy_author)
+        self.assertEqual(items.count(), 1)
+        self.assertEqual(items.first(), self.item1)
