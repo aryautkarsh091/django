@@ -425,7 +425,9 @@ class SQLCompiler:
                 # If the columns list is limited, then all combined queries
                 # must have the same columns list. Set the selects defined on
                 # the query on all combined queries, if not already set.
+                # Clone the query to avoid mutating the original combined query.
                 if not compiler.query.values_select and self.query.values_select:
+                    compiler = compiler.query.clone().get_compiler(self.using, self.connection)
                     compiler.query.set_values((
                         *self.query.extra_select,
                         *self.query.values_select,
