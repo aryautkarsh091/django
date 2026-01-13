@@ -424,6 +424,9 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         form = AuthenticationForm(None, data)
         self.assertEqual(form.fields['username'].max_length, 255)
         self.assertEqual(form.errors, {})
+        # Verify maxlength attribute appears in rendered HTML
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), '255')
+        self.assertIn('maxlength="255"', str(form['username']))
 
     @override_settings(AUTH_USER_MODEL='auth_tests.IntegerUsernameUser')
     def test_username_field_max_length_defaults_to_254(self):
@@ -436,6 +439,9 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         form = AuthenticationForm(None, data)
         self.assertEqual(form.fields['username'].max_length, 254)
         self.assertEqual(form.errors, {})
+        # Verify maxlength attribute appears in rendered HTML
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), '254')
+        self.assertIn('maxlength="254"', str(form['username']))
 
     def test_username_field_label(self):
 
@@ -512,6 +518,21 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
         for field_name, autocomplete in tests:
             with self.subTest(field_name=field_name, autocomplete=autocomplete):
                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
+
+    def test_username_field_max_length_rendered_in_html(self):
+        """
+        The username field's maxlength HTML attribute should be rendered
+        correctly when the max_length is set dynamically in __init__.
+        Regression test for #29709.
+        """
+        form = AuthenticationForm()
+        username_field = User._meta.get_field('username')
+        max_length = username_field.max_length or 254
+        # Verify maxlength attribute is in widget.attrs
+        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), str(max_length))
+        # Verify maxlength attribute appears in rendered HTML
+        rendered_field = str(form['username'])
+        self.assertIn(f'maxlength="{max_length}"', rendered_field)
 
 
 class SetPasswordFormTest(TestDataMixin, TestCase):
