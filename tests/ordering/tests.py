@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OneModel, OrderedByFArticle, Reference,
+    TwoModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,49 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_id_field(self):
+        """
+        Ordering by a self-referencing foreign key's _id field should work
+        correctly without unnecessary joins and should respect the explicit
+        order_by direction rather than the model's default ordering.
+        Regression test for #31300.
+        """
+        # Create OneModel instances with self-referencing FK
+        o1 = OneModel.objects.create(id=1, oneval=10)
+        o2 = OneModel.objects.create(id=2, root=o1, oneval=20)
+        o3 = OneModel.objects.create(id=3, root=o1, oneval=30)
+
+        # Create TwoModel instances
+        t1 = TwoModel.objects.create(record=o1, twoval=100)
+        t2 = TwoModel.objects.create(record=o2, twoval=200)
+        t3 = TwoModel.objects.create(record=o3, twoval=300)
+
+        # Test order_by('record__root_id') - should order ASC by root_id
+        qs = TwoModel.objects.filter(record__oneval__in=[10, 20, 30])
+        qs = qs.order_by('record__root_id')
+
+        # Expected: t1 (root_id=None), then t2 and t3 (root_id=1)
+        # The query should be efficient with only one INNER JOIN
+        query_str = str(qs.query)
+
+        # Check that we only have one INNER JOIN, not two
+        self.assertEqual(query_str.count('INNER JOIN'), 1)
+        # Check that we don't have a LEFT OUTER JOIN for self-referencing
+        self.assertEqual(query_str.count('LEFT OUTER JOIN'), 0)
+        # Check that the ORDER BY is ASC on root_id, not DESC
+        self.assertIn('ASC', query_str)
+        # Make sure the ordering is by the foreign key column directly
+        self.assertIn('"ordering_onemodel"."root_id"', query_str)
+
+        # Test order_by('-record__root_id') - should order DESC by root_id
+        qs_desc = TwoModel.objects.filter(record__oneval__in=[10, 20, 30])
+        qs_desc = qs_desc.order_by('-record__root_id')
+        query_str_desc = str(qs_desc.query)
+
+        # Should still only have one INNER JOIN
+        self.assertEqual(query_str_desc.count('INNER JOIN'), 1)
+        self.assertEqual(query_str_desc.count('LEFT OUTER JOIN'), 0)
+        # Check that the ORDER BY is DESC on root_id
+        self.assertIn('DESC', query_str_desc)
+        self.assertIn('"ordering_onemodel"."root_id"', query_str_desc)
