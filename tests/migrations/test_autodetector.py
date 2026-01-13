@@ -433,6 +433,16 @@ class AutodetectorTests(TestCase):
         ("id", models.AutoField(primary_key=True)),
         ("book", models.ForeignKey("otherapp.Book", models.CASCADE)),
     ])
+    author_with_uuid_field = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("book_id", models.UUIDField(null=True)),
+    ])
+    author_with_book_fk = ModelState("testapp", "Author", [
+        ("id", models.AutoField(primary_key=True)),
+        ("name", models.CharField(max_length=200)),
+        ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True)),
+    ])
     custom_user = ModelState("thirdapp", "CustomUser", [
         ("id", models.AutoField(primary_key=True)),
         ("username", models.CharField(max_length=255)),
@@ -2250,6 +2260,49 @@ class AutodetectorTests(TestCase):
         self.assertOperationTypes(changes, 'testapp', 0, ["AddField"])
         self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book")
         self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Changing a field to a ForeignKey should add a dependency
+        on the related model.
+        """
+        changes = self.get_changes(
+            [self.author_with_uuid_field, self.book],
+            [self.author_with_book_fk, self.book]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #23938 - Changing a field to a ForeignKey referencing a model
+        in the same app should not result in a dependency on itself.
+        """
+        # Model state for author with a UUID field pointing to publisher
+        author_with_uuid_publisher = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_id", models.UUIDField(null=True)),
+        ])
+        # Model state for author with a FK to publisher
+        author_with_fk_publisher = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_id", models.ForeignKey("testapp.Publisher", models.SET_NULL, null=True)),
+        ])
+        changes = self.get_changes(
+            [author_with_uuid_publisher, self.publisher],
+            [author_with_fk_publisher, self.publisher]
+        )
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id")
+        # No external dependencies for same-app FK
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
 
     def test_circular_dependency_mixed_addcreate(self):
         """
