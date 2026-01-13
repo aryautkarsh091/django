@@ -50,7 +50,13 @@ class EmailBackend(BaseEmailBackend):
 
         # If local_hostname is not specified, socket.getfqdn() gets used.
         # For performance, we use the cached FQDN for local_hostname.
-        connection_params = {'local_hostname': DNS_NAME.get_fqdn()}
+        # Convert domain to punycode if it contains non-ASCII characters.
+        local_hostname = DNS_NAME.get_fqdn()
+        try:
+            local_hostname.encode('ascii')
+        except UnicodeEncodeError:
+            local_hostname = local_hostname.encode('idna').decode('ascii')
+        connection_params = {'local_hostname': local_hostname}
         if self.timeout is not None:
             connection_params['timeout'] = self.timeout
         if self.use_ssl:

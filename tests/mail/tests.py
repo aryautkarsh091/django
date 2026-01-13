@@ -403,6 +403,27 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_message_id_with_non_ascii_dns_name(self):
+        """
+        Regression test for non-ASCII DNS names in Message-ID header.
+        When the hostname contains non-ASCII characters and email encoding
+        is non-unicode (e.g., iso-8859-1), the domain should be converted
+        to punycode for the Message-ID header.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Create a mock DNS name that returns non-ASCII characters
+        mock_dns = CachedDnsName()
+        mock_dns._fqdn = '漢字'
+
+        with patch('django.core.mail.message.DNS_NAME', mock_dns):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The Message-ID should contain the punycode version of the domain
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
@@ -1418,6 +1439,31 @@ class SMTPBackendTests(BaseEmailBackendTests, SMTPBackendTestsBase):
         opened = backend.open()
         backend.close()
         self.assertIs(opened, True)
+
+    def test_server_open_with_non_ascii_hostname(self):
+        """
+        The SMTP backend should convert non-ASCII hostnames to punycode.
+        """
+        from unittest.mock import patch, MagicMock
+        from django.core.mail.utils import CachedDnsName
+
+        # Create a mock DNS name that returns non-ASCII characters
+        mock_dns = CachedDnsName()
+        mock_dns._fqdn = '正宗'
+
+        backend = smtp.EmailBackend(username='', password='')
+        with patch('django.core.mail.backends.smtp.DNS_NAME', mock_dns):
+            # Mock the SMTP class to check the local_hostname parameter
+            with patch('django.core.mail.backends.smtp.smtplib.SMTP') as mock_smtp:
+                mock_connection = MagicMock()
+                mock_smtp.return_value = mock_connection
+                backend.open()
+                # Verify that the SMTP connection was created with punycode hostname
+                mock_smtp.assert_called_once()
+                call_kwargs = mock_smtp.call_args[1]
+                self.assertEqual(call_kwargs['local_hostname'], 'xn--jbt908a')
+                backend.connection = mock_connection
+                backend.close()
 
     def test_reopen_connection(self):
         backend = smtp.EmailBackend()
