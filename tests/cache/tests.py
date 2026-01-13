@@ -1040,6 +1040,69 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cache(self):
+        """
+        Test that _cull doesn't crash when the culling SQL returns no rows.
+        Regression test for #31849.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.utils import timezone
+
+        # Create a custom cache with very low max_entries to trigger culling
+        custom_cache = DatabaseCache('test cache table', {
+            'MAX_ENTRIES': 1,
+            'CULL_FREQUENCY': 3,
+        })
+
+        # Directly call _cull with an empty cache
+        # This simulates a race condition where entries are deleted between
+        # the count check and the culling query
+        with connection.cursor() as cursor:
+            now = timezone.now()
+            # This should not crash even if the cache is empty
+            custom_cache._cull(connection.alias, cursor, now)
+
+        # Test passes if no exception is raised
+
+    def test_cull_with_no_result_from_culling_query(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql() returns None.
+        This can happen when the OFFSET is beyond the number of rows.
+        Regression test for #31849.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.db import connection
+        from django.utils import timezone
+        from unittest import mock
+
+        custom_cache = DatabaseCache('test cache table', {
+            'MAX_ENTRIES': 10,
+            'CULL_FREQUENCY': 2,
+        })
+
+        with connection.cursor() as cursor:
+            # First add some entries to the cache
+            for i in range(5):
+                custom_cache.set(f'key{i}', f'value{i}')
+
+            now = timezone.now()
+
+            # Mock the cursor.fetchone() to return None after the culling SQL
+            # This simulates the case where the culling query returns no rows
+            original_fetchone = cursor.fetchone
+            call_count = [0]
+
+            def mock_fetchone():
+                call_count[0] += 1
+                # First call is SELECT COUNT(*), second is cache_key_culling_sql
+                if call_count[0] == 2:
+                    return None  # Simulate empty result from culling query
+                return original_fetchone()
+
+            with mock.patch.object(cursor, 'fetchone', side_effect=mock_fetchone):
+                # This should not crash even when fetchone returns None
+                custom_cache._cull(connection.alias, cursor, now)
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
