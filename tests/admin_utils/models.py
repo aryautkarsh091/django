@@ -80,3 +80,9 @@ class VehicleMixin(Vehicle):
 
 class Car(VehicleMixin):
     pass
+
+
+class JSONModel(models.Model):
+    """Model with JSONField for testing admin display."""
+    data = models.JSONField()
+    metadata = models.JSONField(null=True, blank=True)

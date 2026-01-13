@@ -9,12 +9,13 @@ from django.contrib.admin.utils import (
     flatten_fieldsets, label_for_field, lookup_field, quote,
 )
 from django.db import DEFAULT_DB_ALIAS, models
+from django.forms.fields import InvalidJSONInput
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -185,6 +186,61 @@ class UtilsTests(SimpleTestCase):
 
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12345')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values should be displayed as valid JSON in readonly fields.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test', '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+            (None, self.empty_value),
+        ]
+
+        for value, expected_display in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_display)
+
+    def test_json_display_for_field_with_invalid_json(self):
+        """
+        InvalidJSONInput should be displayed as-is (for error handling).
+        """
+        invalid_json = InvalidJSONInput('{"foo": invalid}')
+        display_value = display_for_field(invalid_json, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, '{"foo": invalid}')
+
+    def test_json_display_for_field_with_custom_encoder(self):
+        """
+        JSONField with custom encoder should be properly handled.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, set):
+                    return list(obj)
+                return super().default(obj)
+
+        field = models.JSONField(encoder=CustomEncoder)
+        # Sets can't be JSON encoded normally, but our custom encoder converts them
+        value = {'items': [1, 2, 3]}
+        display_value = display_for_field(value, field, self.empty_value)
+        self.assertEqual(display_value, '{"items": [1, 2, 3]}')
+
+    def test_json_display_for_field_integration(self):
+        """
+        Integration test: JSONField from a model should display properly.
+        """
+        json_field = JSONModel._meta.get_field('data')
+        value = {'foo': 'bar', 'nested': {'key': 'value'}}
+        display_value = display_for_field(value, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar", "nested": {"key": "value"}}')
 
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_number_formats_with_thousand_separator_display_for_field(self):
