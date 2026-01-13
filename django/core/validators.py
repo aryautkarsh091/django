@@ -92,9 +92,13 @@ class URLValidator(RegexValidator):
     )
     host_re = '(' + hostname_re + domain_re + tld_re + '|localhost)'
 
+    # User/password must not contain unencoded :, @, or / per RFC 1738 section 3.1
+    user_re = r'[^\s:@/]+'  # one or more characters that are not whitespace, :, @, or /
+    password_re = r'[^\s@/]*'  # zero or more characters that are not whitespace, @, or / (: allowed in password)
+
     regex = _lazy_re_compile(
         r'^(?:[a-z0-9\.\-\+]*)://'  # scheme is validated separately
-        r'(?:\S+(?::\S*)?@)?'  # user:pass authentication
+        r'(?:' + user_re + r'(?::' + password_re + r')?@)?'  # user:pass authentication
         r'(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')'
         r'(?::\d{2,5})?'  # port
         r'(?:[/?#][^\s]*)?'  # resource path
