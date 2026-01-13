@@ -899,6 +899,35 @@ class FileStoragePermissions(unittest.TestCase):
         mode = os.stat(self.storage.path(fname))[0] & 0o777
         self.assertEqual(mode, 0o666 & ~self.umask)
 
+    def test_file_upload_default_permissions_with_global_default(self):
+        """
+        Test that when FILE_UPLOAD_PERMISSIONS is not explicitly set,
+        it defaults to 0o644 (from global_settings).
+        """
+        # Don't override FILE_UPLOAD_PERMISSIONS, use the global default
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    def test_file_upload_permissions_with_temporary_file(self):
+        """
+        Test that FILE_UPLOAD_PERMISSIONS applies correctly even when
+        the file is uploaded via a temporary file (which has 0o600 permissions).
+        This ensures consistency regardless of file size.
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+        # Create a TemporaryUploadedFile to simulate large file upload
+        temp_file = TemporaryUploadedFile("temp_file.txt", "text/plain", 100, "utf-8")
+        temp_file.write(b"test data")
+        temp_file.seek(0)
+
+        fname = self.storage.save("uploaded_file", temp_file)
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
+        # Should use the default 0o644, not the temporary file's 0o600
+        self.assertEqual(mode, 0o644)
+        temp_file.close()
+
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
