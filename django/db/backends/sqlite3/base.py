@@ -549,6 +549,7 @@ def _sqlite_format_dtdelta(conn, lhs, rhs):
     LHS and RHS can be either:
     - An integer number of microseconds
     - A string representing a datetime
+    Return a string for a datetime or an integer (microseconds) for a duration.
     """
     try:
         real_lhs = datetime.timedelta(0, 0, lhs) if isinstance(lhs, int) else backend_utils.typecast_timestamp(lhs)
@@ -559,6 +560,10 @@ def _sqlite_format_dtdelta(conn, lhs, rhs):
             out = real_lhs - real_rhs
     except (ValueError, TypeError):
         return None
+    # If both inputs were integers, both are timedeltas and the output is also
+    # a timedelta. Return microseconds in that case.
+    if isinstance(lhs, int) and isinstance(rhs, int):
+        return duration_microseconds(out)
     # typecast_timestamp returns a date or a datetime without timezone.
     # It will be formatted as "%Y-%m-%d" or "%Y-%m-%d %H:%M:%S[.%f]"
     return str(out)

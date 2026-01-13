@@ -1468,6 +1468,23 @@ class FTimeDeltaTests(TestCase):
         ))
         self.assertIsNone(queryset.first().shifted)
 
+    def test_duration_expressions(self):
+        # Test for #30287 -- duration-only expressions (not involving datetime
+        # fields) should work on SQLite and MySQL.
+        queryset = Experiment.objects.annotate(
+            duration_sum=F('estimated_time') + datetime.timedelta(days=1)
+        )
+        for obj in queryset:
+            expected = obj.estimated_time + datetime.timedelta(days=1)
+            self.assertEqual(obj.duration_sum, expected)
+
+        queryset = Experiment.objects.annotate(
+            duration_difference=F('estimated_time') - datetime.timedelta(hours=2)
+        )
+        for obj in queryset:
+            expected = obj.estimated_time - datetime.timedelta(hours=2)
+            self.assertEqual(obj.duration_difference, expected)
+
     @skipUnlessDBFeature('supports_temporal_subtraction')
     def test_date_subtraction(self):
         queryset = Experiment.objects.annotate(
