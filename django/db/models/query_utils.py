@@ -138,6 +138,37 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the field value. Convert Choices enum members to their base value
+        to ensure consistent type regardless of whether the object is freshly
+        created or retrieved from the database.
+        """
+        instance.__dict__[self.field.attname] = self._convert_value(value)
+
+    def __delete__(self, instance):
+        """
+        Delete the field value from the instance.
+        """
+        try:
+            del instance.__dict__[self.field.attname]
+        except KeyError:
+            pass
+
+    def _convert_value(self, value):
+        """
+        Convert Choices enum members to their base value to ensure type
+        consistency. This ensures that freshly created model instances have
+        the same type as instances loaded from the database.
+        """
+        # Import here to avoid circular import
+        from django.db.models.enums import Choices
+
+        # If value is a Choices enum member, extract its value
+        if isinstance(value, Choices):
+            return value.value
+        return value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
