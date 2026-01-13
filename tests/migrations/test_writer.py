@@ -731,7 +731,37 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # The qualname includes the full path including <locals> for locally defined classes
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests."
+            "test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
+
+    def test_nested_class_type_serialization(self):
+        """
+        Test serialization of nested classes (inner classes).
+        Regression test for incorrect paths for inner classes in migrations.
+        """
+        # Test that a nested class defined at the test class level uses qualname
+        string, imports = MigrationWriter.serialize(self.NestedEnum)
+        self.assertEqual(string, "migrations.test_writer.WriterTests.NestedEnum")
+        self.assertEqual(imports, {"import migrations.test_writer"})
+
+    def test_nested_field_serialization(self):
+        """
+        Test serialization of fields that are defined as inner classes.
+        This is a regression test for the issue where makemigrations produced
+        incorrect paths for inner class fields (e.g., test.models.Inner instead
+        of test.models.Outer.Inner).
+        """
+        from .models import Outer
+        # Create a field instance using the inner class
+        field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # The field's path should include the outer class name
+        self.assertIn("migrations.models.Outer.Inner", string)
+        self.assertEqual(imports, {"import migrations.models.Outer"})
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):

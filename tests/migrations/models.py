@@ -66,3 +66,18 @@ class FoodManager(BaseFoodManager.from_queryset(FoodQuerySet)):
 
 class NoMigrationFoodManager(BaseFoodManager.from_queryset(FoodQuerySet)):
     pass
+
+
+# Test for inner class field serialization (regression test)
+class Outer:
+    """
+    Outer class containing an inner field type.
+    This tests that makemigrations correctly handles inner classes.
+    """
+    class Inner(models.CharField):
+        """
+        A custom CharField defined as an inner class.
+        """
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault('max_length', 20)
+            super().__init__(*args, **kwargs)
