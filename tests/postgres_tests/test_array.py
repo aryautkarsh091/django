@@ -1130,3 +1130,34 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_with_initial_data(self):
+        """
+        Test that CheckboxInput widgets in SplitArrayWidget correctly handle
+        initial data with mixed True/False values. Regression test for issue
+        where all checkboxes after the first True value were incorrectly checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('booleans', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify we have 5 subwidgets
+        self.assertEqual(len(subwidgets), 5)
+
+        # Check that only the correct boxes are checked
+        checked_states = [subwidget['attrs'].get('checked', False) for subwidget in subwidgets]
+        self.assertEqual(checked_states, [True, False, True, False, False])
+
+    def test_checkbox_input_without_id_attr(self):
+        """
+        Test that CheckboxInput widgets work correctly without an id attribute.
+        This specifically tests the case where attrs modification could leak
+        between iterations.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        # Don't pass attrs, so there's no 'id' attribute
+        context = widget.get_context('field', [False, True, False], attrs=None)
+        subwidgets = context['widget']['subwidgets']
+
+        checked_states = [subwidget['attrs'].get('checked', False) for subwidget in subwidgets]
+        self.assertEqual(checked_states, [False, True, False])
