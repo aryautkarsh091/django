@@ -118,3 +118,61 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test docstring trimming when the first line is not empty.
+        This is a common docstring format where text starts on the first line.
+        """
+        docstring = """test tests something.
+
+        This is the body of the docstring.
+        It has multiple lines.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\n\nThis is the body of the docstring.\nIt has multiple lines."
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_with_first_line_not_empty(self):
+        """
+        Test that parse_rst works correctly with docstrings where
+        the first line is not empty (regression test).
+        """
+        docstring = """test tests something.
+
+        This is a test.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error about "no content permitted"
+        output = parse_rst(trimmed, 'view')
+        self.assertIn('test tests something', output)
+        self.assertIn('This is a test', output)
+
+    def test_trim_docstring_single_line(self):
+        """
+        Test that single-line docstrings are trimmed correctly.
+        """
+        docstring = """test tests something."""
+        trimmed = trim_docstring(docstring)
+        self.assertEqual(trimmed, "test tests something.")
+
+    def test_trim_docstring_varied_indentation(self):
+        """
+        Test docstring trimming with varied indentation levels.
+        """
+        docstring = """Summary line.
+
+        First paragraph with 8 spaces indent.
+
+            Second paragraph with 12 spaces indent (nested).
+
+        Back to 8 spaces.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = (
+            "Summary line.\n\n"
+            "First paragraph with 8 spaces indent.\n\n"
+            "    Second paragraph with 12 spaces indent (nested).\n\n"
+            "Back to 8 spaces."
+        )
+        self.assertEqual(trimmed, expected)
