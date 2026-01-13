@@ -1666,6 +1666,12 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        # Copy _filtered_relations so the inner query has access to the same
+        # FilteredRelation definitions.
+        query._filtered_relations = {
+            key: value.clone() if hasattr(value, 'clone') else value
+            for key, value in self._filtered_relations.items()
+        }
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
