@@ -9,7 +9,8 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, ModelWithDescriptorField, ModelWithDescriptorM2M, Song, User,
+    ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +509,31 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_descriptor_field(self):
+        """
+        list_display should work with fields that are only accessible via
+        model instances (like django-positions PositionField).
+        Regression test for #30618.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'order')
+
+        self.assertIsValid(TestModelAdmin, ModelWithDescriptorField)
+
+    def test_invalid_m2m_field_with_descriptor(self):
+        """
+        ManyToManyField should still be detected as invalid even when the
+        field is only accessible via model instances.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('users',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, ModelWithDescriptorM2M,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

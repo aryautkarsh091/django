@@ -52,3 +52,39 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that mimics the behavior of django-positions PositionField.
+    It raises an exception when accessed on the model class (not instance),
+    making hasattr(model, field_name) return False.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing from the model class, not an instance
+            raise AttributeError("Field is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
+class ModelWithDescriptorField(models.Model):
+    name = models.CharField(max_length=100)
+    order = DescriptorField(default=0)
+
+
+class DescriptorM2MField(models.ManyToManyField):
+    """
+    A ManyToManyField descriptor that raises AttributeError when accessed
+    on the model class (not an instance). This tests that we properly check
+    for ManyToManyField even when hasattr(model, field_name) returns False.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing from the model class, not an instance
+            raise AttributeError("Field is only accessible via instances")
+        return super().__get__(instance, owner)
+
+
+class ModelWithDescriptorM2M(models.Model):
+    name = models.CharField(max_length=100)
+    users = DescriptorM2MField(User)
