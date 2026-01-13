@@ -192,8 +192,11 @@ class WhereNode(tree.Node):
     @classmethod
     def _resolve_node(cls, node, query, *args, **kwargs):
         if hasattr(node, 'children'):
-            for child in node.children:
-                cls._resolve_node(child, query, *args, **kwargs)
+            for idx, child in enumerate(node.children):
+                if hasattr(child, 'resolve_expression'):
+                    node.children[idx] = child.resolve_expression(query, *args, **kwargs)
+                else:
+                    cls._resolve_node(child, query, *args, **kwargs)
         if hasattr(node, 'lhs'):
             node.lhs = cls._resolve_leaf(node.lhs, query, *args, **kwargs)
         if hasattr(node, 'rhs'):
