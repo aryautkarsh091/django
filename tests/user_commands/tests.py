@@ -209,6 +209,44 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_mutually_exclusive_group_required_options(self):
+        """
+        When passing the long option name to call_command, a required mutually
+        exclusive group is correctly handled.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id: 1', out.getvalue())
+        self.assertIn('shop_name: None', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_required_options_both_provided(self):
+        """
+        When passing both options from a mutually exclusive group to call_command,
+        a CommandError is raised.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test')
+
+    def test_call_command_with_mutually_exclusive_group_required_options_none_provided(self):
+        """
+        When passing no options from a required mutually exclusive group to call_command,
+        a CommandError is raised.
+        """
+        msg = 'Error: one of the arguments --shop-id --shop is required'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive')
+
+    def test_call_command_with_subparser_mutually_exclusive_group(self):
+        """
+        When a subparser has a required mutually exclusive group and the option
+        is passed as a kwarg, call_command handles it correctly.
+        """
+        out = StringIO()
+        management.call_command('subparser_mutually_exclusive', 'foo', bar=12, stdout=out)
+        self.assertIn('bar: 12', out.getvalue())
+        self.assertIn('baz: None', out.getvalue())
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)
