@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,85 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+    def test_replace_single_named_group(self):
+        """Named groups should be replaced with their names."""
+        pattern = r'^(?P<a>\w+)/b/$'
+        expected = r'^<a>/b/$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_multiple_named_groups(self):
+        """Multiple named groups should all be replaced."""
+        pattern = r'^(?P<a>\w+)/b/(?P<c>\w+)/$'
+        expected = r'^<a>/b/<c>/$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_trailing_group_without_slash(self):
+        """
+        A trailing named group without a trailing slash should be replaced.
+        Regression test for the issue where trailing groups weren't replaced.
+        """
+        pattern = r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)'
+        expected = r'entries/<pk>/relationships/<related_field>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_trailing_group_with_dollar_sign(self):
+        """A named group at the end with $ should be replaced."""
+        pattern = r'^(?P<a>\w+)/b/(?P<c>\w+)$'
+        expected = r'^<a>/b/<c>$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_nested_parentheses(self):
+        """Named groups with nested parentheses should be handled."""
+        pattern = r'^(?P<a>(x|y))/b'
+        expected = r'^<a>/b'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_complex_character_class(self):
+        """Named groups with complex character classes should work."""
+        pattern = r'(?P<pk>[^/.]+)/test'
+        expected = r'<pk>/test'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+
+class ReplaceUnnamedGroupsTests(AdminDocsSimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    """
+    def test_replace_single_unnamed_group(self):
+        """Unnamed groups should be replaced with '<var>'."""
+        pattern = r'^<a>/b/(\w+)$'
+        expected = r'^<a>/b/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_replace_trailing_unnamed_group(self):
+        """
+        A trailing unnamed group should be replaced.
+        Regression test for the same issue as with named groups.
+        """
+        pattern = r'^<a>/b/(\w+)'
+        expected = r'^<a>/b/<var>'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_nested_unnamed_groups(self):
+        """Nested unnamed groups should be replaced as a single group."""
+        pattern = r'^<a>/b/((x|y)\w+)$'
+        expected = r'^<a>/b/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_multiple_unnamed_groups(self):
+        """Multiple top-level unnamed groups should each be replaced."""
+        pattern = r'^<a>/(\w+)/(\w+)$'
+        expected = r'^<a>/<var>/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_no_unnamed_groups(self):
+        """Patterns without unnamed groups should remain unchanged."""
+        pattern = r'^<a>/b/<c>/$'
+        expected = r'^<a>/b/<c>/$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
