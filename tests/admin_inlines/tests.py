@@ -15,6 +15,10 @@ from .models import (
     Question, Sighting, SomeChildModel, SomeParentModel, Teacher,
 )
 
+
+class AuthorBooksInline(TabularInline):
+    model = Author.books.through
+
 INLINE_CHANGELINK_HTML = 'class="inlinechangelink">Change</a>'
 
 
@@ -977,3 +981,93 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+class TestManyToManyInlinePermissions(TestCase):
+    """
+    Test that auto-created ManyToMany inline models respect permissions properly.
+    Regression test for issue where view-only permission allowed add/change/delete.
+    """
+    factory = RequestFactory()
+
+    def setUp(self):
+        # Create a user with only view permission on Book
+        self.view_user = User.objects.create_user(
+            username='viewuser',
+            password='secret',
+            is_staff=True
+        )
+        # Grant view permission on Book model
+        content_type = ContentType.objects.get_for_model(Book)
+        view_permission = Permission.objects.get(
+            content_type=content_type,
+            codename='view_book'
+        )
+        self.view_user.user_permissions.add(view_permission)
+
+        # Create a user with change permission on Book
+        self.change_user = User.objects.create_user(
+            username='changeuser',
+            password='secret',
+            is_staff=True
+        )
+        change_permission = Permission.objects.get(
+            content_type=content_type,
+            codename='change_book'
+        )
+        self.change_user.user_permissions.add(change_permission)
+
+    def test_view_only_permission_denies_add_change_delete(self):
+        """
+        Users with only view permission on the related model should not be able
+        to add, change, or delete relationships in an auto-created M2M inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.view_user
+
+        inline = AuthorBooksInline(Author, admin_site)
+
+        # Verify the inline is for an auto-created model
+        self.assertTrue(inline.opts.auto_created)
+
+        # User should have view permission
+        self.assertTrue(inline.has_view_permission(request))
+
+        # But should NOT have add, change, or delete permissions
+        self.assertFalse(
+            inline.has_add_permission(request, None),
+            "View-only user should not have add permission on M2M inline"
+        )
+        self.assertFalse(
+            inline.has_change_permission(request, None),
+            "View-only user should not have change permission on M2M inline"
+        )
+        self.assertFalse(
+            inline.has_delete_permission(request, None),
+            "View-only user should not have delete permission on M2M inline"
+        )
+
+    def test_change_permission_allows_add_change_delete(self):
+        """
+        Users with change permission on the related model should be able
+        to add, change, and delete relationships in an auto-created M2M inline.
+        """
+        request = self.factory.get('/')
+        request.user = self.change_user
+
+        inline = AuthorBooksInline(Author, admin_site)
+
+        # User should have all permissions
+        self.assertTrue(inline.has_view_permission(request))
+        self.assertTrue(
+            inline.has_add_permission(request, None),
+            "User with change permission should have add permission on M2M inline"
+        )
+        self.assertTrue(
+            inline.has_change_permission(request, None),
+            "User with change permission should have change permission on M2M inline"
+        )
+        self.assertTrue(
+            inline.has_delete_permission(request, None),
+            "User with change permission should have delete permission on M2M inline"
+        )
