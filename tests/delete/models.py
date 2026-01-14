@@ -126,3 +126,21 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    pass
+
+
+class Referenced(models.Model):
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    data = models.TextField()
+
+
+class NoFastDeleteParent(models.Model):
+    pass
+
+
+class NoFastDeleteChild(models.Model):
+    parent = models.ForeignKey(NoFastDeleteParent, models.CASCADE)
+    data = models.TextField()

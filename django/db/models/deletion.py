@@ -234,7 +234,25 @@ class Collector:
         """
         return related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
-        )
+        ).only(*self._get_required_fields(related.related_model))
+
+    def _get_required_fields(self, model):
+        """
+        Get the set of field names required for deletion of the given model.
+        This includes the primary key and any parent pointers for inherited models.
+        Foreign keys are needed because they may be accessed in signal handlers
+        or for field updates during deletion.
+        """
+        fields = [model._meta.pk.name]
+        # Include parent pointer fields for inherited models
+        for parent, field in model._meta.parents.items():
+            if field:
+                fields.append(field.name)
+        # Include all foreign keys (relations to other models)
+        for field in model._meta.get_fields():
+            if field.concrete and field.many_to_one and field != model._meta.pk:
+                fields.append(field.name)
+        return fields
 
     def instances_with_model(self):
         for model, instances in self.data.items():

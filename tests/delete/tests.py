@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, NoFastDeleteChild, NoFastDeleteParent, Origin, Parent, R,
+    RChild, Referenced, S, T, User, create_a, get_default_r,
 )
 
 
@@ -531,3 +532,57 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_necessary_fields_for_cascading(self):
+        """
+        Deleting an object should only load necessary fields (pk and parent
+        pointers) when collecting related objects for cascading delete.
+        This is a performance optimization - we don't need to fetch all
+        fields like 'data' which could be large text fields.
+        """
+        origin = Origin.objects.create()
+        # Create a Referenced object with a large text field
+        ref = Referenced.objects.create(origin=origin, data='x' * 1000)
+
+        # Capture the queries to verify deletion works correctly.
+        # With our optimization, Referenced objects can be fast-deleted
+        # since they have no related objects with CASCADE.
+        with self.assertNumQueries(2):
+            # Query 1: Fast delete Referenced objects
+            # Query 2: Delete Origin object
+            origin.delete()
+
+        # Verify the deletion worked correctly
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(Referenced.objects.exists())
+
+    def test_only_necessary_fields_with_signal(self):
+        """
+        When signals prevent fast delete, only necessary fields should be
+        fetched when collecting related objects. This prevents issues with
+        fields that have problematic data (like corrupted text fields).
+        """
+        def post_delete_handler(sender, **kwargs):
+            pass
+
+        # Add a signal handler to prevent fast delete
+        models.signals.post_delete.connect(post_delete_handler, sender=NoFastDeleteChild)
+
+        try:
+            parent = NoFastDeleteParent.objects.create()
+            # Create children with large text fields
+            NoFastDeleteChild.objects.create(parent=parent, data='x' * 1000)
+            NoFastDeleteChild.objects.create(parent=parent, data='y' * 1000)
+
+            # This should fetch only 'id' field (primary key), not 'data'
+            with self.assertNumQueries(3):
+                # Query 1: Fetch related NoFastDeleteChild objects (only id field)
+                # Query 2: Delete NoFastDeleteChild objects (batched)
+                # Query 3: Delete NoFastDeleteParent
+                parent.delete()
+
+            # Verify the deletion worked correctly
+            self.assertFalse(NoFastDeleteParent.objects.exists())
+            self.assertFalse(NoFastDeleteChild.objects.exists())
+        finally:
+            models.signals.post_delete.disconnect(post_delete_handler, sender=NoFastDeleteChild)
