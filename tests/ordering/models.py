@@ -59,3 +59,23 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Multi-table inheritance test case for expression ordering
+class ArticleWithExprOrdering(models.Model):
+    title = models.CharField(max_length=100)
+    priority = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = (OrderBy(models.F('priority').desc()), 'title')
+
+
+class ChildArticle(ArticleWithExprOrdering):
+    """Child model that inherits from parent with expression ordering."""
+    subtitle = models.CharField(max_length=100, default='')
+    parent_ref = models.ForeignKey(
+        ArticleWithExprOrdering,
+        models.SET_NULL,
+        null=True,
+        related_name='children'
+    )

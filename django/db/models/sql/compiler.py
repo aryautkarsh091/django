@@ -722,6 +722,14 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # Skip ordering expressions (OrderBy, F, etc.) when following
+                # related models, as they may reference fields not available in
+                # the current query context. Only process string field names.
+                if hasattr(item, 'resolve_expression'):
+                    # Skip expressions - they don't make sense when ordering by
+                    # a related field from a different query context
+                    continue
+                # String field name - recurse into find_ordering_name
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results

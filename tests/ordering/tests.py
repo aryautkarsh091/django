@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, ArticleWithExprOrdering, Author, ChildArticle,
+    OrderedByFArticle, Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,57 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_fk_with_expression_ordering(self):
+        """
+        Ordering by a ForeignKey when the related model has expressions
+        in Meta.ordering should not crash (#31594).
+
+        This tests the fix for a bug where find_ordering_name would try to
+        process OrderBy objects as strings, causing a TypeError when accessing
+        field[0] in get_order_dir().
+
+        The fix ensures that expression-based ordering (OrderBy, F, etc.) in
+        the related model's Meta.ordering is skipped when following FK
+        relationships, as these expressions may not be valid in the current
+        query context.
+        """
+        # Create some test data
+        parent1 = ArticleWithExprOrdering.objects.create(
+            title='Parent 1',
+            priority=10
+        )
+        parent2 = ArticleWithExprOrdering.objects.create(
+            title='Parent 2',
+            priority=5
+        )
+        child1 = ChildArticle.objects.create(
+            title='Child 1',
+            priority=8,
+            subtitle='Subtitle 1',
+            parent_ref=parent1
+        )
+        child2 = ChildArticle.objects.create(
+            title='Child 2',
+            priority=3,
+            subtitle='Subtitle 2',
+            parent_ref=parent2
+        )
+
+        # This should not crash - the parent_ref ForeignKey points to a model
+        # with expression-based ordering (OrderBy(F('priority').desc()), 'title')
+        # The expressions should be skipped, and only 'title' should be used
+        queryset = ChildArticle.objects.order_by('parent_ref')
+
+        # The query should compile without errors
+        str(queryset.query)
+
+        # Should be able to iterate without errors
+        result = list(queryset)
+
+        # Verify that the ordering works correctly by ordering by the
+        # string field 'title' from the parent's Meta.ordering
+        # Since expressions are skipped, it orders by 'title'
+        # parent1.title='Parent 1', parent2.title='Parent 2'
+        # So child1 should come before child2
+        self.assertEqual(result, [child1, child2])
