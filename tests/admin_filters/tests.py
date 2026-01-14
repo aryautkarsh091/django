@@ -12,7 +12,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
 
-from .models import Book, Bookmark, Department, Employee, TaggedItem
+from .models import Book, Bookmark, Department, Employee, ImprovedBook, TaggedItem
 
 
 def select_by(dictlist, key, value):
@@ -1253,3 +1253,71 @@ class ListFiltersTests(TestCase):
         changelist = modeladmin.get_changelist_instance(request)
         changelist.get_results(request)
         self.assertEqual(changelist.full_result_count, 4)
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_model_meta(self):
+        """
+        RelatedFieldListFilter should fall back to Model._meta.ordering when
+        the related model is not registered in the admin.
+        """
+        # Create some users to test ordering
+        user_zebra = User.objects.create_user('zebra', 'zebra@example.com')
+        user_alpha = User.objects.create_user('alpha', 'alpha@example.com')
+        user_mike = User.objects.create_user('mike', 'mike@example.com')
+
+        # Create ImprovedBook instances (which has Meta.ordering = ('title',))
+        ImprovedBook.objects.create(title='Zebra Book', author=user_zebra)
+        ImprovedBook.objects.create(title='Alpha Book', author=user_alpha)
+        ImprovedBook.objects.create(title='Mike Book', author=user_mike)
+
+        # User model has Meta.ordering = ('username',)
+        class ImprovedBookAdmin(ModelAdmin):
+            list_filter = ('author',)
+
+        # Don't register User in admin - this tests the fallback to Model._meta.ordering
+        modeladmin = ImprovedBookAdmin(ImprovedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Get the filter spec for 'author'
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Check that choices are ordered by username (User's Meta.ordering)
+        choice_usernames = [choice[1] for choice in filterspec.lookup_choices]
+        expected_order = sorted([self.alfred.username, self.bob.username, self.lisa.username,
+                                user_zebra.username, user_alpha.username, user_mike.username])
+        self.assertEqual(choice_usernames, expected_order)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_model_meta(self):
+        """
+        RelatedOnlyFieldListFilter should respect Model._meta.ordering when
+        the related model is not registered in the admin.
+        """
+        # Create some users to test ordering
+        user_zebra = User.objects.create_user('zebra', 'zebra@example.com')
+        user_alpha = User.objects.create_user('alpha', 'alpha@example.com')
+
+        # Create ImprovedBook instances
+        ImprovedBook.objects.create(title='Zebra Book', author=user_zebra)
+        ImprovedBook.objects.create(title='Alpha Book', author=user_alpha)
+
+        # User model has Meta.ordering = ('username',)
+        class ImprovedBookAdmin(ModelAdmin):
+            list_filter = (('author', RelatedOnlyFieldListFilter),)
+
+        # Don't register User in admin - this tests the fallback to Model._meta.ordering
+        modeladmin = ImprovedBookAdmin(ImprovedBook, site)
+
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+
+        # Get the filter spec for 'author'
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Check that choices are ordered by username (User's Meta.ordering)
+        # Only authors with books should appear (zebra and alpha)
+        choice_usernames = [choice[1] for choice in filterspec.lookup_choices]
+        expected_order = ['alpha', 'zebra']
+        self.assertEqual(choice_usernames, expected_order)

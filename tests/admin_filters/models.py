@@ -77,3 +77,20 @@ class Bookmark(models.Model):
 
     def __str__(self):
         return self.url
+
+
+class ImprovedBook(models.Model):
+    """A model that tests Meta.ordering fallback in filters."""
+    title = models.CharField(max_length=50)
+    author = models.ForeignKey(
+        User,
+        models.SET_NULL,
+        related_name='improved_books_authored',
+        blank=True, null=True,
+    )
+
+    class Meta:
+        ordering = ('title',)
+
+    def __str__(self):
+        return self.title
