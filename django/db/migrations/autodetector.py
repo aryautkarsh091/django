@@ -563,6 +563,38 @@ class MigrationAutodetector:
                 if isinstance(base, str) and "." in base:
                     base_app_label, base_name = base.split(".", 1)
                     dependencies.append((base_app_label, base_name, None, True))
+                    # Check if any field in the new model clashes with a field
+                    # being removed from the base model.
+                    base_key = (base_app_label, base_name.lower())
+                    if base_key in self.kept_model_keys:
+                        # Get the fields in the new model (excluding related fields which are added separately)
+                        new_model_fields = {
+                            field_name for field_name, _ in model_state.fields.items()
+                            if field_name not in related_fields
+                        }
+                        # Get the old state of the base model
+                        old_base_model_name = self.renamed_models.get(base_key, base_name.lower())
+                        old_base_model_state = self.from_state.models.get(
+                            (base_app_label, old_base_model_name)
+                        )
+                        if old_base_model_state:
+                            # Check if base model had any fields that are being removed
+                            old_base_fields = set(old_base_model_state.fields.keys())
+                            new_base_model_state = self.to_state.models.get(base_key)
+                            if new_base_model_state:
+                                new_base_fields = set(new_base_model_state.fields.keys())
+                                # Fields being removed from base
+                                removed_base_fields = old_base_fields - new_base_fields
+                                # Check for clashes between new model fields and removed base fields
+                                clashing_fields = new_model_fields & removed_base_fields
+                                for field_name in clashing_fields:
+                                    # Depend on removal of the field from the base model
+                                    dependencies.append((
+                                        base_app_label,
+                                        base_name.lower(),
+                                        field_name,
+                                        False,  # False = field removal
+                                    ))
             # Depend on the other end of the primary key if it's a relation
             if primary_key_rel:
                 dependencies.append((
@@ -857,6 +889,34 @@ class MigrationAutodetector:
         dependencies = []
         if field.remote_field and field.remote_field.model:
             dependencies.extend(self._get_dependencies_for_foreign_key(field))
+
+        # Check if any child models in the old state have the same field that
+        # will be removed. If so, depend on those child model deletions.
+        model_key = (app_label, model_name.lower())
+        if model_key in self.kept_model_keys:
+            # Find all models that inherit from this model in the old state
+            for old_app_label, old_model_name in self.old_model_keys:
+                old_model_state = self.from_state.models.get((old_app_label, old_model_name))
+                if old_model_state:
+                    # Check if this model inherits from our model
+                    for base in old_model_state.bases:
+                        if isinstance(base, str) and "." in base:
+                            base_app_label, base_name = base.split(".", 1)
+                            if (base_app_label == app_label and
+                                base_name.lower() == model_name.lower()):
+                                # This is a child model, check if it has the same field
+                                if field_name in old_model_state.fields:
+                                    # Check if this child model is being deleted
+                                    new_model_key = (old_app_label, old_model_name.lower())
+                                    if new_model_key not in self.new_model_keys:
+                                        # Child model is being deleted, depend on it
+                                        dependencies.append((
+                                            old_app_label,
+                                            old_model_name.lower(),
+                                            None,
+                                            False,  # False = model deletion
+                                        ))
+
         # You can't just add NOT NULL fields with no default or fields
         # which don't allow empty strings as default.
         time_fields = (models.DateField, models.DateTimeField, models.TimeField)

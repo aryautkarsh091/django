@@ -2454,3 +2454,69 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_parent_field_removal(self):
+        """
+        Test that when creating a model subclass with a field that's being
+        removed from the parent, the field removal happens first.
+        Analogous to #21890.
+        """
+        # Initial state: Readable model with title field
+        before = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('title', models.CharField(max_length=200)),
+        ])
+        # Final state: Readable without title, Book (subclass) with title
+        after_readable = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        after_book = ModelState('app', 'Book', [
+            ('readable_ptr', models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                parent_link=True,
+                primary_key=True,
+                auto_created=True,
+            )),
+            ('title', models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([before], [after_readable, after_book])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # RemoveField should come before CreateModel
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_add_field_to_parent_with_child_deletion(self):
+        """
+        Test the reverse scenario: when deleting a child model with a field
+        and adding that field to the parent, the child deletion should happen
+        first to avoid field clashing.
+        """
+        # Initial state: Readable without title, Book (subclass) with title
+        before_readable = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+        ])
+        before_book = ModelState('app', 'Book', [
+            ('readable_ptr', models.OneToOneField(
+                'app.Readable',
+                on_delete=models.CASCADE,
+                parent_link=True,
+                primary_key=True,
+                auto_created=True,
+            )),
+            ('title', models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+        # Final state: Readable model with title field
+        after = ModelState('app', 'Readable', [
+            ('id', models.AutoField(primary_key=True)),
+            ('title', models.CharField(max_length=200)),
+        ])
+
+        changes = self.get_changes([before_readable, before_book], [after])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # DeleteModel should come before AddField
+        self.assertOperationTypes(changes, 'app', 0, ['DeleteModel', 'AddField'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='Book')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='title', model_name='readable')
