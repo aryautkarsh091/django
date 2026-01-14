@@ -169,6 +169,9 @@ Internationalization
 Management Commands
 ~~~~~~~~~~~~~~~~~~~
 
+* The new :option:`--skip-checks` option allows skipping system checks on all
+  management commands.
+
 * The new :option:`compilemessages --ignore` option allows ignoring specific
   directories when searching for ``.po`` files to compile.
 
