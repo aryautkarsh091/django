@@ -25,6 +25,7 @@ from django.core.mail.message import BadHeaderError, sanitize_address
 from django.test import SimpleTestCase, override_settings
 from django.test.utils import requires_tz_support
 from django.utils.translation import gettext_lazy
+from unittest.mock import patch
 
 
 class HeadersCheckMixin:
@@ -402,6 +403,23 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
         self.assertTrue(
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
+
+    def test_unicode_dns_name_with_non_unicode_encoding(self):
+        """
+        Test that non-ASCII domain names in Message-ID header are converted
+        to punycode to prevent encoding issues with non-unicode encodings.
+        Regression test for a bug where email messages would crash when
+        the hostname contains non-ASCII characters and email encoding is
+        set to non-unicode (e.g., iso-8859-1).
+        """
+        with patch('django.core.mail.message.DNS_NAME') as mock_dns:
+            # Mock DNS_NAME to return a non-ASCII hostname
+            mock_dns.__str__ = lambda self: '漢字'
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The Message-ID should contain the punycode version of the domain
+            self.assertIn('xn--p8s937b', message['Message-ID'])
 
     def test_attachments(self):
         """Regression test for #9367"""
