@@ -79,6 +79,89 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_and_nested_q(self):
+        """Test that CheckConstraint with OR and nested AND generates correct SQL without table prefix."""
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        # Create a test model with the problematic constraint
+        class TestModel1(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+
+        # Create constraint with OR and AND combination
+        constraint = models.CheckConstraint(
+            check=models.Q(flag__exact=True, field_1__isnull=False) | models.Q(flag__exact=False),
+            name='field_1_has_value_if_flag_set'
+        )
+
+        # Get the generated SQL (without using context manager which requires transaction)
+        schema_editor = DatabaseSchemaEditor(connection, collect_sql=True, atomic=False)
+        check_sql = constraint._get_check_sql(TestModel1, schema_editor)
+
+        # The SQL should not contain any table name references
+        # It should look like: (("field_1" IS NOT NULL AND "flag" = 1) OR "flag" = 0)
+        # Not like: (("test_table"."field_1" IS NOT NULL AND "test_table"."flag" = 1) OR "flag" = 0)
+        self.assertNotIn('TestModel', check_sql)
+        self.assertNotIn('constraints_testmodel', check_sql.lower())
+
+        # Verify that field references don't have table qualifiers
+        # The pattern we're checking for is: table.column or "table"."column"
+        import re
+        # Check for patterns like: word.field_1 or "word"."field_1"
+        table_qualified_pattern = r'(?:\w+\.field_1|"\w+"\."\w+")'
+        matches = re.findall(table_qualified_pattern, check_sql)
+        self.assertEqual(matches, [],
+            f"Found table-qualified field references in check constraint SQL: {matches}")
+
+        # Positive check: ensure the fields ARE present without table prefix
+        self.assertIn('field_1', check_sql)
+        self.assertIn('flag', check_sql)
+
+    def test_check_constraint_complex_q_objects(self):
+        """Test CheckConstraint with various complex Q object combinations."""
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        class TestModel2(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            field_2 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+
+        schema_editor = DatabaseSchemaEditor(connection, collect_sql=True, atomic=False)
+
+        # Test case 1: Nested AND inside OR
+        constraint1 = models.CheckConstraint(
+            check=models.Q(field_1__isnull=False, field_2__isnull=False) | models.Q(flag=True),
+            name='test1'
+        )
+        check_sql1 = constraint1._get_check_sql(TestModel2, schema_editor)
+        self.assertNotIn('testmodel', check_sql1.lower())
+
+        # Test case 2: Multiple nested Q objects
+        constraint2 = models.CheckConstraint(
+            check=(models.Q(field_1__gt=0) & models.Q(field_2__gt=0)) | models.Q(flag=False),
+            name='test2'
+        )
+        check_sql2 = constraint2._get_check_sql(TestModel2, schema_editor)
+        self.assertNotIn('testmodel', check_sql2.lower())
+
+        # Test case 3: Triple nesting
+        constraint3 = models.CheckConstraint(
+            check=models.Q(
+                models.Q(field_1__isnull=False) & models.Q(field_2__isnull=False)
+            ) | models.Q(flag=True),
+            name='test3'
+        )
+        check_sql3 = constraint3._get_check_sql(TestModel2, schema_editor)
+        self.assertNotIn('testmodel', check_sql3.lower())
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
