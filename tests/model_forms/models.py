@@ -463,3 +463,48 @@ class Award(models.Model):
 
 class NullableUniqueCharFieldModel(models.Model):
     codename = models.CharField(max_length=50, blank=True, null=True, unique=True)
+
+
+# Models for testing ForeignKey.validate() with custom managers (issue #XXXXX)
+class CustomArticleManager(models.Manager):
+    """Manager that filters out archived articles."""
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(archived=False)
+
+
+class CustomArticle(models.Model):
+    """Article model with a custom manager that filters archived items."""
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+    # Don't include archived articles by default.
+    objects = CustomArticleManager()
+
+
+class FavoriteArticle(models.Model):
+    """Model that has a ForeignKey to CustomArticle."""
+    article = models.ForeignKey(CustomArticle, on_delete=models.CASCADE)
+
+
+class PublishedArticleManager(models.Manager):
+    """Manager that filters by status."""
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(status='published')
+
+
+class PublishedArticle(models.Model):
+    """Article with status-based filtering."""
+    title = models.CharField(max_length=100)
+    status = models.CharField(max_length=20)
+    objects = PublishedArticleManager()
+
+
+class PublishedArticleComment(models.Model):
+    """Comment linked to published article with limit_choices_to."""
+    article = models.ForeignKey(
+        PublishedArticle,
+        on_delete=models.CASCADE,
+        limit_choices_to={'status': 'published'}
+    )
+    text = models.CharField(max_length=200)
