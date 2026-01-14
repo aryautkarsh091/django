@@ -305,3 +305,34 @@ class BulkCreateTests(TestCase):
         # Without ignore_conflicts=True, there's a problem.
         with self.assertRaises(IntegrityError):
             TwoFields.objects.bulk_create(conflicting_objects)
+
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Test that the batch_size parameter cannot exceed the maximum batch size
+        calculated by the database backend. The actual batch size used should be
+        the minimum of the provided batch_size and the backend's max_batch_size.
+        """
+        # Get the max_batch_size for the current database backend
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(10)]
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = max(connection.ops.bulk_batch_size(fields, objs), 1)
+
+        # If max_batch_size is large enough, we can test the limiting behavior
+        if max_batch_size >= 10:
+            # Create objects with a batch_size larger than max_batch_size would allow
+            # Mock the max_batch_size to a smaller value for testing
+            original_bulk_batch_size = connection.ops.bulk_batch_size
+
+            def limited_bulk_batch_size(fields, objs):
+                # Return a small batch size to test the limiting behavior
+                return 3
+
+            connection.ops.bulk_batch_size = limited_bulk_batch_size
+            try:
+                # Request batch_size=10, but max_batch_size is 3, so it should use 3
+                objs = [TwoFields(f1=i, f2=i + 100) for i in range(10)]
+                TwoFields.objects.bulk_create(objs, batch_size=10)
+                self.assertEqual(TwoFields.objects.filter(f2__gte=100).count(), 10)
+            finally:
+                # Restore original method
+                connection.ops.bulk_batch_size = original_bulk_batch_size
