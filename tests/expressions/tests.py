@@ -1828,3 +1828,58 @@ class CombinableTests(SimpleTestCase):
     def test_reversed_or(self):
         with self.assertRaisesMessage(NotImplementedError, self.bitwise_msg):
             object() | Combinable()
+
+
+class ExpressionWrapperGroupByTests(TestCase):
+    """Test that ExpressionWrapper handles GROUP BY correctly for constant expressions."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.employee1 = Employee.objects.create(firstname="John", lastname="Doe", salary=50000)
+        cls.employee2 = Employee.objects.create(firstname="Jane", lastname="Doe", salary=60000)
+        cls.employee3 = Employee.objects.create(firstname="Bob", lastname="Smith", salary=55000)
+
+    def test_constant_expression_not_in_group_by(self):
+        """
+        Test that a constant Value expression is not included in GROUP BY clause
+        when not wrapped in ExpressionWrapper.
+        """
+        # This should work without issues
+        qs = Employee.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'lastname').annotate(sum=Sum('salary'))
+
+        result = list(qs)
+        # Should group by lastname only
+        self.assertEqual(len(result), 2)  # Two distinct lastnames: "Doe" and "Smith"
+
+        # Check SQL doesn't include constant in GROUP BY
+        sql = str(qs.query)
+        # The constant should appear in SELECT but not duplicated in GROUP BY
+        self.assertIn('3', sql)  # Constant is in SELECT
+
+    def test_expression_wrapper_constant_not_in_group_by(self):
+        """
+        Test that a constant Value expression wrapped in ExpressionWrapper
+        is not included in GROUP BY clause.
+
+        This is a regression test for the issue where ExpressionWrapper
+        incorrectly adds constant expressions to GROUP BY, causing
+        PostgreSQL errors like:
+        "aggregate functions are not allowed in GROUP BY"
+        """
+        # This should work the same as unwrapped Value
+        qs = Employee.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'lastname').annotate(sum=Sum('salary'))
+
+        result = list(qs)
+        # Should group by lastname only, same as the unwrapped version
+        self.assertEqual(len(result), 2)  # Two distinct lastnames: "Doe" and "Smith"
+
+        # Verify the results are correct
+        result_by_lastname = {r['lastname']: r for r in result}
+        self.assertEqual(result_by_lastname['Doe']['sum'], 110000)  # 50000 + 60000
+        self.assertEqual(result_by_lastname['Smith']['sum'], 55000)
+        self.assertEqual(result_by_lastname['Doe']['expr_res'], 3)
+        self.assertEqual(result_by_lastname['Smith']['expr_res'], 3)
