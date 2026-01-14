@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # Tracks whether the primary key was explicitly set (vs. generated from default).
+    # This is used to determine whether to attempt an UPDATE before INSERT.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -409,11 +412,24 @@ class Model(metaclass=ModelBase):
         opts = self._meta
         _setattr = setattr
         _DEFERRED = DEFERRED
+        pk_attname = opts.pk.attname if opts.pk else None
 
         pre_init.send(sender=cls, args=args, kwargs=kwargs)
 
         # Set up the storage for instance state
         self._state = ModelState()
+
+        # Check if pk is being explicitly set via args or kwargs
+        if pk_attname:
+            # Check if pk is in kwargs (by name, attname, or 'pk' alias)
+            if opts.pk.name in kwargs or pk_attname in kwargs or 'pk' in kwargs:
+                self._state.pk_explicitly_set = True
+            # Check if pk is in args (need to find its position)
+            elif args and not kwargs:
+                for i, field in enumerate(opts.concrete_fields):
+                    if i < len(args) and field.attname == pk_attname and args[i] is not _DEFERRED:
+                        self._state.pk_explicitly_set = True
+                        break
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -847,10 +863,12 @@ class Model(metaclass=ModelBase):
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default,
+        # but only if the pk was not explicitly set by the user.
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
