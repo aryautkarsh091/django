@@ -118,3 +118,54 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        trim_docstring() should handle docstrings where text starts
+        on the first line (not after a blank first line).
+        """
+        # Typical docstring format where text starts on first line
+        docstring = """test tests something.
+
+        This is more detail about the test.
+        """
+        expected = "test tests something.\n\nThis is more detail about the test."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """trim_docstring() should handle single-line docstrings."""
+        docstring = """Single line docstring."""
+        expected = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_first_line_with_indented_content(self):
+        """
+        trim_docstring() should properly handle docstrings with text on
+        the first line and indented content on subsequent lines.
+        """
+        docstring = """First line with text.
+        Second line indented.
+            Third line more indented.
+        Fourth line same as second.
+        """
+        expected = (
+            "First line with text.\n"
+            "Second line indented.\n"
+            "    Third line more indented.\n"
+            "Fourth line same as second."
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_parse_rst_with_docstring_first_line_not_empty(self):
+        """
+        parse_rst() should work correctly with docstrings where text starts
+        on the first line. This tests the fix for the docutils error:
+        'Error in "default-role" directive: no content permitted.'
+        """
+        # This is the exact scenario from the bug report
+        docstring = """test tests something.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error about "no content permitted"
+        result = parse_rst(trimmed, 'view', 'test_view')
+        self.assertIn('test tests something', result)
