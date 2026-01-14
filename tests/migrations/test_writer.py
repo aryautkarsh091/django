@@ -731,7 +731,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +750,47 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Nested classes should be serialized with their fully qualified name.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Test single level nesting
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass",
+                {"import migrations.test_writer"},
+            ),
+        )
+
+        # Test with model field subclass as inner class
+        class Outer:
+            class Inner(models.CharField):
+                pass
+
+        field = Outer.Inner(max_length=20)
+        string, imports = MigrationWriter.serialize(field)
+        # The field path should include the outer class
+        self.assertIn("Outer.Inner", string)
+
+    def test_serialize_inner_model_type(self):
+        """
+        A type used as a parameter (e.g., enum in EnumField) should be
+        serialized with its full qualified path including outer class.
+        """
+        class OuterModel:
+            class InnerType:
+                pass
+
+        self.assertSerializedResultEqual(
+            OuterModel.InnerType,
+            (
+                "migrations.test_writer.WriterTests.test_serialize_inner_model_type.<locals>.OuterModel.InnerType",
+                {"import migrations.test_writer"},
+            ),
+        )
