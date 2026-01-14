@@ -254,6 +254,57 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group(self):
+        """
+        call_command() should handle arguments from a required mutually
+        exclusive group.
+        """
+        out = StringIO()
+        # Test passing shop_id as kwarg
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_other_option(self):
+        """
+        call_command() should handle the other argument from a required
+        mutually exclusive group.
+        """
+        out = StringIO()
+        # Test passing shop_name as kwarg
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_option_string(self):
+        """
+        call_command() should work when passing options as strings.
+        """
+        out = StringIO()
+        # Test passing as string argument
+        management.call_command('mutually_exclusive', '--shop-id=2', stdout=out)
+        self.assertIn('shop_id=2', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_no_options(self):
+        """
+        call_command() should error when no options from required mutually
+        exclusive group are passed.
+        """
+        with self.assertRaisesMessage(
+            CommandError,
+            'Error: one of the arguments --shop-id --shop is required'
+        ):
+            management.call_command('mutually_exclusive', stdout=StringIO())
+
+    def test_call_command_with_required_mutually_exclusive_group_both_options(self):
+        """
+        When both options from a mutually exclusive group are passed as kwargs,
+        both are set (mutually exclusive enforcement is for command-line parsing).
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, shop_name='my_shop', stdout=out)
+        # Both options should be present in output
+        self.assertIn('shop_id=1', out.getvalue())
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
