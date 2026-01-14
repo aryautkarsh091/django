@@ -1071,6 +1071,45 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_result(self):
+        """
+        Regression test for #31329. The _cull method should handle cases where
+        the cache_key_culling_sql query returns no results (e.g., due to race
+        conditions or concurrent deletions).
+        """
+        # Mock the cache_key_culling_sql to return a query that gives no results
+        from django.core.cache.backends.db import DatabaseCache
+        from unittest.mock import patch
+
+        # Create a situation that could trigger the bug: a table with entries
+        # that trigger culling, but the culling SQL returns no results
+        cull_cache = caches['cull']
+
+        # First, populate cache to trigger culling
+        for i in range(35):
+            cull_cache.set('cull_test_%d' % i, 'value', 1000)
+
+        # Mock cursor.fetchone to return None for the culling query
+        original_execute = connection.cursor().__class__.execute
+        call_count = [0]
+
+        def mock_execute(self, sql, params=None):
+            result = original_execute(self, sql, params or [])
+            call_count[0] += 1
+            # After the cache_key_culling_sql is executed, make fetchone return None
+            if 'ORDER BY cache_key' in sql:
+                original_fetchone = self.fetchone
+                self.fetchone = lambda: None
+            return result
+
+        with patch.object(connection.cursor().__class__, 'execute', mock_execute):
+            # This should not raise 'NoneType' object is not subscriptable
+            try:
+                cull_cache.set('cull_test_final', 'value', 1000)
+            except TypeError as e:
+                if "'NoneType' object is not subscriptable" in str(e):
+                    self.fail("_cull method failed to handle None result from fetchone()")
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
