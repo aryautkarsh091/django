@@ -2912,3 +2912,32 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+    def test_empty_fields_list(self):
+        """model_to_dict() should return an empty dict when fields=[]."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # When fields is an empty list, no fields should be returned
+        data = model_to_dict(item, fields=[])
+        self.assertEqual(data, {})
+
+    def test_fields_none_vs_empty_list(self):
+        """Distinguish between fields=None (all fields) and fields=[] (no fields)."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # fields=None should return all editable fields
+        data_none = model_to_dict(item, fields=None)
+        self.assertIn('name', data_none)
+        self.assertIn('colours', data_none)
+        # fields=[] should return no fields
+        data_empty = model_to_dict(item, fields=[])
+        self.assertEqual(data_empty, {})
+
+    def test_exclude_empty_list(self):
+        """exclude=[] should exclude nothing (return all fields)."""
+        item = ColourfulItem.objects.create(name='Test Item')
+        # exclude=[] should be treated the same as exclude=None
+        data_no_exclude = model_to_dict(item, exclude=[])
+        self.assertIn('name', data_no_exclude)
+        self.assertIn('colours', data_no_exclude)
+        # Verify it's the same as not providing exclude
+        data_default = model_to_dict(item)
+        self.assertEqual(data_no_exclude, data_default)
