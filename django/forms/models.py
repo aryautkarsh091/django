@@ -43,14 +43,43 @@ def construct_instance(form, instance, fields=None, exclude=None):
                 or f.name not in cleaned_data:
             continue
         if fields is not None and f.name not in fields:
-            continue
+            # Skip fields not in the form's field list, unless they're in
+            # cleaned_data (e.g., added by clean() method). This allows
+            # cleaned_data to set values for fields not on the form.
+            if f.name not in form.fields:
+                # Field not in form's field list, but since it's in
+                # cleaned_data, we should process it if it doesn't use defaults.
+                if f.has_default():
+                    # Field has a default and is not on the form. Only use the
+                    # cleaned_data value if it's not empty.
+                    # Get the form field's empty values if available.
+                    # Since field is not in form.fields, we can't get widget info,
+                    # so we skip if cleaned_data value would be considered empty.
+                    from django.core.validators import EMPTY_VALUES
+                    if cleaned_data[f.name] in EMPTY_VALUES:
+                        continue
+                # else: Field doesn't have default or has non-empty value,
+                # so process it.
+            else:
+                # Field is in form.fields but not in Meta.fields - skip it
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+        # However, if cleaned_data has a value for the field (e.g., set by
+        # clean() method), use it even if it wasn't in POST data.
+        if f.has_default():
+            form_field = form.fields.get(f.name)
+            if form_field is not None:
+                value_omitted = form_field.widget.value_omitted_from_data(
+                    form.data, form.files, form.add_prefix(f.name)
+                )
+                # Only skip if value was omitted AND cleaned_data has empty value
+                if value_omitted and cleaned_data[f.name] in form_field.empty_values:
+                    continue
+            # If field is not in form.fields but is in cleaned_data with a
+            # value, use it - it may have been set in clean() method.
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):

@@ -704,6 +704,61 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        Test that values set in cleaned_data can override field defaults,
+        even when the field is not in the POST data.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                # Modify cleaned_data to set a non-default value for 'mode'
+                # even though it's not in the POST data
+                self.cleaned_data['mode'] = 'de'
+                return self.cleaned_data
+
+        # Submit form with only 'title', not 'mode'
+        mf1 = PubForm({'title': 'Test Article'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        # The mode should be 'de' (from cleaned_data), not 'di' (the default)
+        self.assertEqual(m1.mode, 'de')
+
+    def test_cleaned_data_overrides_default_with_excluded_field(self):
+        """
+        Test that cleaned_data can set values for fields not included in
+        the form fields list (e.g., derived from other fields).
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)
+
+            def clean(self):
+                # Set mode based on title, even though mode is not in fields
+                if 'delayed' in self.cleaned_data.get('title', '').lower():
+                    self.cleaned_data['mode'] = 'de'
+                else:
+                    self.cleaned_data['mode'] = 'di'
+                return self.cleaned_data
+
+        # Test with 'delayed' in title
+        mf1 = PubForm({'title': 'Delayed Article'})
+        self.assertEqual(mf1.errors, {})
+        m1 = mf1.save(commit=False)
+        self.assertEqual(m1.mode, 'de')
+
+        # Test without 'delayed' in title
+        mf2 = PubForm({'title': 'Direct Article'})
+        self.assertEqual(mf2.errors, {})
+        m2 = mf2.save(commit=False)
+        self.assertEqual(m2.mode, 'di')
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
