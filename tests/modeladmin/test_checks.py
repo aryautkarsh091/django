@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 
 from .models import (
     Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    ValidationTestModelWithInstanceOnlyField,
 )
 
 
@@ -508,6 +509,50 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_valid_case_with_instance_only_field(self):
+        """
+        Regression test for #30487. Fields that raise AttributeError when
+        accessed on the model class (not instance) should still be valid if
+        they can be retrieved via _meta.get_field(). This simulates fields
+        like django-positions' PositionField.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'position')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModelWithInstanceOnlyField)
+
+    def test_invalid_field_with_instance_only_descriptor(self):
+        """
+        Regression test for #30487. If hasattr(model, field) returns False
+        and get_field() also raises FieldDoesNotExist, then we should still
+        report an error.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'nonexistent')
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModelWithInstanceOnlyField,
+            "The value of 'list_display[1]' refers to 'nonexistent', "
+            "which is not a callable, an attribute of 'TestModelAdmin', "
+            "or an attribute or method on 'modeladmin.ValidationTestModelWithInstanceOnlyField'.",
+            'admin.E108'
+        )
+
+    def test_m2m_field_from_get_field(self):
+        """
+        Regression test for #30487. ManyToManyFields should still raise E109
+        even when they can only be retrieved via _meta.get_field() and not
+        via hasattr().
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'users')
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModelWithInstanceOnlyField,
+            "The value of 'list_display[1]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

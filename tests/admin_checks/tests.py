@@ -10,7 +10,8 @@ from django.core import checks
 from django.test import SimpleTestCase, override_settings
 
 from .models import (
-    Album, Author, Book, City, Influence, Song, State, TwoAlbumFKAndAnE,
+    Album, Author, Book, City, FieldDescriptorModel, Influence, Song, State,
+    TwoAlbumFKAndAnE,
 )
 
 

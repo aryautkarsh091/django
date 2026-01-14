@@ -64,3 +64,42 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that mimics fields accessible only via instance
+    (like django-positions' PositionField). Raises AttributeError when
+    accessed on the model class rather than an instance.
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # Accessed on the class, not an instance
+            raise AttributeError("This field is only accessible via an instance")
+        return getattr(instance, self.name, None)
+
+    def __set_name__(self, owner, name):
+        self.name = f'_{name}'
+
+
+class PositionField(models.IntegerField):
+    """
+    Custom field that simulates django-positions PositionField behavior.
+    The field's descriptor raises AttributeError when accessed on the model
+    class (not instance), which causes hasattr(model, field_name) to return False.
+    """
+    descriptor_class = InstanceOnlyDescriptor
+
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the field descriptor with one that raises AttributeError on class access
+        setattr(cls, self.name, self.descriptor_class())
+
+
+class FieldDescriptorModel(models.Model):
+    """
+    Model to test fields that are accessible only via instance.
+    """
+    name = models.CharField(max_length=100)
+    # This simulates a field like PositionField from django-positions
+    special_field = PositionField(default=0)

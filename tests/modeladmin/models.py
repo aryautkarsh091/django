@@ -52,3 +52,47 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that mimics fields accessible only via instance
+    (like django-positions' PositionField). Raises AttributeError when
+    accessed on the model class rather than an instance.
+    """
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # Accessed on the class, not an instance
+            raise AttributeError("This field is only accessible via an instance")
+        # Return the actual field value stored in the instance __dict__
+        return instance.__dict__.get(self.field_name, self.field.get_default())
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field_name] = value
+
+
+class PositionField(models.IntegerField):
+    """
+    Custom field that simulates django-positions PositionField behavior.
+    The field's descriptor raises AttributeError when accessed on the model
+    class (not instance), which causes hasattr(model, field_name) to return False.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the field descriptor with one that raises AttributeError on class access
+        descriptor = InstanceOnlyDescriptor()
+        descriptor.field_name = name
+        descriptor.field = self
+        setattr(cls, name, descriptor)
+
+
+class ValidationTestModelWithInstanceOnlyField(models.Model):
+    """
+    Model to test fields that are accessible only via instance.
+    This reproduces the issue with django-positions PositionField.
+    """
+    name = models.CharField(max_length=100)
+    # This simulates a field like PositionField from django-positions
+    # hasattr(Model, 'position') returns False, but Model._meta.get_field('position') works
+    position = PositionField(default=0)
+    users = models.ManyToManyField(User)
