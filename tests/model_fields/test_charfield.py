@@ -43,6 +43,28 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_textchoices_enum_str_value(self):
+        """
+        When a TextField/CharField is assigned a TextChoices value,
+        str() should return the value, not the enum representation.
+        This ensures consistent behavior between newly created and
+        retrieved instances when rendering in templates or APIs.
+        """
+        class MyChoice(models.TextChoices):
+            FIRST = "first", "The first choice"
+            SECOND = "second", "The second choice"
+
+        # Newly created instance should return value not enum name
+        p = Post.objects.create(title=MyChoice.FIRST, body="test")
+        self.assertEqual(str(p.title), "first")
+        self.assertNotEqual(str(p.title), "MyChoice.FIRST")
+        self.assertIsInstance(str(p.title), str)
+
+        # Retrieved instance should also return the value
+        p.refresh_from_db()
+        self.assertEqual(str(p.title), "first")
+        self.assertIsInstance(p.title, str)
+
 
 class ValidationTests(SimpleTestCase):
 

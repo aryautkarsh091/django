@@ -137,6 +137,29 @@ class IntegerFieldTests(TestCase):
         instance = self.model.objects.get(value='10')
         self.assertEqual(instance.value, 10)
 
+    def test_integerchoices_enum_str_value(self):
+        """
+        When an IntegerField is assigned an IntegerChoices value,
+        str() should return the value, not the enum representation.
+        This ensures consistent behavior between newly created and
+        retrieved instances when rendering in templates or APIs.
+        """
+        class MyChoice(models.IntegerChoices):
+            FIRST = 1, "The first choice"
+            SECOND = 2, "The second choice"
+
+        # Newly created instance should return value not enum name
+        instance = self.model(value=MyChoice.FIRST)
+        self.assertEqual(str(instance.value), "1")
+        self.assertNotEqual(str(instance.value), "MyChoice.FIRST")
+        self.assertIsInstance(str(instance.value), str)
+
+        # After save and retrieve, value should still be correct
+        instance.save()
+        instance = self.model.objects.get(value=1)
+        self.assertEqual(str(instance.value), "1")
+        self.assertIsInstance(instance.value, int)
+
     def test_invalid_value(self):
         tests = [
             (TypeError, ()),

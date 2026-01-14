@@ -80,6 +80,11 @@ class ChoicesTests(SimpleTestCase):
         self.assertIn(1, Suit)
         self.assertNotIn(0, Suit)
 
+    def test_integerchoices_str_value(self):
+        self.assertEqual(str(Suit.DIAMOND), '1')
+        self.assertIsInstance(str(Suit.DIAMOND), str)
+        self.assertNotEqual(str(Suit.DIAMOND), 'Suit.DIAMOND')
+
     def test_textchoices(self):
         self.assertEqual(YearInSchool.choices, [
             ('FR', 'Freshman'), ('SO', 'Sophomore'), ('JR', 'Junior'), ('SR', 'Senior'), ('GR', 'Graduate'),
@@ -120,6 +125,11 @@ class ChoicesTests(SimpleTestCase):
         self.assertIn(YearInSchool.FRESHMAN, YearInSchool)
         self.assertIn('FR', YearInSchool)
         self.assertNotIn('XX', YearInSchool)
+
+    def test_textchoices_str_value(self):
+        self.assertEqual(str(YearInSchool.FRESHMAN), 'FR')
+        self.assertIsInstance(str(YearInSchool.FRESHMAN), str)
+        self.assertNotEqual(str(YearInSchool.FRESHMAN), 'YearInSchool.FRESHMAN')
 
     def test_textchoices_blank_value(self):
         class BlankStr(models.TextChoices):
