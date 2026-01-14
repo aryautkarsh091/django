@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, Node, NodeData, OrderedByFArticle,
+    Reference,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,60 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_attname(self):
+        """
+        Ordering by a self-referencing foreign key's attname (_id suffix)
+        should not trigger the related model's default ordering and should
+        not create an unnecessary extra join (#XXXXX).
+        """
+        # Create nodes with a self-referencing structure
+        root = Node.objects.create(name='root', parent=None)
+        child1 = Node.objects.create(name='child1', parent=root)
+        child2 = Node.objects.create(name='child2', parent=root)
+
+        # Create data pointing to nodes
+        data1 = NodeData.objects.create(node=child1, value=1)
+        data2 = NodeData.objects.create(node=child2, value=2)
+        data3 = NodeData.objects.create(node=root, value=3)
+
+        # Order by node__parent_id should:
+        # 1. Order ascending (not descending from Node's default ordering)
+        # 2. Not create an extra join to the Node table
+        qs = NodeData.objects.filter(value__in=[1, 2, 3]).order_by('node__parent_id')
+
+        # Check the SQL - should have only one JOIN, not two
+        sql = str(qs.query)
+        join_count = sql.upper().count('JOIN')
+        self.assertEqual(
+            join_count, 1,
+            f"Expected 1 JOIN but found {join_count}. SQL: {sql}"
+        )
+
+        # Check ordering - should be ascending by node__parent_id
+        # data3's node has parent=None (NULL), should come first
+        # data1 and data2's nodes have parent=root (same parent_id)
+        result = list(qs)
+        self.assertEqual(result[0], data3)  # NULL parent_id comes first
+        self.assertIn(result[1], [data1, data2])
+        self.assertIn(result[2], [data1, data2])
+
+        # Verify the ORDER BY clause is ascending (ASC)
+        self.assertIn('ASC', sql.upper())
+
+        # Test with explicit descending order
+        qs_desc = NodeData.objects.filter(value__in=[1, 2, 3]).order_by('-node__parent_id')
+        sql_desc = str(qs_desc.query)
+
+        # Should still have only one JOIN
+        join_count_desc = sql_desc.upper().count('JOIN')
+        self.assertEqual(
+            join_count_desc, 1,
+            f"Expected 1 JOIN but found {join_count_desc}. SQL: {sql_desc}"
+        )
+
+        # Check ordering - should be descending by node__parent_id
+        result_desc = list(qs_desc)
+        self.assertIn(result_desc[0], [data1, data2])  # parent_id present
+        self.assertIn(result_desc[1], [data1, data2])
+        self.assertEqual(result_desc[2], data3)  # NULL parent_id comes last

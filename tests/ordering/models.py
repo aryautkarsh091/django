@@ -59,3 +59,18 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class Node(models.Model):
+    """Model with self-referencing foreign key for testing ordering by _id."""
+    parent = models.ForeignKey('self', models.CASCADE, null=True)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('-id',)
+
+
+class NodeData(models.Model):
+    """Model that references Node to test ordering by relation's _id field."""
+    node = models.ForeignKey(Node, models.CASCADE)
+    value = models.IntegerField()
