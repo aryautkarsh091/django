@@ -1,8 +1,10 @@
+import datetime
 import uuid
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from django.utils.duration import duration_microseconds
 from django.utils.encoding import force_str
 
@@ -314,6 +316,17 @@ class DatabaseOperations(BaseDatabaseOperations):
         if value is not None:
             value = uuid.UUID(value)
         return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL returns an integer (microseconds) for DurationField columns,
+            # but a decimal for duration expressions.
+            if isinstance(value, int):
+                return datetime.timedelta(0, 0, value)
+            else:
+                # MySQL duration expressions return a timedelta-like string
+                # Parse it using parse_duration
+                return parse_duration(str(value))
 
     def binary_placeholder_sql(self, value):
         return '_binary %s' if value is not None and not hasattr(value, 'as_sql') else '%s'

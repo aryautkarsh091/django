@@ -10,7 +10,7 @@ from django.db import DatabaseError, NotSupportedError, models
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.db.models.expressions import Col
 from django.utils import timezone
-from django.utils.dateparse import parse_date, parse_datetime, parse_time
+from django.utils.dateparse import parse_date, parse_datetime, parse_duration, parse_time
 from django.utils.duration import duration_microseconds
 from django.utils.functional import cached_property
 
@@ -320,6 +320,16 @@ class DatabaseOperations(BaseDatabaseOperations):
 
     def convert_booleanfield_value(self, value, expression, connection):
         return bool(value) if value in (1, 0) else value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # SQLite returns an integer (microseconds) for DurationField columns,
+            # but a string for duration expressions.
+            if isinstance(value, int):
+                return datetime.timedelta(0, 0, value)
+            else:
+                # value is a string like "X days, H:M:S" or "H:M:S"
+                return parse_duration(str(value))
 
     def bulk_insert_sql(self, fields, placeholder_rows):
         return " UNION ALL ".join(

@@ -1629,6 +1629,18 @@ class FTimeDeltaTests(TestCase):
         )
         self.assertQuerysetEqual(more_than_4_days, ['e3', 'e4', 'e5'], lambda e: e.name)
 
+    def test_duration_only_expressions(self):
+        """Test duration-only expressions (regression test for #XXXXX)."""
+        # Test that duration-only expressions work correctly on backends
+        # without native duration support (SQLite, MySQL)
+        delta = datetime.timedelta(days=1)
+        experiments = list(Experiment.objects.annotate(
+            new_duration=F('estimated_time') + delta
+        ))
+        for e in experiments:
+            expected = e.estimated_time + delta
+            self.assertEqual(e.new_duration, expected)
+
     def test_negative_timedelta_update(self):
         # subtract 30 seconds, 30 minutes, 2 hours and 2 days
         experiments = Experiment.objects.filter(name='e0').annotate(
