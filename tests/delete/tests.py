@@ -439,6 +439,29 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_instance_set_pk_to_none(self):
+        """
+        Test that deleting an instance with no dependencies clears the primary key.
+        This tests the fast delete optimization path at deletion.py lines 274-281.
+
+        Regression test for issue where delete() on instances of models without
+        any dependencies doesn't clear PKs.
+        """
+        # Create an instance with no dependencies
+        # Base has a DO_NOTHING relation which doesn't prevent fast delete
+        obj = Base.objects.create()
+        pk_before = obj.pk
+        self.assertIsNotNone(pk_before)
+
+        # Delete it - should use the fast delete optimization path
+        # since it's a single instance with only DO_NOTHING dependencies
+        deleted_count, deleted_dict = obj.delete()
+
+        # PK should be set to None after deletion
+        self.assertIsNone(obj.pk)
+        self.assertEqual(deleted_count, 1)
+        self.assertEqual(deleted_dict, {'delete.Base': 1})
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
