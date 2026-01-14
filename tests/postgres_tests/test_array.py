@@ -1130,3 +1130,19 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_array_does_not_pollute_attrs(self):
+        """
+        Test that CheckboxInput widgets in a SplitArrayWidget don't pollute
+        the attrs dict across iterations, causing all checkboxes after the
+        first True value to be checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=4)
+        context = widget.get_context('name', [True, False, False, True], attrs={'id': 'foo'})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify that only the first and last checkboxes are checked
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertNotIn('checked', subwidgets[2]['attrs'])
+        self.assertEqual(subwidgets[3]['attrs'].get('checked'), True)
