@@ -893,6 +893,44 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_with_lookups_on_related_fields(self):
+        """
+        Ordering should allow valid lookups like __isnull on related fields.
+        """
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        # Should not raise models.E015 error
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_invalid_lookup_still_errors(self):
+        """
+        Ordering should still raise E015 for invalid/nonexistent lookups.
+        """
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Stock(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+            class Meta:
+                # 'nonexistent' is not a valid lookup
+                ordering = ('product__name__nonexistent',)
+
+        errors = Stock.check()
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0].id, 'models.E015')
+        self.assertIn('product__name__nonexistent', errors[0].msg)
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
