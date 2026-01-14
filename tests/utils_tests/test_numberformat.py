@@ -94,11 +94,19 @@ class TestNumberFormat(SimpleTestCase):
             ('1e-10', 8, '0.00000000'),
             ('1e-11', 8, '0.00000000'),
             ('1' + ('0' * 300), 3, '1.000e+300'),
-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
+            ('0.{}1234'.format('0' * 299), 3, '0.000'),
         ]
         for value, decimal_pos, expected_value in tests:
             with self.subTest(value=value):
                 self.assertEqual(nformat(Decimal(value), '.', decimal_pos), expected_value)
+        # Test that extremely small numbers return zeros when decimal_pos is specified.
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-201'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('9e-999'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=5), '0.00000')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=0), '-0')
 
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):
