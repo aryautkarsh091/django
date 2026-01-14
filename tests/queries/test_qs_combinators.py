@@ -228,3 +228,40 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Test that creating a derived queryset from a union with ordering
+        doesn't corrupt the original union queryset.
+        Regression test for #29692.
+        """
+        # Use ReservedName model which has an 'order' field
+        ReservedName.objects.create(name='name1', order=1)
+        ReservedName.objects.create(name='name2', order=2)
+        ReservedName.objects.create(name='name7', order=7)
+        ReservedName.objects.create(name='name8', order=8)
+
+        # Create a union queryset with ordering by 'order' field
+        qs = (
+            ReservedName.objects.filter(pk__in=[1, 2])
+            .union(ReservedName.objects.filter(pk__in=[3, 4]))
+            .order_by('order')
+        )
+
+        # First, evaluate the original queryset to ensure it works
+        original_result = list(qs)
+        self.assertEqual(len(original_result), 4)
+
+        # Create a derived queryset that changes the select list
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        list(derived_qs)  # Evaluate the derived queryset
+
+        # Clear the result cache to force re-evaluation
+        qs._result_cache = None
+
+        # The original queryset should still work correctly without raising
+        # "ORDER BY position X is not in select list" error
+        # This is the key test - re-evaluating after the derived queryset
+        second_result = list(qs)
+        self.assertEqual(len(second_result), 4)
+        self.assertEqual(original_result, second_result)

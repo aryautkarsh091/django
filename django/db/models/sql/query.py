@@ -328,6 +328,9 @@ class Query(BaseExpression):
             obj.subq_aliases = self.subq_aliases.copy()
         obj.used_aliases = self.used_aliases.copy()
         obj._filtered_relations = self._filtered_relations.copy()
+        # Clone combined queries to avoid mutations to the original query.
+        if self.combinator:
+            obj.combined_queries = tuple(q.clone() for q in self.combined_queries)
         # Clear the cached_property
         try:
             del obj.base_table
