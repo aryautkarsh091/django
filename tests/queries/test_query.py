@@ -11,7 +11,10 @@ from django.db.models.sql.where import OR
 from django.test import SimpleTestCase
 from django.test.utils import register_lookup
 
-from .models import Author, Item, ObjectC, Ranking
+from .models import (
+    Author, Item, ModelWithFilterableAttribute, ObjectC, Ranking,
+    RelatedModelWithFilterableFK,
+)
 
 
 class TestQuery(SimpleTestCase):
@@ -150,3 +153,18 @@ class TestQuery(SimpleTestCase):
         msg = 'Cannot filter against a non-conditional expression.'
         with self.assertRaisesMessage(TypeError, msg):
             query.build_where(Func(output_field=CharField()))
+
+    def test_model_instance_with_filterable_attribute(self):
+        """
+        Test that model instances with a 'filterable' field can be used in
+        filters without raising NotSupportedError (#31680).
+        """
+        query = Query(RelatedModelWithFilterableFK)
+        # This should not raise NotSupportedError even though the model
+        # has a filterable attribute set to False
+        filterable_instance = ModelWithFilterableAttribute(
+            label='test', filterable=False
+        )
+        # Build a where clause using the model instance - this should work
+        where = query.build_where(Q(relation=filterable_instance))
+        self.assertEqual(len(where.children), 1)
