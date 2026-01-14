@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, CustomChoiceDisplay, Foo, RenamedField, VerboseNameField,
+    Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -185,6 +185,16 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertEqual(WhizIterEmpty(c="b").c, "b")      # Invalid value
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
+
+    def test_overriding_FIELD_display(self):
+        """
+        User-defined get_FIELD_display() methods should not be overridden by
+        the auto-generated ones.
+        """
+        obj = CustomChoiceDisplay(choice_field='foo', other_field=1)
+        # These should return the custom display values, not the choice labels
+        self.assertEqual(obj.get_choice_field_display(), 'custom_display')
+        self.assertEqual(obj.get_other_field_display(), 'custom_other')
 
 
 class GetChoicesTests(SimpleTestCase):

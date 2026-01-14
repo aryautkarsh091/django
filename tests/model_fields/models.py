@@ -76,6 +76,22 @@ class Choiceful(models.Model):
     empty_choices_text = models.TextField(choices=())
 
 
+class CustomChoiceDisplay(models.Model):
+    """
+    Model with custom get_FIELD_display() methods to test that they can be overridden.
+    """
+    choice_field = models.CharField(max_length=10, choices=[('foo', 'Foo'), ('bar', 'Bar')])
+    other_field = models.IntegerField(choices=[(1, 'One'), (2, 'Two')])
+
+    def get_choice_field_display(self):
+        """Custom display method that should not be overridden."""
+        return "custom_display"
+
+    def get_other_field_display(self):
+        """Another custom display method."""
+        return "custom_other"
+
+
 class BigD(models.Model):
     d = models.DecimalField(max_digits=32, decimal_places=30)
 
