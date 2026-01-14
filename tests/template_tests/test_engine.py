@@ -21,6 +21,41 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Test that render_to_string honors the engine's autoescape setting.
+        """
+        engine_with_autoescape = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        engine_without_autoescape = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+
+        context = {'content': '<div>Test</div>'}
+
+        # With autoescape=True, HTML should be escaped
+        result_with_autoescape = engine_with_autoescape.render_to_string(
+            'test_autoescape.html', context
+        )
+        self.assertEqual(result_with_autoescape, '&lt;div&gt;Test&lt;/div&gt;\n')
+
+        # With autoescape=False, HTML should not be escaped
+        result_without_autoescape = engine_without_autoescape.render_to_string(
+            'test_autoescape.html', context
+        )
+        self.assertEqual(result_without_autoescape, '<div>Test</div>\n')
+
+    def test_autoescape_with_existing_context(self):
+        """
+        Test that render_to_string with an existing Context object
+        preserves the Context's autoescape setting.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        context_data = {'content': '<div>Test</div>'}
+
+        # Pass an existing Context with autoescape=False
+        # Should respect the Context's setting, not the engine's
+        context = Context(context_data, autoescape=False)
+        result = engine.render_to_string('test_autoescape.html', context)
+        self.assertEqual(result, '<div>Test</div>\n')
+
 
 class GetDefaultTests(SimpleTestCase):
 
