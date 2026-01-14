@@ -1022,21 +1022,14 @@ class Query(BaseExpression):
                 not self.distinct_fields and
                 not self.select_for_update):
             clone.clear_ordering(True)
+        # Outer query's aliases are considered external.
+        clone.external_aliases.update(query.alias_map)
         clone.where.resolve_expression(query, *args, **kwargs)
         for key, value in clone.annotations.items():
             resolved = value.resolve_expression(query, *args, **kwargs)
             if hasattr(resolved, 'external_aliases'):
                 resolved.external_aliases.update(clone.alias_map)
             clone.annotations[key] = resolved
-        # Outer query's aliases are considered external.
-        clone.external_aliases.update(
-            alias for alias, table in query.alias_map.items()
-            if (
-                isinstance(table, Join) and table.join_field.related_model._meta.db_table != alias
-            ) or (
-                isinstance(table, BaseTable) and table.table_name != table.table_alias
-            )
-        )
         return clone
 
     def as_sql(self, compiler, connection):

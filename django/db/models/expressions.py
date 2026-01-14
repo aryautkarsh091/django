@@ -567,6 +567,11 @@ class OuterRef(F):
                            summarize=False, for_save=False, simple_col=False):
         if isinstance(self.name, self.__class__):
             return self.name
+        # When used in a subquery WHERE clause, immediately resolve to a Col.
+        # This is necessary because WHERE clause resolution only happens once.
+        if query is not None and query.external_aliases:
+            resolved_outer_ref = ResolvedOuterRef(self.name)
+            return resolved_outer_ref.resolve_expression(query, allow_joins, reuse, summarize, for_save, simple_col)
         return ResolvedOuterRef(self.name)
 
 
