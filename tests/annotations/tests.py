@@ -619,3 +619,75 @@ class NonAggregateAnnotationTestCase(TestCase):
             total_books=Subquery(long_books_qs, output_field=IntegerField()),
         ).values('name')
         self.assertCountEqual(publisher_books_qs, [{'name': 'Sams'}, {'name': 'Morgan Kaufmann'}])
+
+    def test_annotation_filter_with_simplelazyobject(self):
+        """
+        SimpleLazyObject should work in filters with nested subquery annotations.
+        Regression test for ticket where SimpleLazyObject failed with
+        "int() argument must be a string, a bytes-like object or a number, not 'SimpleLazyObject'"
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a nested subquery that returns an author ID
+        author_subquery = Author.objects.filter(
+            age__gt=30
+        ).values('pk')[:1]
+
+        # Use SimpleLazyObject to wrap an Author instance
+        lazy_author = SimpleLazyObject(lambda: self.a1)
+
+        # This should work without raising TypeError
+        qs = Book.objects.annotate(
+            first_author=Subquery(author_subquery)
+        ).filter(contact=lazy_author)
+
+        # Should execute without error
+        list(qs)
+
+    def test_nested_subquery_annotation_with_simplelazyobject(self):
+        """
+        SimpleLazyObject should work with nested subquery annotations.
+        Regression test for the exact scenario described in the ticket.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a nested subquery annotation similar to the bug report
+        # This simulates the pattern: B -> C where C has an owner field
+        author_owner_subquery = (
+            Book.objects.filter(contact=OuterRef("pk"))
+            .annotate(book_author=Subquery(
+                Author.objects.filter(book__contact=OuterRef(OuterRef("pk")))
+                .values("pk")[:1]
+            ))
+            .values("book_author")[:1]
+        )
+
+        # Use SimpleLazyObject to wrap an Author's pk (not the Author instance)
+        # In the ticket, the SimpleLazyObject wraps User.objects.create_user()
+        # which returns a User instance that Django needs to convert to its pk
+        lazy_author_pk = SimpleLazyObject(lambda: self.a1.pk)
+
+        # This should work without raising TypeError about SimpleLazyObject
+        qs = Author.objects.annotate(
+            owner_author=Subquery(author_owner_subquery)
+        ).filter(owner_author=lazy_author_pk)
+
+        # Should execute without error
+        list(qs)
+
+    def test_simplelazyobject_with_model_instance(self):
+        """
+        SimpleLazyObject wrapping a model instance should be properly converted
+        to the instance's pk when used in a filter.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a SimpleLazyObject that wraps a model instance
+        lazy_author = SimpleLazyObject(lambda: self.a1)
+
+        # When filtering by a ForeignKey field, Django should extract the pk
+        # from the Author instance wrapped in SimpleLazyObject
+        qs = Book.objects.filter(contact=lazy_author)
+
+        # This should work - Django extracts pk from model instances
+        list(qs)
