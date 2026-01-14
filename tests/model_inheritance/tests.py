@@ -522,3 +522,81 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTests(TestCase):
+    """
+    Test that resetting the primary key to None on child models creates a new
+    object instead of updating the existing one.
+    """
+    def test_reset_pk_on_child_model_creates_new_object(self):
+        """
+        Resetting the primary key to None on a child model should create a new
+        object when saved, not update the existing one.
+        """
+        # Create an initial object
+        restaurant = Restaurant.objects.create(
+            name="Original Restaurant",
+            address="123 Main St",
+            serves_hot_dogs=True,
+            serves_pizza=False,
+            rating=5,
+        )
+        original_pk = restaurant.pk
+
+        # Get the restaurant and reset its primary key
+        restaurant_copy = Restaurant.objects.get(pk=original_pk)
+        restaurant_copy.pk = None
+        restaurant_copy.name = "New Restaurant"
+        restaurant_copy.save()
+
+        # The original restaurant should still exist with its original values
+        original_restaurant = Restaurant.objects.get(pk=original_pk)
+        self.assertEqual(original_restaurant.name, "Original Restaurant")
+        self.assertEqual(original_restaurant.rating, 5)
+
+        # The new restaurant should have a different pk
+        self.assertIsNotNone(restaurant_copy.pk)
+        self.assertNotEqual(restaurant_copy.pk, original_pk)
+        self.assertEqual(restaurant_copy.name, "New Restaurant")
+
+        # Both restaurants should exist in the database
+        self.assertEqual(Restaurant.objects.count(), 2)
+        self.assertEqual(Place.objects.count(), 2)
+
+    def test_reset_pk_on_multilevel_inheritance(self):
+        """
+        Resetting the primary key on a model with multiple levels of
+        inheritance should create a new object at all levels.
+        """
+        # Create an initial Italian restaurant
+        italian = ItalianRestaurant.objects.create(
+            name="Original Italian",
+            address="456 Oak St",
+            serves_hot_dogs=False,
+            serves_pizza=True,
+            serves_gnocchi=True,
+            rating=4,
+        )
+        original_pk = italian.pk
+
+        # Reset the primary key and save
+        italian_copy = ItalianRestaurant.objects.get(pk=original_pk)
+        italian_copy.pk = None
+        italian_copy.name = "New Italian"
+        italian_copy.save()
+
+        # The original Italian restaurant should still exist
+        original_italian = ItalianRestaurant.objects.get(pk=original_pk)
+        self.assertEqual(original_italian.name, "Original Italian")
+        self.assertTrue(original_italian.serves_gnocchi)
+
+        # The new Italian restaurant should have a different pk
+        self.assertIsNotNone(italian_copy.pk)
+        self.assertNotEqual(italian_copy.pk, original_pk)
+        self.assertEqual(italian_copy.name, "New Italian")
+
+        # Both Italian restaurants should exist
+        self.assertEqual(ItalianRestaurant.objects.count(), 2)
+        self.assertEqual(Restaurant.objects.count(), 2)
+        self.assertEqual(Place.objects.count(), 2)
