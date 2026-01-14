@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -310,9 +310,27 @@ class Collector:
                     )
 
             # fast deletes
+            # Group fast deletes by model to combine queries with OR conditions
+            fast_delete_groups = defaultdict(list)
             for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+                fast_delete_groups[qs.model].append(qs)
+
+            # Execute combined fast deletes
+            for model, querysets in fast_delete_groups.items():
+                if len(querysets) == 1:
+                    # Single queryset, execute directly
+                    count = querysets[0]._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple querysets for same model, combine with OR
+                    # Create a combined queryset by cloning conditions
+                    combined_qs = model._base_manager.using(self.using).none()
+                    for qs in querysets:
+                        combined_qs = combined_qs | qs
+
+                    # Execute the combined delete
+                    count = combined_qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():

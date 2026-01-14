@@ -147,3 +147,25 @@ class SecondReferrer(models.Model):
     other_referrer = models.ForeignKey(
         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
     )
+
+
+class MultiFK(models.Model):
+    """Model with multiple foreign keys to the same model for testing combined fast deletes."""
+    fk1 = models.ForeignKey(R, models.CASCADE, null=True, related_name='multifk_fk1_set')
+    fk2 = models.ForeignKey(R, models.CASCADE, null=True, related_name='multifk_fk2_set')
+
+
+class Person(models.Model):
+    """Model with self-referential M2M for testing combined fast deletes."""
+    friends = models.ManyToManyField('self')
+
+
+class SimpleModel(models.Model):
+    """Simple model with no relationships for testing."""
+    name = models.CharField(max_length=50)
+
+
+class Entry(models.Model):
+    """Model with multiple FKs to the same model for testing combined fast deletes."""
+    created_by = models.ForeignKey(SimpleModel, models.CASCADE, related_name='created_entries')
+    updated_by = models.ForeignKey(SimpleModel, models.CASCADE, related_name='updated_entries')
