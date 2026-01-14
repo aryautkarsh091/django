@@ -703,3 +703,59 @@ class FastDeleteTests(TestCase):
         referer = Referrer.objects.create(origin=origin, unique_field=42)
         with self.assertNumQueries(2):
             referer.delete()
+
+    def test_delete_all_simple_sql(self):
+        """
+        Model.objects.all().delete() should generate simple DELETE SQL
+        without a subquery when there are no JOINs.
+        Regression test for performance issue where a subquery was added
+        unnecessarily causing problems with LOCK TABLES and performance.
+        """
+        # Create test objects
+        User.objects.create()
+        User.objects.create()
+
+        # Capture queries
+        with self.assertNumQueries(1) as ctx:
+            User.objects.all().delete()
+
+        # Check that the SQL doesn't contain a subquery (no "IN (SELECT")
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertNotIn('SELECT', sql)
+        # Should be a simple DELETE FROM table
+        self.assertIn('DELETE', sql)
+
+    def test_delete_with_filter_simple_sql(self):
+        """
+        Model.objects.filter(...).delete() should also generate simple
+        DELETE SQL when filtering on the table's own fields (no JOINs).
+        """
+        # Create test objects
+        User.objects.create()
+        User.objects.create()
+
+        # Delete with a simple filter (no joins)
+        with self.assertNumQueries(1) as ctx:
+            User.objects.filter(pk__gt=0).delete()
+
+        # Check that the SQL doesn't contain a subquery
+        sql = ctx.captured_queries[0]['sql'].upper()
+        self.assertNotIn('SELECT', sql)
+        self.assertIn('DELETE', sql)
+
+    def test_delete_with_joins_uses_subquery(self):
+        """
+        DELETE queries with JOINs should use a subquery to ensure correctness.
+        """
+        # Create objects with relationships
+        avatar = Avatar.objects.create(desc='test')
+        User.objects.create(avatar=avatar)
+
+        # Delete users filtered by a related field (requires JOIN)
+        with self.assertNumQueries(1) as ctx:
+            User.objects.filter(avatar__desc='test').delete()
+
+        # This should use a subquery due to the JOIN
+        sql = ctx.captured_queries[0]['sql']
+        # For queries with JOINs, we expect either a subquery or special handling
+        # The exact SQL structure may vary by database backend

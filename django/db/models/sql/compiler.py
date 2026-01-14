@@ -1405,11 +1405,10 @@ class SQLInsertCompiler(SQLCompiler):
 
 
 class SQLDeleteCompiler(SQLCompiler):
-    @cached_property
-    def single_alias(self):
-        return sum(self.query.alias_refcount[t] > 0 for t in self.query.alias_map) == 1
-
     def _as_sql(self, query):
+        # Ensure alias_map is set up
+        if not query.alias_map:
+            query.get_initial_alias()
         result = [
             'DELETE FROM %s' % self.quote_name_unless_alias(query.base_table)
         ]
@@ -1423,8 +1422,23 @@ class SQLDeleteCompiler(SQLCompiler):
         Create the SQL for this query. Return the SQL string and list of
         parameters.
         """
-        if self.single_alias:
+        # Ensure the alias_map is set up
+        if not self.query.alias_map:
+            self.query.get_initial_alias()
+
+        # Check if the query has any joins. If it doesn't, we can use a simple
+        # DELETE statement. Otherwise, we need to use a subquery to ensure
+        # correctness when JOINs are involved.
+        has_joins = any(
+            self.query.alias_refcount.get(alias, 0) > 0 and
+            self.query.alias_map[alias].join_type is not None
+            for alias in self.query.alias_map
+        )
+
+        if not has_joins:
             return self._as_sql(self.query)
+
+        # Use a subquery for DELETE when there are JOINs
         innerq = self.query.clone()
         innerq.__class__ = Query
         innerq.clear_select_clause()
