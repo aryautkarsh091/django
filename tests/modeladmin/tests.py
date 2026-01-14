@@ -793,6 +793,35 @@ class ModelAdminPermissionTests(SimpleTestCase):
         self.assertEqual(len(inline_instances), 1)
         self.assertIsInstance(inline_instances[0], ConcertInline)
 
+    def test_get_inlines(self):
+        class ConcertInline(TabularInline):
+            model = Concert
+
+        class SongInline(TabularInline):
+            model = Song
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline, SongInline]
+
+            def get_inlines(self, request, obj=None):
+                # Return different inlines based on whether we're adding or changing
+                if obj is None:
+                    return [ConcertInline]
+                return [SongInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = MockSuperUser()
+
+        # Test on add view (obj is None)
+        inlines = ma.get_inlines(request, None)
+        self.assertEqual(inlines, [ConcertInline])
+
+        # Test on change view (obj is provided)
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        inlines = ma.get_inlines(request, band)
+        self.assertEqual(inlines, [SongInline])
+
     def test_has_change_permission(self):
         """
         has_change_permission returns True for users who can edit objects and
