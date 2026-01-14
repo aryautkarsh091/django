@@ -44,6 +44,16 @@ class UniqueConstraintProduct(models.Model):
         ]
 
 
+class UniqueConstraintSingleFieldProduct(models.Model):
+    """Model with a single field UniqueConstraint (not using field.unique=True)."""
+    name = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['name'], name='%(app_label)s_%(class)s_name_unq'),
+        ]
+
+
 class UniqueConstraintConditionProduct(models.Model):
     name = models.CharField(max_length=255)
     color = models.CharField(max_length=32, null=True)
