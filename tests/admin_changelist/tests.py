@@ -819,6 +819,62 @@ class ChangeListTests(TestCase):
         pks = m._get_edited_object_pks(request, prefix='form')
         self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk), str(c.pk)]))
 
+    def test_get_edited_object_ids_with_regex_chars_in_prefix(self):
+        """
+        Formset prefix can contain regex special characters without
+        breaking _get_edited_object_pks() (refs #....).
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        superuser = self._create_superuser('superuser')
+        self.client.force_login(superuser)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+        # Use a prefix with regex special characters like [ ] . * + ? ^ $ ( ) { } | \
+        prefix = 'form[test]'
+        data = {
+            f'{prefix}-TOTAL_FORMS': '2',
+            f'{prefix}-INITIAL_FORMS': '2',
+            f'{prefix}-MIN_NUM_FORMS': '0',
+            f'{prefix}-MAX_NUM_FORMS': '1000',
+            f'{prefix}-0-uuid': str(a.pk),
+            f'{prefix}-1-uuid': str(b.pk),
+            f'{prefix}-0-load': '9.0',
+            f'{prefix}-0-speed': '9.0',
+            f'{prefix}-1-load': '5.0',
+            f'{prefix}-1-speed': '5.0',
+            '_save': 'Save',
+        }
+        request = self.factory.post(changelist_url, data=data)
+        pks = m._get_edited_object_pks(request, prefix=prefix)
+        self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk)]))
+
+    def test_get_edited_object_ids_with_multiple_regex_special_chars(self):
+        """
+        Test with various regex special characters in prefix: . * + ? ^ $ ( ) { } | \\ .
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        superuser = self._create_superuser('superuser')
+        self.client.force_login(superuser)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+        # Test various special characters
+        for prefix in ['form.test', 'form*test', 'form+test', 'form?test', 'form(test)', 'form{test}']:
+            with self.subTest(prefix=prefix):
+                data = {
+                    f'{prefix}-TOTAL_FORMS': '1',
+                    f'{prefix}-INITIAL_FORMS': '1',
+                    f'{prefix}-MIN_NUM_FORMS': '0',
+                    f'{prefix}-MAX_NUM_FORMS': '1000',
+                    f'{prefix}-0-uuid': str(a.pk),
+                    f'{prefix}-0-load': '9.0',
+                    f'{prefix}-0-speed': '9.0',
+                    '_save': 'Save',
+                }
+                request = self.factory.post(changelist_url, data=data)
+                pks = m._get_edited_object_pks(request, prefix=prefix)
+                self.assertEqual(pks, [str(a.pk)])
+
     def test_get_list_editable_queryset(self):
         a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
         Swallow.objects.create(origin='Swallow B', load=2, speed=2)
