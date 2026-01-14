@@ -527,6 +527,14 @@ class CheckReferrerPolicyTest(SimpleTestCase):
         self.assertEqual(self.func(None), [])
 
     @override_settings(MIDDLEWARE=['django.middleware.security.SecurityMiddleware'])
+    def test_with_default_referrer_policy(self):
+        """
+        The default SECURE_REFERRER_POLICY (same-origin) should not trigger a
+        warning.
+        """
+        self.assertEqual(self.func(None), [])
+
+    @override_settings(MIDDLEWARE=['django.middleware.security.SecurityMiddleware'])
     def test_with_referrer_policy(self):
         tests = (
             'strict-origin',

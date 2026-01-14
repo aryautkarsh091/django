@@ -2395,11 +2395,19 @@ from URL paths, so patterns shouldn't include them, e.g.
 
 .. versionadded:: 3.0
 
-Default: ``None``
+Default: ``'same-origin'``
 
-If configured, the :class:`~django.middleware.security.SecurityMiddleware` sets
-the :ref:`referrer-policy` header on all responses that do not already have it
-to the value provided.
+The :class:`~django.middleware.security.SecurityMiddleware` sets the
+:ref:`referrer-policy` header on all responses that do not already have it to
+the value provided.
+
+.. versionchanged:: 3.1
+
+    In older versions, the default value was ``None``. The new default of
+    ``'same-origin'`` is more secure and privacy-friendly, preventing the
+    leaking of referrer information to third-party sites. If you need to
+    restore the old behavior of not sending a ``Referrer-Policy`` header, set
+    ``SECURE_REFERRER_POLICY = None``.
 
 .. setting:: SECURE_SSL_HOST
 
