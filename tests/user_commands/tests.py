@@ -254,6 +254,33 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_required_mutually_exclusive_group_options(self):
+        """
+        call_command() should work when passing options from a required
+        mutually exclusive group as kwargs.
+        """
+        out = StringIO()
+        # Pass option from mutually exclusive group as kwarg
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_required_mutually_exclusive_group_args(self):
+        """
+        call_command() should work when passing options from a required
+        mutually exclusive group as args.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop=my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
