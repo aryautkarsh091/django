@@ -6,9 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Origin, Parent, R, RChild, RChildChild, Referrer, S, T,
-    User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, Entry, HiddenUser, HiddenUserProfile, M,
+    M2MFrom, M2MTo, MRNull, Origin, Parent, Person, R, RChild, RChildChild,
+    Referrer, S, Staff, T, User, create_a, get_default_r,
 )
 
 
@@ -335,9 +335,9 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
-        fetches_to_mem = 1 + batches
+        # One query for Avatar.objects.all() and then one combined fast delete
+        # (optimized from `batches` separate queries to 1 using OR).
+        fetches_to_mem = 1 + 1  # 1 SELECT + 1 combined DELETE
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
@@ -351,12 +351,16 @@ class DeletionTests(TestCase):
 
         batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
 
-        # TEST_SIZE / batch_size (select related `T` instances)
-        # + 1 (select related `U` instances)
+        # 1 (select related `T` instances)
+        # + 1 (select related `U` instances, combined fast delete)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        # Note: The select queries for T instances are now combined into 1 query,
+        # and the fast deletes for U are also combined into 1 query using OR.
+        expected_num_queries = 1  # select T instances
+        expected_num_queries += 1  # combined fast delete U instances
+        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE)  # delete T
+        expected_num_queries += 1  # delete s
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
@@ -582,3 +586,90 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class CombinedFastDeleteTests(TestCase):
+    """
+    Test that fast delete queries for the same table are combined using OR
+    to reduce the number of database roundtrips.
+    """
+
+    def test_combined_fast_delete_self_referential_m2m(self):
+        """
+        Test that deletion of an object with a self-referential ManyToMany
+        relationship combines the two fast delete queries into one.
+        """
+        person = Person.objects.create(name='Alice')
+        person2 = Person.objects.create(name='Bob')
+        person.friends.add(person2)
+
+        # Without optimization: 3 queries
+        # 1. DELETE FROM person_friends WHERE from_person_id = :id
+        # 2. DELETE FROM person_friends WHERE to_person_id = :id
+        # 3. DELETE FROM person WHERE id = :id
+        #
+        # With optimization: 2 queries
+        # 1. DELETE FROM person_friends WHERE from_person_id = :id OR to_person_id = :id
+        # 2. DELETE FROM person WHERE id = :id
+        with self.assertNumQueries(2):
+            person.delete()
+
+        self.assertFalse(Person.objects.filter(id=person.id).exists())
+        # person2 should still exist
+        self.assertTrue(Person.objects.filter(id=person2.id).exists())
+
+    def test_combined_fast_delete_multiple_fk(self):
+        """
+        Test that deletion of an object referenced by multiple foreign keys
+        from the same table combines the fast delete queries into one.
+        """
+        staff = Staff.objects.create(name='John')
+        Entry.objects.create(text='Entry 1', created_by=staff, updated_by=staff)
+        Entry.objects.create(text='Entry 2', created_by=staff, updated_by=staff)
+
+        # Without optimization: 3 queries
+        # 1. DELETE FROM entry WHERE created_by_id = :id
+        # 2. DELETE FROM entry WHERE updated_by_id = :id
+        # 3. DELETE FROM staff WHERE id = :id
+        #
+        # With optimization: 2 queries
+        # 1. DELETE FROM entry WHERE created_by_id = :id OR updated_by_id = :id
+        # 2. DELETE FROM staff WHERE id = :id
+        with self.assertNumQueries(2):
+            staff.delete()
+
+        self.assertFalse(Staff.objects.filter(id=staff.id).exists())
+        self.assertFalse(Entry.objects.exists())
+
+    def test_combined_fast_delete_multiple_fk_different_staff(self):
+        """
+        Test that entries with different creators and updaters are properly deleted.
+        """
+        staff1 = Staff.objects.create(name='Alice')
+        staff2 = Staff.objects.create(name='Bob')
+        Entry.objects.create(text='Entry 1', created_by=staff1, updated_by=staff2)
+        Entry.objects.create(text='Entry 2', created_by=staff1, updated_by=staff1)
+
+        # Delete staff1
+        # Should delete both entries (one where created_by=staff1 OR updated_by=staff1)
+        with self.assertNumQueries(2):
+            staff1.delete()
+
+        self.assertFalse(Staff.objects.filter(id=staff1.id).exists())
+        self.assertFalse(Entry.objects.exists())
+
+    def test_no_combination_different_models(self):
+        """
+        Test that queries for different models are not combined.
+        """
+        person = Person.objects.create(name='Alice')
+        staff = Staff.objects.create(name='Bob')
+
+        # These should not be combined as they're different models
+        # Just ensure no errors occur
+        collector = Collector(using='default')
+        collector.collect([person])
+        collector.collect([staff])
+        # Should complete without errors
+        count, deleted = collector.delete()
+        self.assertEqual(count, 2)

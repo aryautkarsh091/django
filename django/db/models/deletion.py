@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import chain
 from operator import attrgetter
 
@@ -280,6 +280,46 @@ class Collector:
                 return
         self.data = {model: self.data[model] for model in sorted_models}
 
+    def _combine_fast_deletes(self):
+        """
+        Combine fast delete queries for the same model to reduce the number
+        of database roundtrips. When multiple relationships point to the same
+        table, combine the WHERE clauses using OR.
+        """
+        from django.db.models.sql.where import WhereNode
+
+        # Group querysets by model
+        grouped_queries = defaultdict(list)
+        for qs in self.fast_deletes:
+            grouped_queries[qs.model].append(qs)
+
+        # For each model, combine queries with OR if there are multiple
+        combined_querysets = []
+        for model, querysets in grouped_queries.items():
+            if len(querysets) == 1:
+                # Single query, no need to combine
+                combined_querysets.append(querysets[0])
+            else:
+                # Multiple queries for the same model - combine with OR
+                # Create a base queryset for the model
+                combined = model._base_manager.using(self.using).all()
+
+                # Clone the query to avoid modifying the original
+                combined = combined._chain()
+
+                # Combine WHERE clauses from all querysets using OR
+                # Create a new WhereNode with OR connector
+                combined_where = WhereNode(connector='OR')
+                for qs in querysets:
+                    # Add each queryset's WHERE clause as a child
+                    combined_where.children.append(qs.query.where)
+
+                # Set the combined WHERE clause on the queryset
+                combined.query.where = combined_where
+                combined_querysets.append(combined)
+
+        return combined_querysets
+
     def delete(self):
         # sort instance collections
         for model, instances in self.data.items():
@@ -310,9 +350,9 @@ class Collector:
                     )
 
             # fast deletes
-            for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+            for combined_qs in self._combine_fast_deletes():
+                count = combined_qs._raw_delete(using=self.using)
+                deleted_counter[combined_qs.model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
