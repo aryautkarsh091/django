@@ -1071,6 +1071,45 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_result(self):
+        """
+        Test that _cull handles the case when cache_key_culling_sql returns
+        no rows, which can happen during race conditions when entries are
+        deleted between queries.
+        """
+        from django.db import router
+        from django.utils import timezone
+        from unittest import mock
+
+        test_cache = caches['default']
+        db = router.db_for_write(test_cache.cache_model_class)
+        now = timezone.now()
+
+        # Create a mock cursor where the culling query returns None
+        with connection.cursor() as real_cursor:
+            # Track calls to fetchone
+            original_fetchone = real_cursor.fetchone
+            call_count = {'count': 0}
+
+            def mock_fetchone():
+                call_count['count'] += 1
+                # First call: return count > max_entries to trigger culling
+                if call_count['count'] == 1:
+                    return (50,)
+                # Second call (after culling SQL): return None to simulate empty result
+                else:
+                    return None
+
+            real_cursor.fetchone = mock_fetchone
+
+            # This should not raise TypeError: 'NoneType' object is not subscriptable
+            try:
+                test_cache._cull(db, real_cursor, now)
+                # If we get here, the fix is working
+            except TypeError as e:
+                if "'NoneType' object is not subscriptable" in str(e):
+                    self.fail("_cull() should handle None result from culling query")
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
