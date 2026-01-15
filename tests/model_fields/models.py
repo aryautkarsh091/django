@@ -68,6 +68,15 @@ class WhizIterEmpty(models.Model):
     c = models.CharField(choices=iter(()), blank=True, max_length=1)
 
 
+class CustomMethodDisplay(models.Model):
+    """Model with a custom get_FIELD_display method to test override behavior."""
+    name = models.CharField(max_length=10, choices=[('a', 'A'), ('b', 'B')])
+
+    def get_name_display(self):
+        # Custom implementation that should not be overridden
+        return "custom override"
+
+
 class Choiceful(models.Model):
     no_choices = models.IntegerField(null=True)
     empty_choices = models.IntegerField(choices=(), null=True)
