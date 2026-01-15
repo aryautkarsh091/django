@@ -1059,6 +1059,8 @@ class Query(BaseExpression):
         elif isinstance(value, (list, tuple)):
             # The items of the iterable may be expressions and therefore need
             # to be resolved independently.
+            # Preserve the input iterable type for field types that depend on
+            # exact type matching (e.g. PickledField).
             resolved_values = []
             for sub_value in value:
                 if hasattr(sub_value, 'resolve_expression'):
@@ -1073,7 +1075,8 @@ class Query(BaseExpression):
                         ))
                 else:
                     resolved_values.append(sub_value)
-            value = tuple(resolved_values)
+            # Preserve the original type (list or tuple)
+            value = type(value)(resolved_values)
         return value
 
     def solve_lookup_type(self, lookup):
