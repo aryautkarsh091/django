@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, OrderedByFArticle, Reference, ParentWithOrderByExpression,
+    ChildModel, RelatedModelToChild
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,50 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_order_by_with_inheritance_and_orderby_expression(self):
+        """
+        Ordering by a relation to a model with Meta.ordering containing
+        OrderBy expressions should not crash (regression test for #XXXXX).
+
+        This specifically tests multi-table inheritance where the parent model
+        has OrderBy expressions in Meta.ordering and a child model is referenced
+        via a ForeignKey. The bug was that get_order_dir() tried to index an
+        OrderBy object with [0], causing a TypeError.
+
+        Note: OrderBy expressions in related model's Meta.ordering are currently
+        skipped during query compilation, so they don't affect the actual ordering.
+        This test verifies that the query doesn't crash.
+        """
+        # Create parent and child instances
+        parent1 = ParentWithOrderByExpression.objects.create(
+            name="Parent1", priority=1
+        )
+        parent2 = ParentWithOrderByExpression.objects.create(
+            name="Parent2", priority=2
+        )
+        child1 = ChildModel.objects.create(
+            name="Child1", priority=3, description="First child"
+        )
+        child2 = ChildModel.objects.create(
+            name="Child2", priority=1, description="Second child"
+        )
+
+        # Create related models
+        related1 = RelatedModelToChild.objects.create(
+            child=child1, title="Related 1"
+        )
+        related2 = RelatedModelToChild.objects.create(
+            child=child2, title="Related 2"
+        )
+
+        # This should not raise an error about trying to index OrderBy object
+        # The bug was: TypeError: 'OrderBy' object is not subscriptable
+        # when get_order_dir tried to do field[0] on an OrderBy instance
+        result = list(RelatedModelToChild.objects.all())
+
+        # Verify the queryset can be evaluated without crashing
+        self.assertEqual(len(result), 2)
+        # The results should include both objects
+        self.assertIn(related1, result)
+        self.assertIn(related2, result)

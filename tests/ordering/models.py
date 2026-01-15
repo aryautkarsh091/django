@@ -59,3 +59,23 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ParentWithOrderByExpression(models.Model):
+    name = models.CharField(max_length=100)
+    priority = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = (OrderBy(models.F('priority').desc()), 'name')
+
+
+class ChildModel(ParentWithOrderByExpression):
+    description = models.CharField(max_length=200)
+
+
+class RelatedModelToChild(models.Model):
+    child = models.ForeignKey(ChildModel, models.CASCADE)
+    title = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('child',)

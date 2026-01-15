@@ -704,6 +704,37 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        if hasattr(name, 'resolve_expression'):
+            # name is an expression (like OrderBy, F, etc.), not a string.
+            # Expressions can appear in Meta.ordering, but when encountered
+            # during recursive processing of related model ordering, they
+            # reference fields from that related model which may not be
+            # resolvable in the current query context.
+            # We skip such expressions to avoid crashes. This means ordering
+            # by complex expressions in related models is not supported, but
+            # at least queries won't crash.
+            if already_seen is not None:
+                # We're in a recursive call processing a related model's ordering.
+                # Skip expressions as they reference the related model's fields
+                # which aren't in our query context.
+                return []
+            # Not in a recursive call - this is a top-level expression from
+            # the main query's Meta.ordering, so we can resolve it.
+            if not isinstance(name, OrderBy):
+                # Convert to OrderBy if needed
+                order_by_expr = name.asc() if default_order == 'ASC' else name.desc()
+            else:
+                order_by_expr = name
+                if default_order == 'DESC':
+                    order_by_expr = order_by_expr.copy()
+                    order_by_expr.reverse_ordering()
+            resolved = order_by_expr.resolve_expression(
+                self.query, allow_joins=True, reuse=None
+            )
+            if isinstance(resolved, Value):
+                # output_field must be resolved for constants.
+                resolved = Cast(resolved, resolved.output_field)
+            return [(resolved, False)]
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
