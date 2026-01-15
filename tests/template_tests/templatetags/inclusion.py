@@ -241,3 +241,19 @@ def inclusion_extends1():
 @register.inclusion_tag('inclusion_extends2.html')
 def inclusion_extends2():
     return {}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_param(*, kwarg):
+    return {"result": "inclusion_keyword_only_param - Expected result: %s" % kwarg}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_default(*, kwarg=42):
+    return {"result": "inclusion_keyword_only_default - Expected result: %s" % kwarg}
+
+
+@register.inclusion_tag('inclusion.html')
+def inclusion_keyword_only_with_default(*, greeting='hello'):
+    """Tag to test keyword-only args with defaults can be overridden."""
+    return {"result": "inclusion_keyword_only_with_default - Expected result: %s" % greeting}
