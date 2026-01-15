@@ -61,6 +61,12 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+class DeconstructibleInstances:
+    """A deconstructible class for testing."""
+    def deconstruct(self):
+        return ('migrations.test_writer.DeconstructibleInstances', [], {})
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -726,12 +732,23 @@ class WriterTests(SimpleTestCase):
         # Yes, it doesn't make sense to use a class as a default for a
         # CharField. It does make sense for custom fields though, for example
         # an enumfield that takes the enum class as an argument.
-        class DeconstructibleInstances:
-            def deconstruct(self):
-                return ('DeconstructibleInstances', [], {})
-
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
         self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+
+    def test_serialize_nested_class(self):
+        """
+        Test that serialization of nested classes (e.g., an inner class) uses
+        __qualname__ instead of __name__ so that the full path is included.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Serialize the inner class as a type
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        # The qualified name should include both OuterClass and InnerClass
+        self.assertEqual(string, "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass")
+        self.assertEqual(imports, {"import migrations.test_writer"})
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
