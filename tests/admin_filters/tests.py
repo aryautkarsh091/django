@@ -12,7 +12,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
 
-from .models import Book, Bookmark, Department, Employee, TaggedItem
+from .models import Book, Bookmark, Character, Department, Employee, Story, TaggedItem
 
 
 def select_by(dictlist, key, value):
@@ -1253,3 +1253,201 @@ class ListFiltersTests(TestCase):
         changelist = modeladmin.get_changelist_instance(request)
         changelist.get_results(request)
         self.assertEqual(changelist.full_result_count, 4)
+
+    def test_relatedfieldlistfilter_foreignkey_ordering_without_modeladmin(self):
+        """
+        RelatedFieldListFilter ordering falls back to Model._meta.ordering
+        when the related model has no registered ModelAdmin.
+        """
+        # Create characters in random order
+        charlie = Character.objects.create(name='Charlie')
+        alice = Character.objects.create(name='Alice')
+        bob = Character.objects.create(name='Bob')
+
+        # Create a story
+        Story.objects.create(title='Test Story', main_character=alice)
+
+        class StoryAdmin(ModelAdmin):
+            list_filter = ('main_character',)
+
+        modeladmin = StoryAdmin(Story, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should be ordered by Character._meta.ordering (name field)
+        expected = [
+            (alice.pk, 'Alice'),
+            (bob.pk, 'Bob'),
+            (charlie.pk, 'Charlie'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedfieldlistfilter_manytomany_ordering_without_modeladmin(self):
+        """
+        RelatedFieldListFilter ordering falls back to Model._meta.ordering
+        for ManyToMany fields when the related model has no registered ModelAdmin.
+        """
+        # Create characters in random order
+        charlie = Character.objects.create(name='Charlie')
+        alice = Character.objects.create(name='Alice')
+        bob = Character.objects.create(name='Bob')
+
+        # Create a story with multiple characters
+        story = Story.objects.create(title='Test Story')
+        story.supporting_characters.set([charlie, bob, alice])
+
+        class StoryAdmin(ModelAdmin):
+            list_filter = ('supporting_characters',)
+
+        modeladmin = StoryAdmin(Story, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should be ordered by Character._meta.ordering (name field)
+        expected = [
+            (alice.pk, 'Alice'),
+            (bob.pk, 'Bob'),
+            (charlie.pk, 'Charlie'),
+        ]
+        self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedfieldlistfilter_foreignkey_modeladmin_ordering_overrides_meta(self):
+        """
+        RelatedFieldListFilter ordering prefers ModelAdmin.ordering over
+        Model._meta.ordering when ModelAdmin is registered.
+        """
+        # Create characters in random order
+        charlie = Character.objects.create(name='Charlie')
+        alice = Character.objects.create(name='Alice')
+        bob = Character.objects.create(name='Bob')
+
+        # Create a story
+        Story.objects.create(title='Test Story', main_character=alice)
+
+        class CharacterAdminWithOrdering(ModelAdmin):
+            ordering = ('-name',)  # Reverse order
+
+        class StoryAdmin(ModelAdmin):
+            list_filter = ('main_character',)
+
+        site.register(Character, CharacterAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(Character))
+
+        modeladmin = StoryAdmin(Story, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should be ordered by CharacterAdminWithOrdering.ordering (-name)
+        expected = [
+            (charlie.pk, 'Charlie'),
+            (bob.pk, 'Bob'),
+            (alice.pk, 'Alice'),
+        ]
+        self.assertEqual(filterspec.lookup_choices, expected)
+
+    def test_relatedonlyfieldlistfilter_foreignkey_ordering_without_modeladmin(self):
+        """
+        RelatedOnlyFieldListFilter ordering falls back to Model._meta.ordering
+        when the related model has no registered ModelAdmin.
+        """
+        # Create characters in random order
+        charlie = Character.objects.create(name='Charlie')
+        alice = Character.objects.create(name='Alice')
+        bob = Character.objects.create(name='Bob')
+
+        # Create stories with different characters
+        Story.objects.create(title='Story 1', main_character=charlie)
+        Story.objects.create(title='Story 2', main_character=alice)
+
+        class StoryAdmin(ModelAdmin):
+            list_filter = (('main_character', RelatedOnlyFieldListFilter),)
+
+        modeladmin = StoryAdmin(Story, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should only show characters that are used, ordered by Character._meta.ordering
+        expected = [
+            (alice.pk, 'Alice'),
+            (charlie.pk, 'Charlie'),
+        ]
+        self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedonlyfieldlistfilter_manytomany_ordering_without_modeladmin(self):
+        """
+        RelatedOnlyFieldListFilter ordering falls back to Model._meta.ordering
+        for ManyToMany fields when the related model has no registered ModelAdmin.
+        """
+        # Create characters in random order
+        charlie = Character.objects.create(name='Charlie')
+        alice = Character.objects.create(name='Alice')
+        bob = Character.objects.create(name='Bob')
+        david = Character.objects.create(name='David')
+
+        # Create stories with different supporting characters
+        story1 = Story.objects.create(title='Story 1')
+        story1.supporting_characters.set([charlie, alice])
+        story2 = Story.objects.create(title='Story 2')
+        story2.supporting_characters.set([bob])
+
+        class StoryAdmin(ModelAdmin):
+            list_filter = (('supporting_characters', RelatedOnlyFieldListFilter),)
+
+        modeladmin = StoryAdmin(Story, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should only show characters that are used, ordered by Character._meta.ordering
+        # David should not appear as he's not used in any story
+        expected = [
+            (alice.pk, 'Alice'),
+            (bob.pk, 'Bob'),
+            (charlie.pk, 'Charlie'),
+        ]
+        self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))
+
+    def test_relatedonlyfieldlistfilter_foreignkey_modeladmin_ordering_overrides_meta(self):
+        """
+        RelatedOnlyFieldListFilter ordering prefers ModelAdmin.ordering over
+        Model._meta.ordering when ModelAdmin is registered.
+        """
+        # Create characters in random order
+        charlie = Character.objects.create(name='Charlie')
+        alice = Character.objects.create(name='Alice')
+        bob = Character.objects.create(name='Bob')
+
+        # Create stories with different characters
+        Story.objects.create(title='Story 1', main_character=charlie)
+        Story.objects.create(title='Story 2', main_character=alice)
+
+        class CharacterAdminWithOrdering(ModelAdmin):
+            ordering = ('-name',)  # Reverse order
+
+        class StoryAdmin(ModelAdmin):
+            list_filter = (('main_character', RelatedOnlyFieldListFilter),)
+
+        site.register(Character, CharacterAdminWithOrdering)
+        self.addCleanup(lambda: site.unregister(Character))
+
+        modeladmin = StoryAdmin(Story, site)
+        request = self.request_factory.get('/')
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        # Should only show characters that are used, ordered by ModelAdmin.ordering (-name)
+        expected = [
+            (charlie.pk, 'Charlie'),
+            (alice.pk, 'Alice'),
+        ]
+        self.assertEqual(sorted(filterspec.lookup_choices), sorted(expected))

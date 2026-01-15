@@ -77,3 +77,33 @@ class Bookmark(models.Model):
 
     def __str__(self):
         return self.url
+
+
+class Character(models.Model):
+    """Model with Meta.ordering defined"""
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('name',)
+
+    def __str__(self):
+        return self.name
+
+
+class Story(models.Model):
+    """Model for testing RelatedFieldListFilter with Meta.ordering"""
+    title = models.CharField(max_length=100)
+    main_character = models.ForeignKey(
+        Character,
+        models.SET_NULL,
+        blank=True,
+        null=True,
+    )
+    supporting_characters = models.ManyToManyField(
+        Character,
+        related_name='supporting_stories',
+        blank=True,
+    )
+
+    def __str__(self):
+        return self.title
