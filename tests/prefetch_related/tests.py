@@ -958,6 +958,53 @@ class GenericRelationTests(TestCase):
         # instance returned by the manager.
         self.assertEqual(list(bookmark.tags.all()), list(bookmark.tags.all().all()))
 
+    def test_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly with GenericForeignKey
+        when the related model uses a UUID field as primary key.
+
+        This is a regression test for a bug where get_prep_value was used
+        instead of to_python, causing type mismatches during the join.
+        """
+        from .models import Pet, UUIDTaggedItem
+        pet = Pet.objects.create(name='Fido')
+        tag1 = UUIDTaggedItem.objects.create(tag='canine', content_object=pet)
+        tag2 = UUIDTaggedItem.objects.create(tag='friendly', content_object=pet)
+
+        # Test prefetch_related with UUID primary key
+        with self.assertNumQueries(2):
+            qs = UUIDTaggedItem.objects.prefetch_related('content_object')
+            tags = list(qs)
+
+        # Verify that content_object is properly populated (not None)
+        with self.assertNumQueries(0):
+            self.assertEqual(tags[0].content_object, pet)
+            self.assertEqual(tags[1].content_object, pet)
+            self.assertIsNotNone(tags[0].content_object)
+            self.assertIsNotNone(tags[1].content_object)
+
+    def test_uuid_pk_multiple_objects(self):
+        """
+        Test prefetch_related with multiple objects having UUID primary keys.
+        """
+        from .models import Pet, UUIDTaggedItem
+        pet1 = Pet.objects.create(name='Fido')
+        pet2 = Pet.objects.create(name='Rex')
+        tag1 = UUIDTaggedItem.objects.create(tag='canine', content_object=pet1)
+        tag2 = UUIDTaggedItem.objects.create(tag='friendly', content_object=pet1)
+        tag3 = UUIDTaggedItem.objects.create(tag='loyal', content_object=pet2)
+
+        # Test prefetch_related with multiple UUID PKs
+        with self.assertNumQueries(2):
+            qs = UUIDTaggedItem.objects.prefetch_related('content_object')
+            tags = list(qs)
+
+        # Verify content_objects are correctly resolved
+        with self.assertNumQueries(0):
+            self.assertEqual(tags[0].content_object, pet1)
+            self.assertEqual(tags[1].content_object, pet1)
+            self.assertEqual(tags[2].content_object, pet2)
+
 
 class MultiTableInheritanceTest(TestCase):
 
