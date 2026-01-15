@@ -87,3 +87,13 @@ class DecimalFieldTests(TestCase):
         obj = Foo.objects.create(a='bar', d=Decimal('8.320'))
         obj.refresh_from_db()
         self.assertEqual(obj.d.compare_total(Decimal('8.320')), Decimal('0'))
+
+    def test_to_python_with_dict_raises_validation_error(self):
+        """
+        DecimalField.to_python() should raise ValidationError, not TypeError,
+        when given a dictionary. This makes it easier to track problems back
+        to the specific field when debugging model issues.
+        """
+        f = models.DecimalField(max_digits=4, decimal_places=2)
+        with self.assertRaises(ValidationError):
+            f.to_python({'invalid': 'dict'})
