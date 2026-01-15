@@ -414,6 +414,8 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+        # Track if the pk was explicitly set (for handling fields with defaults)
+        self._state.pk_explicitly_set = False
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -433,6 +435,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key:
+                    self._state.pk_explicitly_set = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -440,6 +444,8 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key:
+                    self._state.pk_explicitly_set = True
                 kwargs.pop(field.name, None)
 
         # Now we're left with the unprocessed fields that *must* come from
@@ -456,15 +462,21 @@ class Model(metaclass=ModelBase):
                         # Assume object instance was passed in.
                         rel_obj = kwargs.pop(field.name)
                         is_related_object = True
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         try:
                             # Object instance wasn't passed in -- must be an ID.
                             val = kwargs.pop(field.attname)
+                            if field.primary_key:
+                                self._state.pk_explicitly_set = True
                         except KeyError:
                             val = field.get_default()
                 else:
                     try:
                         val = kwargs.pop(field.attname)
+                        if field.primary_key:
+                            self._state.pk_explicitly_set = True
                     except KeyError:
                         # This is done with an exception rather than the
                         # default argument on pop because we don't want
@@ -569,6 +581,9 @@ class Model(metaclass=ModelBase):
         return getattr(self, meta.pk.attname)
 
     def _set_pk_val(self, value):
+        # Mark that the pk was explicitly set if we're in __init__ (adding state)
+        if hasattr(self, '_state') and self._state.adding:
+            self._state.pk_explicitly_set = True
         return setattr(self, self._meta.pk.attname, value)
 
     pk = property(_get_pk_val, _set_pk_val)
@@ -847,12 +862,17 @@ class Model(metaclass=ModelBase):
         if not pk_set and (force_update or update_fields):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
-        # Skip an UPDATE when adding an instance and primary key has a default.
+        # Skip an UPDATE when adding an instance and primary key has a default,
+        # but only if the primary key wasn't explicitly set by the user.
+        # This optimization avoids a useless UPDATE when the PK was auto-generated,
+        # but we must still try UPDATE first when the user explicitly sets a PK
+        # (e.g., when loading from a fixture or setting pk=existing_value).
         if (
             not force_insert and
             self._state.adding and
             self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            self._meta.pk.default is not NOT_PROVIDED and
+            not self._state.pk_explicitly_set
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.

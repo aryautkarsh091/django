@@ -139,6 +139,27 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        """
+        Test that saving a model instance with an explicit pk value
+        when the pk field has a default should result in an UPDATE
+        when the object already exists, not an INSERT.
+
+        Regression test for bug report where this behavior changed in Django 3.0.
+        """
+        # Create an instance
+        s0 = PrimaryKeyWithDefault.objects.create()
+
+        # Create a new instance with the same pk (simulating loading from fixture)
+        s1 = PrimaryKeyWithDefault(pk=s0.pk)
+
+        # This should result in an UPDATE, not an INSERT
+        # Before the fix, this would try to INSERT and fail with IntegrityError
+        s1.save()
+
+        # Verify only one object exists
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
