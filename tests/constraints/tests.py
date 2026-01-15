@@ -79,6 +79,52 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or(self):
+        # Test that CheckConstraint with OR operator generates SQL without table qualifiers
+        check = models.Q(
+            models.Q(price__isnull=False, discounted_price__gt=0) |
+            models.Q(price__isnull=True)
+        )
+        constraint = models.CheckConstraint(check=check, name='test_or_constraint')
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        # Generate the SQL for the constraint
+        query = Query(model=Product)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # Ensure no table name qualifiers are present in the SQL
+        # (e.g., no "constraints_product"."price" or "new__constraints_product"."price")
+        self.assertNotIn('constraints_product', sql.lower())
+        # Should contain simple column references like "price" or just price
+        # The exact format depends on the backend, but there should be no table prefix
+
+    def test_check_constraint_with_combined_or_and(self):
+        # Test the exact scenario from the bug report:
+        # CheckConstraint with Q(flag=True, field__isnull=False) | Q(flag=False)
+        check = models.Q(
+            models.Q(price__exact=10, discounted_price__isnull=False) |
+            models.Q(price__exact=0)
+        )
+        constraint = models.CheckConstraint(check=check, name='test_combined_constraint')
+        from django.db import connection
+        from django.db.models.sql.query import Query
+
+        # Generate the SQL for the constraint
+        query = Query(model=Product)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, params = where.as_sql(compiler, connection)
+
+        # Ensure no table name qualifiers are present in the SQL
+        # All column references should be simple (without table prefix)
+        self.assertNotIn('constraints_product', sql.lower())
+        # Verify both parts of the OR clause are consistent (no table prefix)
+        # Count table name references - should be 0
+        self.assertEqual(sql.lower().count('constraints_product'), 0)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
