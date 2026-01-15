@@ -1302,3 +1302,108 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+class GetResolverCachingTests(SimpleTestCase):
+    """
+    Tests for get_resolver caching optimization to ensure that multiple
+    URLResolver instances are not unintentionally created.
+    """
+
+    def test_get_resolver_caches_same_urlconf(self):
+        """
+        get_resolver should return the same URLResolver instance when called
+        with None and settings.ROOT_URLCONF, avoiding duplicate _populate() calls.
+        """
+        from django.urls.resolvers import _get_resolver_cached
+        from django.urls import clear_url_caches, get_urlconf, set_urlconf
+
+        # Clear caches to start fresh
+        clear_url_caches()
+
+        # First, ensure urlconf is not set (simulating import time)
+        set_urlconf(None)
+        self.assertIsNone(get_urlconf())
+
+        # Call get_resolver with None (as would happen at import time)
+        resolver1 = get_resolver(None)
+
+        # Now simulate request handling by setting urlconf
+        set_urlconf(settings.ROOT_URLCONF)
+
+        # Call get_resolver again with None (it should normalize to ROOT_URLCONF)
+        resolver2 = get_resolver(None)
+
+        # Call get_resolver with explicit ROOT_URLCONF
+        resolver3 = get_resolver(settings.ROOT_URLCONF)
+
+        # All three should be the exact same instance due to caching
+        self.assertIs(resolver1, resolver2)
+        self.assertIs(resolver2, resolver3)
+
+        # Cleanup
+        set_urlconf(None)
+        clear_url_caches()
+
+    def test_get_resolver_normalizes_none_before_caching(self):
+        """
+        Ensure that get_resolver(None) normalizes to settings.ROOT_URLCONF
+        before caching, preventing duplicate cache entries.
+        """
+        from django.urls.resolvers import _get_resolver_cached
+        from django.urls import clear_url_caches
+
+        # Clear caches
+        clear_url_caches()
+
+        # Get initial cache info
+        cache_info_before = _get_resolver_cached.cache_info()
+        hits_before = cache_info_before.hits
+        misses_before = cache_info_before.misses
+
+        # First call with None - should be a cache miss
+        resolver1 = get_resolver(None)
+        cache_info_after_first = _get_resolver_cached.cache_info()
+        self.assertEqual(cache_info_after_first.misses, misses_before + 1)
+
+        # Second call with None - should be a cache hit
+        resolver2 = get_resolver(None)
+        cache_info_after_second = _get_resolver_cached.cache_info()
+        self.assertEqual(cache_info_after_second.hits, hits_before + 1)
+        self.assertIs(resolver1, resolver2)
+
+        # Third call with explicit ROOT_URLCONF - should also be a cache hit
+        resolver3 = get_resolver(settings.ROOT_URLCONF)
+        cache_info_after_third = _get_resolver_cached.cache_info()
+        self.assertEqual(cache_info_after_third.hits, hits_before + 2)
+        self.assertIs(resolver1, resolver3)
+
+        # Cleanup
+        clear_url_caches()
+
+    def test_clear_url_caches_clears_resolver_cache(self):
+        """
+        clear_url_caches should properly clear the _get_resolver_cached cache.
+        """
+        from django.urls.resolvers import _get_resolver_cached
+        from django.urls import clear_url_caches
+
+        # Clear and get initial state
+        clear_url_caches()
+        cache_info_initial = _get_resolver_cached.cache_info()
+
+        # Make some calls
+        get_resolver(None)
+        get_resolver(settings.ROOT_URLCONF)
+
+        # Cache should have entries
+        cache_info_populated = _get_resolver_cached.cache_info()
+        self.assertGreater(cache_info_populated.currsize, 0)
+
+        # Clear caches
+        clear_url_caches()
+
+        # Cache should be empty again
+        cache_info_cleared = _get_resolver_cached.cache_info()
+        self.assertEqual(cache_info_cleared.currsize, 0)
