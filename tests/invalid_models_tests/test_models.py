@@ -1015,6 +1015,54 @@ class OtherModelTests(SimpleTestCase):
             class ParkingLot(Place):
                 parent = models.OneToOneField(Place, models.CASCADE)
 
+    def test_parent_link_with_multiple_o2o_to_parent(self):
+        """
+        Test that when a model has multiple OneToOneFields to its parent,
+        the field with parent_link=True is correctly identified as the parent
+        link regardless of field declaration order.
+        """
+        class Document(models.Model):
+            class Meta:
+                app_label = 'invalid_models_tests'
+
+        # Test case 1: parent_link field declared first
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking1',
+                on_delete=models.PROTECT,
+            )
+
+            class Meta:
+                app_label = 'invalid_models_tests'
+
+        # Test case 2: parent_link field declared last
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking2',
+                on_delete=models.PROTECT,
+            )
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+',
+            )
+
+            class Meta:
+                app_label = 'invalid_models_tests'
+
+        # Both should work without raising ImproperlyConfigured
+        self.assertEqual(Picking1._meta.pk.name, 'document_ptr')
+        self.assertEqual(Picking2._meta.pk.name, 'document_ptr')
+
     def test_m2m_table_name_clash(self):
         class Foo(models.Model):
             bar = models.ManyToManyField('Bar', db_table='myapp_bar')
