@@ -1,3 +1,4 @@
+import datetime
 import uuid
 
 from django.conf import settings
@@ -298,6 +299,8 @@ class DatabaseOperations(BaseDatabaseOperations):
                 converters.append(self.convert_datetimefield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         return converters
 
     def convert_booleanfield_value(self, value, expression, connection):
@@ -313,6 +316,17 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_uuidfield_value(self, value, expression, connection):
         if value is not None:
             value = uuid.UUID(value)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL can return duration values as integers (microseconds),
+            # decimals, or TIME strings depending on the operation.
+            if isinstance(value, int):
+                # Value is already in microseconds, convert to timedelta
+                return datetime.timedelta(microseconds=value)
+            # For other types, use the base implementation which expects microseconds
+            return super().convert_durationfield_value(value, expression, connection)
         return value
 
     def binary_placeholder_sql(self, value):

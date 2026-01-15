@@ -1648,6 +1648,23 @@ class FTimeDeltaTests(TestCase):
         e0 = Experiment.objects.get(name='e0')
         self.assertEqual(e0.start, expected_start)
 
+    def test_duration_only_expression(self):
+        """Test that duration-only expressions work correctly (ticket #XXXXX)."""
+        # This test ensures that annotating with a duration + duration expression
+        # works on SQLite and MySQL, which store durations as bigints.
+        delta = datetime.timedelta(days=1)
+        experiments = Experiment.objects.annotate(
+            extended_time=F('estimated_time') + delta
+        )
+        # Should not raise an error
+        results = list(experiments)
+        self.assertEqual(len(results), 6)
+
+        # Verify the values are correct
+        e0 = experiments.get(name='e0')
+        # e0 has estimated_time=delta0 (0), so extended_time should be 1 day
+        self.assertEqual(e0.extended_time, delta)
+
 
 class ValueTests(TestCase):
     def test_update_TimeField_using_Value(self):
