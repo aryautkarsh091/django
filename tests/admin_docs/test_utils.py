@@ -44,6 +44,47 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_first_line_not_empty(self):
+        """Test that docstrings with content on the first line are handled correctly."""
+        # Typical Python docstring format with content on the first line
+        docstring = """test tests something.
+
+        This is more detail about the test.
+        """
+        expected = "test tests something.\n\nThis is more detail about the test."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test single-line docstrings are handled correctly."""
+        docstring = """Single line docstring."""
+        expected = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_first_line_with_indented_content(self):
+        """Test docstrings with first line content and indented subsequent lines."""
+        docstring = """First line content here.
+
+        Indented paragraph.
+        More indented text.
+        """
+        expected = "First line content here.\n\nIndented paragraph.\nMore indented text."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_parse_rst_with_first_line_content(self):
+        """Test that parse_rst works correctly with docstrings that have content on the first line."""
+        # This is the case that was causing the "Error in default-role directive" error
+        docstring = """test tests something.
+
+        More details here.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        try:
+            result = parse_rst(trimmed, 'view')
+            self.assertIn('test tests something', result)
+        except Exception as e:
+            self.fail(f"parse_rst raised an exception with first-line content: {e}")
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
