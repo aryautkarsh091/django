@@ -151,6 +151,14 @@ class Field(RegisterLookupMixin):
         self.unique_for_year = unique_for_year
         if isinstance(choices, collections.abc.Iterator):
             choices = list(choices)
+        # Check if choices is an enum class and extract it
+        # When passing SomeEnum.choices, we lose the reference to the enum class
+        # When passing SomeEnum directly, we keep it but need to check it has .choices
+        if choices is not None and hasattr(choices, '_value2member_map_'):
+            # choices is the enum class itself (e.g., choices=MyEnum)
+            self._choices_enum = choices
+        else:
+            self._choices_enum = None
         self.choices = choices
         self.help_text = help_text
         self.db_index = db_index
@@ -244,7 +252,10 @@ class Field(RegisterLookupMixin):
         def is_value(value, accept_promise=True):
             return isinstance(value, (str, Promise) if accept_promise else str) or not is_iterable(value)
 
-        if is_value(self.choices, accept_promise=False):
+        # If choices is an enum class, get its .choices property for validation
+        choices = self.choices.choices if hasattr(self.choices, 'choices') else self.choices
+
+        if is_value(choices, accept_promise=False):
             return [
                 checks.Error(
                     "'choices' must be an iterable (e.g., a list or tuple).",
@@ -255,7 +266,7 @@ class Field(RegisterLookupMixin):
 
         choice_max_length = 0
         # Expect [group_name, [value, display]]
-        for choices_group in self.choices:
+        for choices_group in choices:
             try:
                 group_name, group_choices = choices_group
             except (TypeError, ValueError):
@@ -833,7 +844,11 @@ class Field(RegisterLookupMixin):
         as <select> choices for this field.
         """
         if self.choices is not None:
-            choices = list(self.choices)
+            # If choices is an enum class with a .choices property, use that
+            if hasattr(self.choices, 'choices'):
+                choices = list(self.choices.choices)
+            else:
+                choices = list(self.choices)
             if include_blank:
                 blank_defined = any(choice in ('', None) for choice, _ in self.flatchoices)
                 if not blank_defined:
@@ -864,8 +879,10 @@ class Field(RegisterLookupMixin):
         """Flattened version of choices tuple."""
         if self.choices is None:
             return []
+        # If choices is an enum class with a .choices property, use that
+        choices = self.choices.choices if hasattr(self.choices, 'choices') else self.choices
         flat = []
-        for choice, value in self.choices:
+        for choice, value in choices:
             if isinstance(value, (list, tuple)):
                 flat.extend(value)
             else:
@@ -1009,6 +1026,13 @@ class CharField(Field):
 
     def to_python(self, value):
         if isinstance(value, str) or value is None:
+            # Try to convert to enum member if field has enum choices
+            if value is not None and self._choices_enum is not None:
+                try:
+                    return self._choices_enum(value)
+                except (ValueError, KeyError):
+                    # Value is not a valid enum member, return as-is
+                    pass
             return value
         return str(value)
 
@@ -1769,6 +1793,14 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # If the value is already an int (or int subclass like IntegerChoices),
+        # and it's from the enum, return it directly
+        if isinstance(value, int) and self._choices_enum is not None:
+            try:
+                return self._choices_enum(value)
+            except (ValueError, KeyError):
+                # Value is not a valid enum member, continue with normal conversion
+                pass
         try:
             return int(value)
         except (TypeError, ValueError):
