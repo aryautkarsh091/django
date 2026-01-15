@@ -2,6 +2,38 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class DescriptorField(models.IntegerField):
+    """
+    A custom field that uses a descriptor which raises an exception
+    when accessed on the model class (rather than on an instance).
+    This mimics the behavior of certain third-party fields like PositionField.
+    """
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        setattr(cls, name, DescriptorFieldDescriptor(self))
+
+
+class DescriptorFieldDescriptor:
+    """
+    Descriptor that raises an exception when accessed on the class.
+    This simulates the behavior reported in the bug.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # Accessing on the class raises an exception
+            raise AttributeError(
+                "DescriptorField can only be accessed via an instance."
+            )
+        # Accessing on an instance works normally
+        return instance.__dict__.get(self.field.name)
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -45,6 +77,8 @@ class ValidationTestModel(models.Model):
     best_friend = models.OneToOneField(User, models.CASCADE, related_name='best_friend')
     # This field is intentionally 2 characters long (#16080).
     no = models.IntegerField(verbose_name="Number", blank=True, null=True)
+    # A field with a descriptor that raises AttributeError when accessed on the class
+    descriptor_field = DescriptorField(default=0)
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"

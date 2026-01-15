@@ -509,6 +509,41 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_valid_case_with_descriptor_field(self):
+        """
+        Test that a field with a descriptor that raises AttributeError when
+        accessed on the model class (but exists in _meta.get_field) is valid.
+        This reproduces the bug with django-positions' PositionField.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'descriptor_field')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_descriptor_field_returning_none(self):
+        """
+        Test that a field descriptor returning None is handled correctly.
+        This tests the fix for ticket #28490 where a descriptor returns None.
+        A descriptor returning None should be valid for list_display.
+        """
+        # Create a model with a field descriptor that returns None
+        class NoneDescriptor:
+            def __get__(self, instance, owner=None):
+                return None
+
+        class TestModel(ValidationTestModel):
+            class Meta:
+                proxy = True
+
+        # Add a descriptor that returns None
+        TestModel.none_field = NoneDescriptor()
+
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('none_field',)
+
+        # Should be valid - a descriptor returning None is acceptable
+        self.assertIsValid(TestModelAdmin, TestModel)
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 
