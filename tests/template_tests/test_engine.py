@@ -21,6 +21,41 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute
+        of the engine.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': '<script>alert("xss")</script>'}),
+            'obj:<script>alert("xss")</script>\n',
+        )
+
+    def test_autoescape_on(self):
+        """
+        Engine.render_to_string() with autoescape=True should escape HTML.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=True)
+        self.assertEqual(
+            engine.render_to_string('test_context.html', {'obj': '<script>alert("xss")</script>'}),
+            'obj:&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;\n',
+        )
+
+    def test_existing_context_not_rewrapped(self):
+        """
+        Engine.render_to_string() should not rewrap a Context object.
+        This tests the backwards compatibility path.
+        """
+        engine = Engine(dirs=[TEMPLATE_DIR], autoescape=False)
+        # Create a Context with autoescape=True (different from engine)
+        ctx = Context({'obj': '<script>alert("xss")</script>'}, autoescape=True)
+        # The Context's autoescape setting should be respected, not the engine's
+        self.assertEqual(
+            engine.render_to_string('test_context.html', ctx),
+            'obj:&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;\n',
+        )
+
 
 class GetDefaultTests(SimpleTestCase):
 
