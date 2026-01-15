@@ -1,7 +1,8 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
 
 from .tests import AdminDocsSimpleTestCase
@@ -118,3 +119,34 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_replace_named_groups(self):
+        """
+        replace_named_groups() should replace named groups with their group names.
+        """
+        tests = (
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', '^<a>/b/<c>/$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)$', '^<a>/b/<c>$'),
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)$', '^<a>/b/<c>$'),
+            # Regression test: Named groups at end without trailing char
+            (r'^(?P<a>\w+)$', '^<a>$'),
+            (r'(?P<pk>[^/.]+)', '<pk>'),
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', 'entries/<pk>/relationships/<related_field>'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_unnamed_groups(self):
+        """
+        replace_unnamed_groups() should replace unnamed groups with '<var>'.
+        """
+        tests = (
+            # Regression test: Unnamed groups at end without trailing char
+            (r'^a/(\w+)$', '^a/<var>$'),
+            (r'entries/(\w+)', 'entries/<var>'),
+            (r'^b/((x|y)\w+)$', '^b/<var>$'),
+        )
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_unnamed_groups(pattern), expected)
