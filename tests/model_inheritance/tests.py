@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,112 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritancePrimaryKeyResetTests(TestCase):
+    def test_reset_primary_key_on_child_model(self):
+        """
+        Test that resetting the primary key to None on a child model
+        creates a new object instead of overwriting the existing one.
+        Regression test for issue where setting pk=None on child model
+        doesn't work correctly in multi-table inheritance.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        first_pk = derived.pk
+
+        # Get item and access as Derived
+        item = Item.objects.get(pk=first_pk)
+        obj = item.derived
+
+        # Reset the primary key and field using the reset() method
+        # which sets the parent's pk field (uid) to None
+        obj.reset()
+        # Note: obj.uid is None, but obj.pk (which is item_ptr_id) is still set
+        # This is expected because in multi-table inheritance, the child's pk
+        # is the link field to the parent, not the parent's pk field
+        self.assertIsNone(obj.uid)
+        self.assertFalse(obj.f)
+
+        # Save should create a new object because uid is None
+        obj.save()
+        second_pk = obj.pk
+
+        # Verify a new object was created
+        self.assertIsNotNone(second_pk)
+        self.assertNotEqual(first_pk, second_pk)
+
+        # Verify the original object still exists with f=True
+        original = Item.objects.get(pk=first_pk)
+        self.assertTrue(original.f)
+
+        # Verify the new object exists with f=False
+        new_obj = Item.objects.get(pk=second_pk)
+        self.assertFalse(new_obj.f)
+
+        # Verify we have two objects total
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_primary_key_using_pk_property(self):
+        """
+        Test that setting pk=None directly on a child model works correctly.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        first_pk = derived.pk
+
+        # Get and reset using pk property
+        obj = Derived.objects.get(pk=first_pk)
+        obj.pk = None
+        obj.f = False
+
+        # After setting pk=None, both uid and item_ptr_id should be None
+        self.assertIsNone(obj.pk)
+        self.assertIsNone(obj.uid)
+        self.assertIsNone(obj.item_ptr_id)
+
+        # Save should create a new object
+        obj.save()
+        second_pk = obj.pk
+
+        # Verify a new object was created
+        self.assertIsNotNone(second_pk)
+        self.assertNotEqual(first_pk, second_pk)
+
+        # Verify the original object still exists with f=True
+        original = Item.objects.get(pk=first_pk)
+        self.assertTrue(original.f)
+
+        # Verify the new object exists with f=False
+        new_obj = Item.objects.get(pk=second_pk)
+        self.assertFalse(new_obj.f)
+
+        # Verify we have two objects total
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_primary_key_multiple_times(self):
+        """
+        Test that resetting primary key works correctly multiple times.
+        """
+        # Create first object
+        obj1 = Derived.objects.create(f=True)
+        pk1 = obj1.pk
+
+        # Reset and create second object
+        obj1.uid = None
+        obj1.f = False
+        obj1.save()
+        pk2 = obj1.pk
+
+        # Reset and create third object
+        obj1.uid = None
+        obj1.save()
+        pk3 = obj1.pk
+
+        # Verify all three objects exist
+        self.assertEqual(Derived.objects.count(), 3)
+        self.assertTrue(Item.objects.get(pk=pk1).f)
+        self.assertFalse(Item.objects.get(pk=pk2).f)
+        self.assertFalse(Item.objects.get(pk=pk3).f)

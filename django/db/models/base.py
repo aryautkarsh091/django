@@ -569,6 +569,11 @@ class Model(metaclass=ModelBase):
         return getattr(self, meta.pk.attname)
 
     def _set_pk_val(self, value):
+        for parent, field in self._meta.parents.items():
+            if field:
+                setattr(self, field.attname, value)
+            # Also set the parent's primary key field
+            setattr(self, parent._meta.pk.attname, value)
         return setattr(self, self._meta.pk.attname, value)
 
     pk = property(_get_pk_val, _set_pk_val)
@@ -804,9 +809,16 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            if field:
+                parent_pk = getattr(self, parent._meta.pk.attname)
+                field_value = getattr(self, field.attname)
+                # Only sync from link field to parent pk if parent pk is None,
+                # link field is not None, and we're adding a new record or
+                # both parent pk and link field were initially unset.
+                if parent_pk is None and field_value is not None and self._state.adding:
+                    setattr(self, parent._meta.pk.attname, field_value)
+                elif parent_pk is not None and field_value is None:
+                    setattr(self, field.attname, parent_pk)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,
