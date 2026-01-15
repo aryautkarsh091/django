@@ -781,6 +781,28 @@ class BasicExpressionsTests(TestCase):
             [self.example_inc.ceo, self.max],
         )
 
+    def test_expressionwrapper_with_constant_value_in_group_by(self):
+        """
+        ExpressionWrapper with a constant Value should not be included in the
+        GROUP BY clause since constants don't affect grouping.
+        """
+        # Test with ExpressionWrapper wrapping a constant Value
+        result = Company.objects.annotate(
+            const_expr=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('const_expr', 'name').annotate(total=Sum('num_employees'))
+
+        # This should execute without raising a ProgrammingError
+        # The constant should not appear in the GROUP BY clause
+        self.assertEqual(len(result), 3)
+        for item in result:
+            self.assertEqual(item['const_expr'], 3)
+
+        # Verify that the aggregation is correct
+        company_totals = {item['name']: item['total'] for item in result}
+        self.assertEqual(company_totals['Example Inc.'], 2300)
+        self.assertEqual(company_totals['Foobar Ltd.'], 3)
+        self.assertEqual(company_totals['Test GmbH'], 32)
+
 
 class IterableLookupInnerExpressionsTests(TestCase):
     @classmethod
