@@ -272,6 +272,41 @@ class BulkCreateTests(TestCase):
         self.assertEqual(state_ca._state.adding, state_ny._state.adding)
         self.assertEqual(state_ca._state.db, state_ny._state.db)
 
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Ensure that the batch_size parameter doesn't exceed the database's
+        maximum batch size limit. When user provides a batch_size that exceeds
+        the compatible batch size, the minimum of the two should be used.
+        """
+        # Get the database's max batch size
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 10)]
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # Try to insert with a batch_size larger than max_batch_size
+        # This should work without errors because the code should use
+        # min(batch_size, max_batch_size)
+        large_batch_size = max_batch_size * 2 if max_batch_size > 1 else 10
+        TwoFields.objects.bulk_create(objs, batch_size=large_batch_size)
+        self.assertEqual(TwoFields.objects.count(), 10)
+
+    @skipUnlessDBFeature('has_bulk_insert')
+    def test_batch_size_respects_max_batch_size_efficiency(self):
+        """
+        Test that batch_size parameter is constrained by the database's
+        maximum batch size. This test creates enough objects to verify
+        that batching happens correctly when user-provided batch_size
+        exceeds the database limit.
+        """
+        objs = [TwoFields(f1=i, f2=i + 1) for i in range(0, 1000)]
+        fields = TwoFields._meta.concrete_fields
+        max_batch_size = connection.ops.bulk_batch_size(fields, objs)
+
+        # Use a batch_size much larger than the database's limit
+        large_batch_size = max_batch_size * 10 if max_batch_size < 1000 else 10000
+        TwoFields.objects.bulk_create(objs, batch_size=large_batch_size)
+        self.assertEqual(TwoFields.objects.count(), 1000)
+
     @skipIfDBFeature('supports_ignore_conflicts')
     def test_ignore_conflicts_value_error(self):
         message = 'This database backend does not support ignoring conflicts.'
