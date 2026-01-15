@@ -75,6 +75,38 @@ class SchemaIndexesTests(TestCase):
         index_sql = connection.schema_editor()._model_indexes_sql(IndexTogetherSingleList)
         self.assertEqual(len(index_sql), 1)
 
+    def test_index_sql_whitespace(self):
+        """
+        Test proper whitespace in CREATE INDEX SQL statements without opclasses.
+        Regression test for missing space before DESC.
+        """
+        import re
+        editor = connection.schema_editor()
+
+        # Test 1: Index with descending order (no opclass)
+        # Should have space before DESC
+        index1 = Index(fields=['-headline'], name='test_desc_idx')
+        sql1 = str(index1.create_sql(Article, editor))
+        # Extract the column part - it should be quoted column name followed by space and DESC
+        # The exact quoting depends on the backend, but there should be space before DESC
+        self.assertIn(' DESC', sql1)
+        # Make sure there's no case of missing space (e.g., "column"DESC or 'column'DESC)
+        # This is database-agnostic test
+        # Look for quoted identifier followed immediately by DESC (without space)
+        # Matches: "column"DESC or 'column'DESC or `column`DESC
+        pattern = r'["\'\`]\w+["\'\`]DESC'
+        self.assertIsNone(re.search(pattern, sql1),
+                        f'Found missing space before DESC in: {sql1}')
+
+        # Test 2: Multiple columns with mixed ordering
+        index2 = Index(fields=['headline', '-pub_date'], name='test_mixed_idx')
+        sql2 = str(index2.create_sql(Article, editor))
+        # Verify DESC is present with proper spacing
+        self.assertIn(' DESC', sql2)
+        # Make sure there's no case of missing space
+        self.assertIsNone(re.search(pattern, sql2),
+                        f'Found missing space before DESC in: {sql2}')
+
 
 @skipIf(connection.vendor == 'postgresql', 'opclasses are PostgreSQL only')
 class SchemaIndexesNotPostgreSQLTests(TransactionTestCase):
@@ -222,6 +254,57 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
         with editor.connection.cursor() as cursor:
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
+
+    def test_create_index_sql_whitespace(self):
+        """
+        Test proper whitespace in CREATE INDEX SQL statements.
+        Regression test for missing space before DESC and trailing space
+        after opclass.
+        """
+        with connection.schema_editor() as editor:
+            # Test 1: Index with descending order (no opclass)
+            # Should have space before DESC
+            index1 = Index(fields=['-body'], name='test_desc_idx')
+            sql1 = str(index1.create_sql(IndexedArticle2, editor))
+            # Verify proper spacing before DESC (not "column"DESC)
+            self.assertIn('"body" DESC', sql1)
+            self.assertNotIn('"body"DESC', sql1)
+
+            # Test 2: Index with opclass only (no explicit ordering)
+            # Should NOT have trailing space
+            index2 = Index(
+                fields=['headline'],
+                name='test_opclass_idx',
+                opclasses=['varchar_pattern_ops'],
+            )
+            sql2 = str(index2.create_sql(IndexedArticle2, editor))
+            # Verify no trailing space after opclass (not "opclass )")
+            self.assertIn('varchar_pattern_ops)', sql2)
+            self.assertNotIn('varchar_pattern_ops )', sql2)
+
+            # Test 3: Index with opclass and descending order
+            # Should have proper spacing between opclass and DESC
+            index3 = Index(
+                fields=['-body'],
+                name='test_opclass_desc_idx',
+                opclasses=['text_pattern_ops'],
+            )
+            sql3 = str(index3.create_sql(IndexedArticle2, editor))
+            # Verify proper spacing
+            self.assertIn('text_pattern_ops DESC', sql3)
+
+            # Test 4: Multiple columns with mixed configurations
+            index4 = Index(
+                fields=['headline', '-body'],
+                name='test_mixed_idx',
+                opclasses=['varchar_pattern_ops', 'text_pattern_ops'],
+            )
+            sql4 = str(index4.create_sql(IndexedArticle2, editor))
+            # Verify first column doesn't have trailing space before comma
+            self.assertIn('varchar_pattern_ops, ', sql4)
+            self.assertNotIn('varchar_pattern_ops , ', sql4)
+            # Verify second column has proper DESC spacing
+            self.assertIn('text_pattern_ops DESC', sql4)
 
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
