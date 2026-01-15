@@ -571,6 +571,20 @@ class MigrationAutodetector:
                     None,
                     True
                 ))
+            # Depend on removal of fields from base models if they're moving down
+            # the inheritance hierarchy (prevents FieldError for field clashes)
+            for base in model_state.bases:
+                if isinstance(base, str) and "." in base:
+                    base_app_label, base_name = base.split(".", 1)
+                    # Check if the base exists in the old state
+                    base_key = (base_app_label, base_name.lower())
+                    if base_key in self.kept_model_keys:
+                        # Check if any fields in the new model were in the old base model
+                        old_base_fields = self.from_state.models[base_key].fields
+                        for field_name in model_state.fields:
+                            if field_name in old_base_fields and field_name not in related_fields:
+                                # This field is moving from the base to the child
+                                dependencies.append((base_app_label, base_name.lower(), field_name, False))
             # Generate creation operation
             self.add_operation(
                 app_label,

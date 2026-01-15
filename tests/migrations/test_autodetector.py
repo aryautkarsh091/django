@@ -2454,3 +2454,77 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_mti_inheritance_field_move_to_child(self):
+        """
+        Tests that moving a field from parent to child model creates
+        RemoveField before CreateModel to avoid field clashes.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_mti_inheritance_multiple_fields_move_to_child(self):
+        """
+        Tests that moving multiple fields from parent to child model creates
+        all RemoveField operations before CreateModel.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+
+    def test_mti_inheritance_field_move_to_existing_child(self):
+        """
+        Tests that moving a field from parent to an already existing child
+        model creates RemoveField before AddField.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+            ModelState('app', 'Book', [], bases=('app.Readable',)),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("title", models.CharField(max_length=200)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'AddField'])

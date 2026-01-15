@@ -3047,6 +3047,70 @@ class OperationTests(OperationTestBase):
             operation.database_backwards(app_label, editor, new_state, project_state)
         assertModelsAndTables(after_db=False)
 
+    def test_create_model_inheritance_with_field_from_parent(self):
+        """
+        Tests creating a child model with a field that existed in parent.
+        This simulates moving a field from parent to child model and should
+        not raise FieldError about field clashes.
+        """
+        # First, create the parent model with a field
+        project_state = ProjectState()
+        create_parent = migrations.CreateModel(
+            "Readable",
+            [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ],
+        )
+        new_state = project_state.clone()
+        create_parent.state_forwards("test_cfp", new_state)
+        self.assertTableNotExists("test_cfp_readable")
+        with connection.schema_editor() as editor:
+            create_parent.database_forwards("test_cfp", editor, project_state, new_state)
+        self.assertTableExists("test_cfp_readable")
+
+        # Now remove the field from parent
+        remove_field = migrations.RemoveField(
+            model_name="Readable",
+            name="title",
+        )
+        project_state = new_state
+        new_state = project_state.clone()
+        remove_field.state_forwards("test_cfp", new_state)
+        with connection.schema_editor() as editor:
+            remove_field.database_forwards("test_cfp", editor, project_state, new_state)
+
+        # Now create the child model with that field
+        # This should not raise FieldError
+        create_child = migrations.CreateModel(
+            "Book",
+            [
+                ("readable_ptr", models.OneToOneField(
+                    "test_cfp.Readable",
+                    models.CASCADE,
+                    auto_created=True,
+                    parent_link=True,
+                    primary_key=True,
+                    serialize=False,
+                )),
+                ("title", models.CharField(max_length=200)),
+            ],
+            bases=("test_cfp.Readable",),
+        )
+        project_state = new_state
+        new_state = project_state.clone()
+        create_child.state_forwards("test_cfp", new_state)
+        self.assertTableNotExists("test_cfp_book")
+        # This should not raise FieldError
+        with connection.schema_editor() as editor:
+            create_child.database_forwards("test_cfp", editor, project_state, new_state)
+        self.assertTableExists("test_cfp_book")
+
+        # Test reversal
+        with connection.schema_editor() as editor:
+            create_child.database_backwards("test_cfp", editor, new_state, project_state)
+        self.assertTableNotExists("test_cfp_book")
+
 
 class SwappableOperationTests(OperationTestBase):
     """
