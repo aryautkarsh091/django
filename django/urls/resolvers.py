@@ -154,7 +154,12 @@ class RegexPattern(CheckURLMixin):
             # non-named groups. Otherwise, pass all non-named arguments as
             # positional arguments.
             kwargs = match.groupdict()
-            args = () if kwargs else match.groups()
+            if kwargs:
+                # Filter out None values from kwargs for optional groups
+                kwargs = {k: v for k, v in kwargs.items() if v is not None}
+                args = ()
+            else:
+                args = match.groups()
             return path[match.end():], args, kwargs
         return None
 
