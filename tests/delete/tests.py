@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, S, T, TextLogError, TextLogStep,
+    User, create_a, get_default_r,
 )
 
 
@@ -531,3 +532,83 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class DeletionOnlyFetchesRequiredFieldsTests(TestCase):
+    """
+    Test that deletion only fetches required fields, not all fields.
+    This is important for performance and to avoid issues with corrupted
+    or problematic text/blob fields (like the UnicodeDecodeError in #30427).
+    """
+
+    def test_only_necessary_fields_fetched(self):
+        """
+        Deletion should only fetch PK and FK fields, not text fields.
+        """
+        # Create test data
+        origin = Origin.objects.create()
+        step = TextLogStep.objects.create(origin=origin, name='test_step')
+        TextLogError.objects.create(
+            step=step,
+            line='This is a log line that should not be fetched',
+            line_number=1
+        )
+
+        # Attach a signal to prevent fast-delete optimization
+        # so we can verify the SELECT query behavior
+        def noop(*args, **kwargs):
+            pass
+        models.signals.post_delete.connect(noop, sender=TextLogError)
+
+        try:
+            # Track queries to verify only necessary fields are selected
+            from django.test.utils import CaptureQueriesContext
+            with CaptureQueriesContext(connection) as queries:
+                origin.delete()
+
+            # Verify that the SELECT query for TextLogError does NOT
+            # include the 'line' field
+            error_select_queries = [
+                q['sql'] for q in queries
+                if 'delete_textlogerror' in q['sql'].lower() and 'select' in q['sql'].lower()
+            ]
+
+            # There should be at least one SELECT for TextLogError
+            self.assertTrue(
+                len(error_select_queries) > 0,
+                f"Expected a SELECT query for delete_textlogerror. Queries: {[q['sql'] for q in queries]}"
+            )
+
+            # The SELECT should NOT include the 'line' field
+            # It should only include: id (pk) and step_id (fk)
+            for query in error_select_queries:
+                # Check that 'line' field is not in the query
+                # (but allow 'line_number' which is a FK-related field)
+                query_lower = query.lower()
+                # Remove 'line_number' references to check for 'line' field
+                query_without_line_number = query_lower.replace('line_number', 'LINENUMBER')
+                self.assertNotIn(
+                    '"line"',
+                    query_lower,
+                    f"The 'line' text field should not be fetched during deletion. Query: {query}"
+                )
+        finally:
+            models.signals.post_delete.disconnect(noop, sender=TextLogError)
+
+    def test_cascade_with_only_required_fields(self):
+        """
+        Cascading deletion should work correctly with only required fields.
+        """
+        origin = Origin.objects.create()
+        step = TextLogStep.objects.create(origin=origin, name='test_step')
+        error1 = TextLogError.objects.create(step=step, line='line 1', line_number=1)
+        error2 = TextLogError.objects.create(step=step, line='line 2', line_number=2)
+
+        # Delete origin and verify cascade
+        deleted_count, deleted_objs = origin.delete()
+
+        # Verify all related objects were deleted
+        self.assertEqual(deleted_count, 4)  # origin + step + 2 errors
+        self.assertFalse(Origin.objects.exists())
+        self.assertFalse(TextLogStep.objects.exists())
+        self.assertFalse(TextLogError.objects.exists())

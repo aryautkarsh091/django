@@ -126,3 +126,21 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    """A model to test that deletion only fetches necessary fields."""
+    pass
+
+
+class TextLogStep(models.Model):
+    """Simulates a model like text_log_step from the issue."""
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    name = models.CharField(max_length=200)
+
+
+class TextLogError(models.Model):
+    """Simulates the problematic model from the issue with a large text field."""
+    step = models.ForeignKey(TextLogStep, models.CASCADE)
+    line = models.TextField()  # This field should NOT be fetched during deletion
+    line_number = models.IntegerField()
