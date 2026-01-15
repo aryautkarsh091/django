@@ -232,3 +232,14 @@ class Node(models.Model):
 
     class Meta:
         apps = new_apps
+
+
+class TagUniqueAndIndexTogether(models.Model):
+    """Model with both unique_together and index_together on the same fields."""
+    title = models.CharField(max_length=255)
+    slug = models.SlugField()
+
+    class Meta:
+        apps = new_apps
+        unique_together = [["slug", "title"]]
+        index_together = [["slug", "title"]]
