@@ -87,3 +87,16 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_case_count_with_distinct(self):
+        """Test Count with both Case condition and distinct=True."""
+        agg = Count(
+            Case(When(friends__age__gte=40, then=F('friends__id'))),
+            distinct=True,
+        )
+        # Should produce valid SQL: COUNT(DISTINCT CASE WHEN ...)
+        result = Author.objects.aggregate(count=agg)['count']
+        # a1 has friends a2 (age=60) and a3 (age=100), both >= 40
+        # Due to m2m symmetry: a2 also has a1 as friend (age=40 >= 40)
+        # So we get distinct IDs: a1.id, a2.id, a3.id = 3 distinct values
+        self.assertEqual(result, 3)
