@@ -1608,6 +1608,36 @@ templates used by the :class:`ModelAdmin` views:
             def get_sortable_by(self, request):
                 return {*self.get_list_display(request)} - {'rank'}
 
+.. method:: ModelAdmin.get_inlines(request, obj=None)
+
+    The ``get_inlines()`` method is given the ``HttpRequest`` and the ``obj``
+    being edited (or ``None`` on an add form) and is expected to return a
+    ``list`` or ``tuple`` of inline classes (not instances) to use for the
+    admin. This allows you to dynamically determine which inline classes to
+    use based on the request or the object being edited.
+
+    By default, this returns the value of :attr:`inlines`. For example, you
+    could use this to show different inlines based on the object being edited::
+
+        class MyModelAdmin(admin.ModelAdmin):
+            inlines = [MyInline]
+
+            def get_inlines(self, request, obj=None):
+                if obj and obj.status == 'published':
+                    return [MyInline, ExtraInline]
+                return [MyInline]
+
+    Or based on the user's permissions::
+
+        def get_inlines(self, request, obj=None):
+            if request.user.is_superuser:
+                return [MyInline, AdvancedInline]
+            return [MyInline]
+
+    This is simpler than overriding :meth:`get_inline_instances` because you
+    don't need to manually instantiate the inline classes or copy the
+    permission checking logic.
+
 .. method:: ModelAdmin.get_inline_instances(request, obj=None)
 
     The ``get_inline_instances`` method is given the ``HttpRequest`` and the
@@ -1626,6 +1656,10 @@ templates used by the :class:`ModelAdmin` views:
     If you override this method, make sure that the returned inlines are
     instances of the classes defined in :attr:`inlines` or you might encounter
     a "Bad Request" error when adding related objects.
+
+    In most cases, it's simpler to override :meth:`get_inlines` instead, which
+    allows you to customize which inline classes are used without having to
+    handle instantiation and permission checking.
 
 .. method:: ModelAdmin.get_urls()
 
