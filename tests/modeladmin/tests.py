@@ -459,6 +459,51 @@ class ModelAdminTests(TestCase):
         # Without the override this would be ForeignKeyRawIdWidget.
         self.assertIsInstance(band_widget, Select)
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget parameter in formfield_for_manytomany() should not be
+        overridden if explicitly provided, similar to formfield_for_foreignkey().
+        """
+        from django.forms.widgets import CheckboxSelectMultiple
+
+        # Register Band for autocomplete to work
+        class BandAdmin(ModelAdmin):
+            search_fields = ['name']
+        self.site.register(Band, BandAdmin)
+
+        try:
+            # Test with autocomplete_fields - widget should not be overridden
+            class SongAdminWithAutocomplete(ModelAdmin):
+                autocomplete_fields = ['featuring']
+
+                def formfield_for_dbfield(self, db_field, request, **kwargs):
+                    if db_field.name == 'featuring':
+                        # Set widget before calling formfield_for_manytomany
+                        kwargs['widget'] = CheckboxSelectMultiple
+                    return super().formfield_for_dbfield(db_field, request, **kwargs)
+
+            ma = SongAdminWithAutocomplete(Song, self.site)
+            form = ma.get_form(request)
+            # The widget should be CheckboxSelectMultiple, not AutocompleteSelectMultiple
+            self.assertIsInstance(form.base_fields['featuring'].widget.widget, CheckboxSelectMultiple)
+
+            # Test with filter_vertical - widget should not be overridden
+            class SongAdminWithFilterVertical(ModelAdmin):
+                filter_vertical = ['featuring']
+
+                def formfield_for_dbfield(self, db_field, request, **kwargs):
+                    if db_field.name == 'featuring':
+                        # Set widget before calling formfield_for_manytomany
+                        kwargs['widget'] = CheckboxSelectMultiple
+                    return super().formfield_for_dbfield(db_field, request, **kwargs)
+
+            ma = SongAdminWithFilterVertical(Song, self.site)
+            form = ma.get_form(request)
+            # The widget should be CheckboxSelectMultiple, not FilteredSelectMultiple
+            self.assertIsInstance(form.base_fields['featuring'].widget.widget, CheckboxSelectMultiple)
+        finally:
+            self.site.unregister(Band)
+
     def test_queryset_override(self):
         # If the queryset of a ModelChoiceField in a custom form is overridden,
         # RelatedFieldWidgetWrapper doesn't mess that up.
