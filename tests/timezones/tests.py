@@ -578,6 +578,47 @@ class ForcedTimeZoneDatabaseTests(TransactionTestCase):
         fake_dt = datetime.datetime(2011, 9, 1, 17, 20, 30, tzinfo=UTC)
         self.assertEqual(event.dt, fake_dt)
 
+    def test_date_lookup_with_database_timezone(self):
+        """
+        Test that __date lookups respect the database TIME_ZONE setting.
+        Regression test for issue where date lookups always used UTC instead
+        of the database timezone.
+        """
+        # Create an event at a specific datetime
+        # In Africa/Nairobi (UTC+3), this is 2017-07-06 20:50:00
+        dt = datetime.datetime(2017, 7, 6, 17, 50, 0, tzinfo=UTC)
+        Event.objects.create(dt=dt)
+
+        # When the database uses Africa/Nairobi timezone, querying with __date
+        # should use the Nairobi date (2017-07-06), not UTC date
+        event_exists = Event.objects.filter(dt__date=datetime.date(2017, 7, 6)).exists()
+        self.assertTrue(event_exists)
+
+        # Should not match the UTC date (which would be 2017-07-06 17:50:00)
+        # But we're looking for 2017-07-07 which doesn't match
+        event_exists = Event.objects.filter(dt__date=datetime.date(2017, 7, 7)).exists()
+        self.assertFalse(event_exists)
+
+    def test_date_lookup_with_different_database_timezone(self):
+        """
+        Test __date lookups when database timezone differs from Django timezone.
+        """
+        # Create event with Nairobi as app timezone (UTC+3)
+        # 2017-07-06 23:00:00 in Nairobi = 2017-07-06 20:00:00 UTC
+        dt = datetime.datetime(2017, 7, 6, 20, 0, 0, tzinfo=UTC)
+        Event.objects.create(dt=dt)
+
+        # Query with Bangkok timezone (UTC+7) as database timezone
+        # The stored time in Bangkok would be interpreted as 2017-07-07 03:00:00
+        with self.override_database_connection_timezone('Asia/Bangkok'):
+            # In Bangkok timezone, this datetime is on 2017-07-07
+            event_exists = Event.objects.filter(dt__date=datetime.date(2017, 7, 7)).exists()
+            self.assertTrue(event_exists)
+
+            # Should not match 2017-07-06
+            event_exists = Event.objects.filter(dt__date=datetime.date(2017, 7, 6)).exists()
+            self.assertFalse(event_exists)
+
 
 @skipUnlessDBFeature('supports_timezones')
 @override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
