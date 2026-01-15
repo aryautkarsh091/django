@@ -5,8 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
-    ModelToValidate,
+    Article, ArticleWithCustomManager, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest, ModelToValidate,
 )
 
 
@@ -194,3 +194,62 @@ class GenericIPAddressFieldTests(ValidationAssertions, TestCase):
         self.assertIsNone(giptm.full_clean())
         giptm = GenericIPAddressTestModel(generic_ip=None)
         self.assertIsNone(giptm.full_clean())
+
+
+class ForeignKeyBaseManagerValidationTests(ValidationAssertions, TestCase):
+    """Test ForeignKey validation with custom managers."""
+
+    def test_validate_archived_article_uses_base_manager(self):
+        """
+        ForeignKey.validate() should use _base_manager so it can validate
+        objects that are filtered out by the default manager.
+        """
+        # Create an archived article
+        archived_article = ArticleWithCustomManager._base_manager.create(
+            title='Archived Article', archived=True
+        )
+
+        # The article should not be in the default manager's queryset
+        self.assertEqual(
+            ArticleWithCustomManager.objects.filter(pk=archived_article.pk).count(), 0
+        )
+
+        # But it should be in the base manager's queryset
+        self.assertEqual(
+            ArticleWithCustomManager._base_manager.filter(pk=archived_article.pk).count(), 1
+        )
+
+        # Create a FavoriteArticle instance with the archived article
+        favorite = FavoriteArticle(article=archived_article)
+
+        # This should NOT raise a ValidationError because validate() now uses _base_manager
+        self.assertIsNone(favorite.full_clean())
+
+        # The instance should be valid and saveable
+        favorite.save()
+        self.assertEqual(FavoriteArticle.objects.count(), 1)
+
+    def test_validate_non_archived_article(self):
+        """Non-archived articles should still validate correctly."""
+        # Create a non-archived article
+        article = ArticleWithCustomManager.objects.create(title='Active Article', archived=False)
+
+        # The article should be in the default manager's queryset
+        self.assertEqual(ArticleWithCustomManager.objects.filter(pk=article.pk).count(), 1)
+
+        # Create a FavoriteArticle instance
+        favorite = FavoriteArticle(article=article)
+
+        # This should not raise a ValidationError
+        self.assertIsNone(favorite.full_clean())
+
+        favorite.save()
+        self.assertEqual(FavoriteArticle.objects.count(), 1)
+
+    def test_validate_nonexistent_article_fails(self):
+        """Validation should still fail for truly non-existent objects."""
+        # Try to create a FavoriteArticle with a non-existent article ID
+        favorite = FavoriteArticle(article_id=99999)
+
+        # This SHOULD raise a ValidationError
+        self.assertFailsValidation(favorite.full_clean, ['article'])
