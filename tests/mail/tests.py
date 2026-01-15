@@ -14,6 +14,7 @@ from email.utils import parseaddr
 from io import StringIO
 from smtplib import SMTP, SMTPAuthenticationError, SMTPException
 from ssl import SSLError
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.mail import (
@@ -402,6 +403,49 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
         self.assertTrue(
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
+
+    def test_non_ascii_dns_non_unicode_email_encoding(self):
+        """
+        Test that non-ASCII DNS names are properly converted to punycode
+        when email encoding is non-unicode (e.g., iso-8859-1).
+        Regression test for crash when hostname contains non-ASCII characters.
+        """
+        with patch('django.core.mail.utils.socket.getfqdn', return_value='漢字'):
+            # Clear the cached DNS name to pick up the mocked value
+            from django.core.mail.utils import DNS_NAME
+            if hasattr(DNS_NAME, '_fqdn'):
+                delattr(DNS_NAME, '_fqdn')
+
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+
+            # Message-ID should contain the punycode version of the domain
+            message_id = message['Message-ID']
+            self.assertIn('xn--', message_id)
+            # The punycode for 漢字 is xn--p8s937b
+            self.assertIn('xn--p8s937b', message_id)
+
+    def test_non_ascii_dns_unicode_email_encoding(self):
+        """
+        Test that non-ASCII DNS names are properly converted to punycode
+        even when email encoding is unicode (e.g., utf-8).
+        """
+        with patch('django.core.mail.utils.socket.getfqdn', return_value='正宗'):
+            # Clear the cached DNS name to pick up the mocked value
+            from django.core.mail.utils import DNS_NAME
+            if hasattr(DNS_NAME, '_fqdn'):
+                delattr(DNS_NAME, '_fqdn')
+
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            # utf-8 is the default encoding
+            message = email.message()
+
+            # Message-ID should contain the punycode version of the domain
+            message_id = message['Message-ID']
+            self.assertIn('xn--', message_id)
+            # The punycode for 正宗 is xn--jbt908a
+            self.assertIn('xn--jbt908a', message_id)
 
     def test_attachments(self):
         """Regression test for #9367"""
