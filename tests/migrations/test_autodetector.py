@@ -821,6 +821,104 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="name", preserve_default=False)
         self.assertOperationFieldAttributes(changes, "testapp", 0, 0, default="Some Name")
 
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Tests that altering a field to a FK adds a dependency on the
+        other app, particularly when the related model is in a different app.
+        """
+        before = [
+            ModelState('testapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('publisher_id', models.UUIDField(null=True)),
+            ]),
+            ModelState('otherapp', 'Publisher', [
+                ('id', models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState('testapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('publisher_id', models.ForeignKey('otherapp.Publisher', models.SET_NULL, null=True)),
+            ]),
+            ModelState('otherapp', 'Publisher', [
+                ('id', models.UUIDField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name='publisher_id')
+        # Check that the migration has a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', '__first__')])
+
+    def test_alter_fk_to_different_model(self):
+        """
+        #23938 - Tests that altering a ForeignKey to point to a different model
+        creates a dependency on the new related model.
+        """
+        before = [
+            ModelState('testapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('publisher', models.ForeignKey('testapp.Publisher', models.CASCADE)),
+            ]),
+            ModelState('testapp', 'Publisher', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+            ModelState('otherapp', 'NewPublisher', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState('testapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('publisher', models.ForeignKey('otherapp.NewPublisher', models.CASCADE)),
+            ]),
+            ModelState('testapp', 'Publisher', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+            ModelState('otherapp', 'NewPublisher', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name='publisher')
+        # Check that the migration has a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', '__first__')])
+
+    def test_alter_field_to_m2m_dependency_other_app(self):
+        """
+        #23938 - Tests that altering a field to a ManyToManyField adds a
+        dependency on the other app.
+        """
+        before = [
+            ModelState('testapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('publishers', models.CharField(max_length=100)),
+            ]),
+            ModelState('otherapp', 'Publisher', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        after = [
+            ModelState('testapp', 'Author', [
+                ('id', models.AutoField(primary_key=True)),
+                ('publishers', models.ManyToManyField('otherapp.Publisher')),
+            ]),
+            ModelState('otherapp', 'Publisher', [
+                ('id', models.AutoField(primary_key=True)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        # Should generate RemoveField and AddField, not AlterField
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ['RemoveField', 'AddField'])
+        # Check that the AddField has a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [('otherapp', '__first__')])
+
     def test_rename_field(self):
         """Tests autodetection of renamed fields."""
         changes = self.get_changes(
