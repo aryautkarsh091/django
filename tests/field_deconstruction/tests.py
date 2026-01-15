@@ -273,6 +273,17 @@ class FieldDeconstructionTests(SimpleTestCase):
         self.assertEqual(kwargs, {"to": "auth.permission", "on_delete": models.CASCADE})
         self.assertEqual(kwargs['to'].setting_name, "AUTH_USER_MODEL")
 
+    def test_foreign_key_to_missing_model_with_mixed_case_app_label(self):
+        """
+        Deconstruct a ForeignKey to a model with a mixed-case app label.
+        Regression test for #31735.
+        """
+        # Test string model reference with mixed-case app label
+        field = models.ForeignKey("MixedCaseApp.Model", models.CASCADE)
+        name, path, args, kwargs = field.deconstruct()
+        # App label case should be preserved, model name should be lowercased
+        self.assertEqual(kwargs['to'], 'MixedCaseApp.model')
+
     def test_one_to_one(self):
         # Test basic pointing
         from django.contrib.auth.models import Permission

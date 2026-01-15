@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from django.apps import AppConfig
 from django.apps.registry import Apps, apps as global_apps
 from django.conf import settings
+from django.core.exceptions import AppRegistryNotReady
 from django.db import models
 from django.db.models.fields.related import RECURSIVE_RELATIONSHIP_CONSTANT
 from django.db.models.options import DEFAULT_NAMES, normalize_together
@@ -18,7 +19,25 @@ from .exceptions import InvalidBasesError
 def _get_app_label_and_model_name(model, app_label=''):
     if isinstance(model, str):
         split = model.split('.', 1)
-        return tuple(split) if len(split) == 2 else (app_label, split[0])
+        if len(split) == 2:
+            # When the model string includes an app label, we need to normalize it
+            # to match the actual case used in the app registry, since app labels
+            # should be treated case-insensitively.
+            # We try to match against registered app labels case-insensitively.
+            given_app_label = split[0]
+            # Try to find the actual app label from global apps registry
+            try:
+                # Use case-insensitive lookup by iterating through all app configs
+                for app_config in global_apps.get_app_configs():
+                    if app_config.label.lower() == given_app_label.lower():
+                        return app_config.label, split[1]
+            except AppRegistryNotReady:
+                # If apps aren't ready yet, just use the provided app label
+                pass
+            # If we can't find a match, use the app label as-is
+            return given_app_label, split[1]
+        else:
+            return app_label, split[0]
     else:
         return model._meta.app_label, model._meta.model_name
 

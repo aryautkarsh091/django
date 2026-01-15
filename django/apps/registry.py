@@ -267,8 +267,15 @@ class Apps:
         It's safe to call this method at import time, even while the registry
         is being populated.
         """
+        # Try exact match first
         model = self.all_models[app_label].get(model_name.lower())
         if model is None:
+            # Try case-insensitive app label lookup for mixed-case app names
+            for registered_app_label in self.all_models.keys():
+                if registered_app_label.lower() == app_label.lower():
+                    model = self.all_models[registered_app_label].get(model_name.lower())
+                    if model is not None:
+                        return model
             raise LookupError(
                 "Model '%s.%s' not registered." % (app_label, model_name))
         return model
@@ -422,6 +429,15 @@ class Apps:
         key = model._meta.app_label, model._meta.model_name
         for function in self._pending_operations.pop(key, []):
             function(model)
+
+        # Also check for case-insensitive app label matches to handle
+        # mixed-case app names (e.g., 'DJ_RegLogin' vs 'dj_reglogin')
+        for pending_key in list(self._pending_operations.keys()):
+            pending_app_label, pending_model_name = pending_key
+            if (pending_app_label.lower() == model._meta.app_label.lower() and
+                    pending_model_name == model._meta.model_name):
+                for function in self._pending_operations.pop(pending_key, []):
+                    function(model)
 
 
 apps = Apps(installed_apps=None)
