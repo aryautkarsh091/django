@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,61 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Tests for using Choices in Django templates."""
+
+    def test_choices_do_not_call_in_templates(self):
+        """Choices classes should have do_not_call_in_templates set to True."""
+        self.assertTrue(hasattr(models.Choices, 'do_not_call_in_templates'))
+        self.assertTrue(models.Choices.do_not_call_in_templates)
+        self.assertTrue(hasattr(models.IntegerChoices, 'do_not_call_in_templates'))
+        self.assertTrue(models.IntegerChoices.do_not_call_in_templates)
+        self.assertTrue(hasattr(models.TextChoices, 'do_not_call_in_templates'))
+        self.assertTrue(models.TextChoices.do_not_call_in_templates)
+
+    def test_textchoices_in_template_comparison(self):
+        """TextChoices should be usable in template comparisons."""
+        engine = Engine()
+        template = engine.from_string(
+            '{% if year == YearInSchool.FRESHMAN %}freshman{% endif %}'
+        )
+        context = Context({
+            'year': YearInSchool.FRESHMAN,
+            'YearInSchool': YearInSchool,
+        })
+        result = template.render(context)
+        self.assertEqual(result, 'freshman')
+
+    def test_integerchoices_in_template_comparison(self):
+        """IntegerChoices should be usable in template comparisons."""
+        engine = Engine()
+        template = engine.from_string(
+            '{% if suit == Suit.HEART %}hearts{% endif %}'
+        )
+        context = Context({
+            'suit': Suit.HEART,
+            'Suit': Suit,
+        })
+        result = template.render(context)
+        self.assertEqual(result, 'hearts')
+
+    def test_choices_enum_member_access_in_template(self):
+        """Enum members should be accessible via the Choices class in templates."""
+        engine = Engine()
+        template = engine.from_string('{{ YearInSchool.SOPHOMORE }}')
+        context = Context({'YearInSchool': YearInSchool})
+        result = template.render(context)
+        # Should render as the value 'SO' due to __str__ method
+        self.assertEqual(result, 'SO')
+
+    def test_choices_not_called_in_template(self):
+        """Choices classes should not be called when accessed in templates."""
+        engine = Engine()
+        # Try to access an attribute of the Choices class
+        template = engine.from_string('{{ YearInSchool.names.0 }}')
+        context = Context({'YearInSchool': YearInSchool})
+        result = template.render(context)
+        # Should successfully access the names property without calling the class
+        self.assertEqual(result, 'FRESHMAN')
