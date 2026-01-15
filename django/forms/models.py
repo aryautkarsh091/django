@@ -42,13 +42,24 @@ def construct_instance(form, instance, fields=None, exclude=None):
         if not f.editable or isinstance(f, models.AutoField) \
                 or f.name not in cleaned_data:
             continue
+        # Allow fields in cleaned_data even if not in the form's declared fields.
+        # This allows clean() methods to set additional fields that may not be
+        # in the form but have been added to cleaned_data.
         if fields is not None and f.name not in fields:
-            continue
+            # Special case: if fields is an empty container, skip all fields
+            # to maintain backwards compatibility with explicit fields=()
+            if not fields:
+                continue
+            # If a field is in cleaned_data but not in the form's fields,
+            # it was likely set programmatically (e.g., in clean()).
+            # We should NOT skip it unless it's explicitly excluded.
+            pass
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
+        # Only check value_omitted_from_data if the field is actually in the form.
+        if (f.has_default() and f.name in form.fields and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
             continue
         # Defer saving file-type fields until after the other fields, so a
