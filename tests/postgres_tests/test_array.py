@@ -1130,3 +1130,60 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_array_checked_state(self):
+        """
+        Test that CheckboxInput widgets in SplitArrayWidget don't incorrectly
+        inherit the checked state from previous widgets in the array.
+        Regression test for issue where CheckboxInput.get_context() modifies
+        the attrs dict, causing all subsequent checkboxes to be checked.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('name', [True, False, True, False, False])
+        subwidgets = context['widget']['subwidgets']
+
+        # Check that each checkbox has the correct checked state
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertEqual(subwidgets[2]['attrs'].get('checked'), True)
+        self.assertNotIn('checked', subwidgets[3]['attrs'])
+        self.assertNotIn('checked', subwidgets[4]['attrs'])
+
+    def test_checkbox_array_all_checked(self):
+        """Test that all checkboxes can be properly checked."""
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('name', [True, True, True])
+        subwidgets = context['widget']['subwidgets']
+        for i, subwidget in enumerate(subwidgets):
+            self.assertEqual(
+                subwidget['attrs'].get('checked'),
+                True,
+                f'Checkbox {i} should be checked'
+            )
+
+    def test_checkbox_array_none_checked(self):
+        """Test that all checkboxes can be properly unchecked."""
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('name', [False, False, False])
+        subwidgets = context['widget']['subwidgets']
+        for i, subwidget in enumerate(subwidgets):
+            self.assertNotIn(
+                'checked',
+                subwidget['attrs'],
+                f'Checkbox {i} should not be checked'
+            )
+
+    def test_checkbox_array_with_id(self):
+        """Test that checkboxes with IDs preserve checked state correctly."""
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('name', [True, False, True], attrs={'id': 'test_id'})
+        subwidgets = context['widget']['subwidgets']
+
+        self.assertEqual(subwidgets[0]['attrs'].get('checked'), True)
+        self.assertEqual(subwidgets[0]['attrs'].get('id'), 'test_id_0')
+
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertEqual(subwidgets[1]['attrs'].get('id'), 'test_id_1')
+
+        self.assertEqual(subwidgets[2]['attrs'].get('checked'), True)
+        self.assertEqual(subwidgets[2]['attrs'].get('id'), 'test_id_2')
