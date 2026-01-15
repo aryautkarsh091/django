@@ -1507,6 +1507,16 @@ class AggregationTests(TestCase):
             allow_distinct = True
         DistinctAggregate('foo', distinct=True)
 
+    def test_distinct_aggregates(self):
+        """Test that Avg, Sum, Min, and Max support the distinct parameter."""
+        from django.db.models import Avg, Sum, Min, Max
+
+        # These should not raise TypeErrors
+        Avg('age', distinct=True)
+        Sum('age', distinct=True)
+        Min('age', distinct=True)
+        Max('age', distinct=True)
+
 
 class JoinPromotionTests(TestCase):
     def test_ticket_21150(self):
