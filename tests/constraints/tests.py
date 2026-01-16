@@ -31,6 +31,7 @@ class BaseConstraintTests(SimpleTestCase):
             c.remove_sql(None, None)
 
 
+
 class CheckConstraintTests(TestCase):
     def test_eq(self):
         check1 = models.Q(price__gt=models.F('discounted_price'))
@@ -78,6 +79,69 @@ class CheckConstraintTests(TestCase):
         constraints = get_constraints(Product._meta.db_table)
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
+
+    def test_check_constraint_or_condition_generates_sql_without_table_alias(self):
+        """
+        CheckConstraint SQL generation should not include the fully qualified
+        table name in check constraints, especially when using OR and AND
+        operators together. Including the table name causes issues on SQLite
+        and Oracle when renaming tables during migrations.
+
+        Regression test for #30408.
+        """
+        # Create a test model dynamically
+        class TestModel1(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField()
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=models.Q(flag=True, field_1__isnull=False) | models.Q(flag=False),
+                        name='or_and_condition_constraint'
+                    ),
+                ]
+
+        constraint = TestModel1._meta.constraints[0]
+        # Manually create a query and build where to test SQL generation
+        from django.db.models.sql.query import Query
+        query = Query(model=TestModel1)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, _ = where.as_sql(compiler, connection)
+        # The SQL should not contain the table name
+        self.assertNotIn(TestModel1._meta.db_table, sql)
+
+    def test_check_constraint_complex_nested_or_generates_sql_without_table_alias(self):
+        """
+        Deeply nested Q objects with OR should also generate SQL without
+        table aliases.
+        """
+        class TestModel2(models.Model):
+            a = models.IntegerField()
+            b = models.IntegerField()
+            c = models.IntegerField()
+            d = models.IntegerField()
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=(models.Q(a=1) & models.Q(b=2)) | (models.Q(c=3) & models.Q(d=4)),
+                        name='complex_nested_constraint'
+                    ),
+                ]
+
+        constraint = TestModel2._meta.constraints[0]
+        from django.db.models.sql.query import Query
+        query = Query(model=TestModel2)
+        where = query.build_where(constraint.check)
+        compiler = query.get_compiler(connection=connection)
+        sql, _ = where.as_sql(compiler, connection)
+        # The SQL should not contain the table name
+        self.assertNotIn(TestModel2._meta.db_table, sql)
+
 
 
 class UniqueConstraintTests(TestCase):
