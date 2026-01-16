@@ -310,9 +310,37 @@ class Collector:
                     )
 
             # fast deletes
+            # Group fast deletes by model to combine queries
+            grouped_fast_deletes = {}
             for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+                model = qs.model
+                if model not in grouped_fast_deletes:
+                    grouped_fast_deletes[model] = []
+                grouped_fast_deletes[model].append(qs)
+
+            # Execute combined delete queries for each model
+            for model, querysets in grouped_fast_deletes.items():
+                if len(querysets) == 1:
+                    # Single queryset, execute directly
+                    count = querysets[0]._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple querysets for the same model, combine with OR
+                    # Create a new WhereNode with OR connector
+                    from django.db.models.sql.where import WhereNode, OR
+                    combined_where = WhereNode(connector=OR)
+
+                    for qs in querysets:
+                        # Add each queryset's where clause to the combined node
+                        if qs.query.where:
+                            combined_where.add(qs.query.where, OR)
+
+                    if combined_where.children:
+                        # Create a new queryset with the combined condition
+                        combined_qs = model._base_manager.using(self.using).all()
+                        combined_qs.query.where = combined_where
+                        count = combined_qs._raw_delete(using=self.using)
+                        deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
