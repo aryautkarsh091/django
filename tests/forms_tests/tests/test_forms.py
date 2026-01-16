@@ -2912,6 +2912,48 @@ Good luck picking a username that doesn&#x27;t already exist.</p>
         self.assertIsNot(field2.fields, field.fields)
         self.assertIsNot(field2.fields[0].choices, field.fields[0].choices)
 
+    def test_field_deep_copy_error_messages(self):
+        """
+        Field.__deepcopy__() should create independent error_messages dicts
+        so that forms that modify error messages don't affect each other.
+        """
+        # Test basic field deepcopy
+        field = CharField(error_messages={'required': 'Custom required message'})
+        field_copy = copy.deepcopy(field)
+
+        # Verify error_messages are independent
+        self.assertIsNot(field.error_messages, field_copy.error_messages)
+
+        # Modify the copy's error messages
+        field_copy.error_messages['required'] = 'Modified message'
+
+        # Original should be unchanged
+        self.assertEqual(field.error_messages['required'], 'Custom required message')
+        self.assertEqual(field_copy.error_messages['required'], 'Modified message')
+
+        # Test with form instances
+        class TestForm(Form):
+            username = CharField()
+
+        form1 = TestForm()
+        form2 = TestForm()
+
+        # Fields should be different instances with independent error_messages
+        self.assertIsNot(form1.fields['username'], form2.fields['username'])
+        self.assertIsNot(
+            form1.fields['username'].error_messages,
+            form2.fields['username'].error_messages
+        )
+
+        # Modify form1's error message
+        form1.fields['username'].error_messages['required'] = 'Form1 custom message'
+
+        # form2 should not be affected
+        self.assertNotEqual(
+            form2.fields['username'].error_messages['required'],
+            'Form1 custom message'
+        )
+
     def test_multivalue_initial_data(self):
         """
         #23674 -- invalid initial data should not break form.changed_data()
