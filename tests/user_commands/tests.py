@@ -209,6 +209,32 @@ class CommandTests(SimpleTestCase):
         self.assertIn('need_me', out.getvalue())
         self.assertIn('needme2', out.getvalue())
 
+    def test_call_command_with_mutually_exclusive_group_required_options(self):
+        """
+        call_command() should work with mutually exclusive groups where
+        arguments are passed in via **options.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_option_alternative(self):
+        """
+        Test the alternative argument in a mutually exclusive group.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_rejects_both(self):
+        """
+        call_command() should raise an error when both mutually exclusive
+        arguments are passed.
+        """
+        msg = 'Error: argument --shop: not allowed with argument --shop-id'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test')
+
     def test_command_add_arguments_after_common_arguments(self):
         out = StringIO()
         management.call_command('common_args', stdout=out)
