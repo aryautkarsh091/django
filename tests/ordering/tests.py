@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OneModel, OrderedByFArticle, Reference,
+    TwoModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,35 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_fk_attname_self_referencing(self):
+        """
+        Ordering by a self-referencing foreign key's _id field should not
+        add unnecessary joins or apply related model ordering.
+        Regression test for #31538.
+        """
+        # Set up test data with self-referencing structure
+        root1 = OneModel.objects.create(root=None, oneval=1)
+        root2 = OneModel.objects.create(root=None, oneval=2)
+        child1 = OneModel.objects.create(root=root1, oneval=1)
+        child2 = OneModel.objects.create(root=root2, oneval=2)
+        child3 = OneModel.objects.create(root=root1, oneval=3)
+
+        two1 = TwoModel.objects.create(record=child1, twoval=10)
+        two2 = TwoModel.objects.create(record=child2, twoval=20)
+        two3 = TwoModel.objects.create(record=child3, twoval=30)
+
+        # Test ordering by self-referencing FK's _id field
+        qs = TwoModel.objects.filter(record__oneval__in=[1, 2, 3])
+        qs = qs.order_by("record__root_id")
+
+        # Should not have unnecessary LEFT OUTER JOIN
+        sql = str(qs.query).upper()
+        import re
+        joins = re.findall(r'LEFT OUTER JOIN.*?ON', sql)
+        self.assertEqual(len(joins), 0,
+            f"Expected no LEFT OUTER JOIN but found {len(joins)}")
+
+        # Check correct ordering (ascending by root_id)
+        results = list(qs.values_list('record__root_id', flat=True))
+        self.assertEqual(results, [root1.id, root1.id, root2.id])

@@ -59,3 +59,21 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+# Models for testing self-referencing foreign key ordering
+class OneModel(models.Model):
+    """Model with self-referencing FK and default ordering."""
+    id = models.BigAutoField(primary_key=True)
+    root = models.ForeignKey("self", on_delete=models.CASCADE, null=True)
+    oneval = models.BigIntegerField(null=True)
+
+    class Meta:
+        ordering = ("-id",)
+
+
+class TwoModel(models.Model):
+    """Model with FK to OneModel for testing ordering behavior."""
+    id = models.BigAutoField(primary_key=True)
+    record = models.ForeignKey(OneModel, on_delete=models.CASCADE)
+    twoval = models.BigIntegerField(null=True)
