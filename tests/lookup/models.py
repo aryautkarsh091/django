@@ -108,3 +108,24 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithConstraint(models.Model):
+    """Test model with UniqueConstraint instead of unique=True."""
+    headline = models.CharField(max_length=100)
+    slug = models.CharField(max_length=255)
+    author = models.CharField(max_length=100, blank=True, default='')
+    is_published = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["slug"], name="lookup_article_slug_unq"),
+            # Multi-field constraint should not allow in_bulk on individual fields
+            models.UniqueConstraint(fields=["headline", "author"], name="lookup_article_headline_author_unq"),
+            # Conditional constraint should not allow in_bulk (not a total constraint)
+            models.UniqueConstraint(
+                fields=["headline"],
+                condition=models.Q(is_published=True),
+                name="lookup_article_headline_published_unq"
+            ),
+        ]
