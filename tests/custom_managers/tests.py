@@ -1,11 +1,14 @@
+from django import forms
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.test import TestCase
 
 from .models import (
-    Book, Car, CustomManager, CustomQuerySet, DeconstructibleCustomManager,
-    FastCarAsBase, FastCarAsDefault, FunPerson, OneToOneRestrictedModel,
-    Person, PersonFromAbstract, PersonManager, PublishedBookManager,
-    RelatedModel, RestrictedModel,
+    Article, Book, Car, CustomManager, CustomQuerySet,
+    DeconstructibleCustomManager, FastCarAsBase, FastCarAsDefault,
+    FavoriteArticle, FunPerson, OneToOneRestrictedModel, Person,
+    PersonFromAbstract, PersonManager, PublishedBookManager, RelatedModel,
+    RestrictedModel,
 )
 
 
@@ -669,3 +672,94 @@ class CustomManagersRegressTestCase(TestCase):
         qs_custom = Person.custom_init_queryset_manager.all()
         qs_default = Person.objects.all()
         self.assertQuerysetEqual(qs_custom, qs_default)
+
+    def test_foreign_key_validation_with_custom_manager(self):
+        """
+        ForeignKey.validate() should use the base manager instead of the
+        default manager to allow validation of instances that are filtered
+        out by custom default managers.
+        """
+        # Create a public RelatedModel instance
+        public_related = RelatedModel.objects.create(name="public")
+        # Create a private RestrictedModel instance that is filtered by default manager
+        private_restricted = RestrictedModel.plain_manager.create(
+            name="private", is_public=False, related=public_related
+        )
+
+        # The default manager filters out private instances
+        self.assertEqual(RestrictedModel.objects.filter(pk=private_restricted.pk).count(), 0)
+        # But the plain manager can see them
+        self.assertEqual(RestrictedModel.plain_manager.filter(pk=private_restricted.pk).count(), 1)
+
+        # Validate the ForeignKey field - should use _base_manager
+        # This should not raise a ValidationError even though the default manager
+        # filters out private_restricted
+        related_field = RestrictedModel._meta.get_field('related')
+        # This would previously raise ValidationError but should now pass
+        related_field.validate(public_related.pk, private_restricted)
+
+    def test_foreign_key_validation_with_archived_article(self):
+        """
+        Test the exact scenario from the issue: ForeignKey validation should
+        use _base_manager to allow validation of archived articles.
+        """
+        # Create an archived article
+        archived_article = Article._base_manager.create(
+            title="Archived Article", archived=True
+        )
+        # Create a non-archived article
+        active_article = Article.objects.create(
+            title="Active Article", archived=False
+        )
+
+        # The default manager (objects) filters out archived articles
+        self.assertEqual(Article.objects.filter(pk=archived_article.pk).count(), 0)
+        # But the base manager can see all articles
+        self.assertEqual(Article._base_manager.filter(pk=archived_article.pk).count(), 1)
+
+        # Validate the ForeignKey field for both active and archived articles
+        article_field = FavoriteArticle._meta.get_field('article')
+
+        # This should not raise ValidationError for an active article
+        article_field.validate(active_article.pk, FavoriteArticle(article=active_article))
+
+        # This should also not raise ValidationError for an archived article
+        # (previously it would have raised ValidationError)
+        article_field.validate(archived_article.pk, FavoriteArticle(article=archived_article))
+
+    def test_foreign_key_validation_with_form_and_custom_queryset(self):
+        """
+        Test that ModelForm validation works correctly when a custom queryset
+        is used to include instances filtered out by the default manager.
+        """
+        # Create an archived article
+        archived_article = Article._base_manager.create(
+            title="Archived Article", archived=True
+        )
+
+        # Create a ModelForm with custom queryset that includes archived articles
+        class FavoriteArticleForm(forms.ModelForm):
+            class Meta:
+                model = FavoriteArticle
+                fields = '__all__'
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Use the base manager to allow archived articles
+                self.fields['article'].queryset = Article._base_manager.all()
+
+        # The form should validate successfully with an archived article
+        form = FavoriteArticleForm({'article': archived_article.pk})
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+        favorite = form.save()
+        self.assertEqual(favorite.article, archived_article)
+
+    def test_foreign_key_validation_nonexistent_value_still_fails(self):
+        """
+        Ensure that validation still fails for non-existent foreign key values.
+        """
+        article_field = FavoriteArticle._meta.get_field('article')
+
+        # This should raise ValidationError for a non-existent article
+        with self.assertRaises(ValidationError):
+            article_field.validate(999999, FavoriteArticle())

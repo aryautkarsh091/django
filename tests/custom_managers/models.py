@@ -217,3 +217,22 @@ class AbstractPerson(models.Model):
 
 class PersonFromAbstract(AbstractPerson):
     pass
+
+
+# Models for testing ForeignKey validation with custom managers
+class ArticleManager(models.Manager):
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(archived=False)
+
+
+class Article(models.Model):
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Don't include archived articles by default.
+    objects = ArticleManager()
+
+
+class FavoriteArticle(models.Model):
+    article = models.ForeignKey(Article, models.CASCADE)
