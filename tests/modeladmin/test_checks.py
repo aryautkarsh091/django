@@ -509,6 +509,91 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_valid_case_with_descriptor_that_raises_attribute_error(self):
+        """
+        A descriptor that raises AttributeError when accessed on a model class
+        (as opposed to a model instance) is acceptable if the field is defined.
+        This is the case with the PositionField from django-positions library.
+        Regression test for #28490.
+        """
+        from django.db import models
+
+        # Create a descriptor that mimics the behavior of PositionField
+        class DescriptorThatRaisesAttributeError:
+            def __init__(self, field):
+                self.field = field
+
+            def __get__(self, instance, owner):
+                if instance is None:
+                    # When accessed on the class, raise AttributeError
+                    # This is what PositionField does
+                    raise AttributeError("This descriptor is only accessible via an instance.")
+                return instance.__dict__.get(self.field.name)
+
+            def __set__(self, instance, value):
+                instance.__dict__[self.field.name] = value
+
+        # Create a custom field that uses the descriptor
+        class PositionField(models.IntegerField):
+            def contribute_to_class(self, cls, name, **kwargs):
+                super().contribute_to_class(cls, name, **kwargs)
+                setattr(cls, name, DescriptorThatRaisesAttributeError(self))
+
+        # Create a test model with the custom field
+        class PositionFieldTestModel(models.Model):
+            order = PositionField()
+
+            class Meta:
+                app_label = 'modeladmin'
+
+        # Create a ModelAdmin that uses the field in list_display
+        class TestModelAdmin(ModelAdmin):
+            list_display = ['order']
+
+        # This should be valid - the field exists even though
+        # hasattr(PositionFieldTestModel, 'order') would return False
+        self.assertIsValid(TestModelAdmin, PositionFieldTestModel)
+
+    def test_many_to_many_field_with_descriptor_that_raises_attribute_error(self):
+        """
+        ManyToManyField validation should still raise E109 even when the
+        field has a descriptor that raises AttributeError on class access.
+        """
+        from django.db import models
+
+        # Create a descriptor that mimics the behavior of PositionField
+        class DescriptorThatRaisesAttributeError:
+            def __init__(self, field):
+                self.field = field
+
+            def __get__(self, instance, owner):
+                if instance is None:
+                    raise AttributeError("This descriptor is only accessible via an instance.")
+                return instance.__dict__.get(self.field.name)
+
+        # Create a custom M2M field that uses the descriptor
+        class M2MFieldWithDescriptor(models.ManyToManyField):
+            def contribute_to_class(self, cls, name, **kwargs):
+                super().contribute_to_class(cls, name, **kwargs)
+                setattr(cls, name, DescriptorThatRaisesAttributeError(self))
+
+        # Create a test model with the custom field
+        class M2MFieldTestModel(models.Model):
+            m2m_field = M2MFieldWithDescriptor(User)
+
+            class Meta:
+                app_label = 'modeladmin'
+
+        class TestModelAdmin(ModelAdmin):
+            list_display = ['m2m_field']
+
+        # This should be invalid - ManyToManyField should still be detected
+        self.assertIsInvalid(
+            TestModelAdmin, M2MFieldTestModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 
