@@ -113,3 +113,39 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_input_type(self):
+        """
+        resolve_lookup_value() should preserve the input iterable type
+        (list or tuple) to ensure compatibility with field types that
+        depend on exact type matching (e.g., PickledField).
+        """
+        query = Query(Author)
+
+        # Test with list input - should return list
+        list_value = [1, 2, 3]
+        resolved_list = query.resolve_lookup_value(list_value, None, True, False)
+        self.assertIsInstance(resolved_list, list)
+        self.assertEqual(resolved_list, [1, 2, 3])
+
+        # Test with tuple input - should return tuple
+        tuple_value = (1, 2, 3)
+        resolved_tuple = query.resolve_lookup_value(tuple_value, None, True, False)
+        self.assertIsInstance(resolved_tuple, tuple)
+        self.assertEqual(resolved_tuple, (1, 2, 3))
+
+        # Test with list containing expressions
+        list_with_f = [1, F('num'), 3]
+        resolved_list_with_f = query.resolve_lookup_value(list_with_f, None, True, False)
+        self.assertIsInstance(resolved_list_with_f, list)
+        self.assertEqual(len(resolved_list_with_f), 3)
+        self.assertEqual(resolved_list_with_f[0], 1)
+        self.assertEqual(resolved_list_with_f[2], 3)
+
+        # Test with tuple containing expressions
+        tuple_with_f = (1, F('num'), 3)
+        resolved_tuple_with_f = query.resolve_lookup_value(tuple_with_f, None, True, False)
+        self.assertIsInstance(resolved_tuple_with_f, tuple)
+        self.assertEqual(len(resolved_tuple_with_f), 3)
+        self.assertEqual(resolved_tuple_with_f[0], 1)
+        self.assertEqual(resolved_tuple_with_f[2], 3)
