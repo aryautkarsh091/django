@@ -23,11 +23,12 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    ModelB, ModelC, ModelD, ModelWithFilterableField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableField, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,100 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableAttributeTests(TestCase):
+    """
+    Tests for the issue where a model field named 'filterable' conflicts with
+    the internal 'filterable' attribute used in query expressions, causing
+    NotSupportedError when filtering with model instances.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.obj1 = ModelWithFilterableField.objects.create(name='test1', filterable=True)
+        cls.obj2 = ModelWithFilterableField.objects.create(name='test2', filterable=False)
+        cls.related1 = RelatedModelWithFilterableField.objects.create(
+            name='related1',
+            related=cls.obj1
+        )
+        cls.related2 = RelatedModelWithFilterableField.objects.create(
+            name='related2',
+            related=cls.obj2
+        )
+
+    def test_filter_with_model_instance_having_filterable_field(self):
+        """
+        Test that filtering with a model instance that has a 'filterable' field
+        works correctly and doesn't raise NotSupportedError.
+        """
+        # This should work without raising NotSupportedError
+        results = RelatedModelWithFilterableField.objects.filter(related=self.obj1)
+        self.assertQuerysetEqual(results, [self.related1], transform=lambda x: x)
+
+        results = RelatedModelWithFilterableField.objects.filter(related=self.obj2)
+        self.assertQuerysetEqual(results, [self.related2], transform=lambda x: x)
+
+    def test_filter_with_filterable_field_value(self):
+        """
+        Test that filtering by the actual 'filterable' field value works.
+        """
+        results = ModelWithFilterableField.objects.filter(filterable=True)
+        self.assertQuerysetEqual(results, [self.obj1], transform=lambda x: x)
+
+        results = ModelWithFilterableField.objects.filter(filterable=False)
+        self.assertQuerysetEqual(results, [self.obj2], transform=lambda x: x)
+
+    def test_window_expression_still_raises_not_supported(self):
+        """
+        Test that Window expressions still correctly raise NotSupportedError
+        when used in filter clauses (they have filterable=False).
+        """
+        from django.db.models import Count
+        from django.db.models.expressions import Window
+        from django.db.utils import NotSupportedError
+
+        # Window expressions should still be rejected in filters
+        window_expr = Window(Count('id'))
+        with self.assertRaises(NotSupportedError) as cm:
+            list(ModelWithFilterableField.objects.filter(id=window_expr))
+        self.assertIn('Window', str(cm.exception))
+        self.assertIn('disallowed in the filter clause', str(cm.exception))
+
+    def test_filter_with_list_of_instances_having_filterable_field(self):
+        """
+        Test that filtering with a list of model instances that have a
+        'filterable' field works correctly.
+        """
+        # Test filtering with IN lookup using multiple instances
+        results = RelatedModelWithFilterableField.objects.filter(
+            related__in=[self.obj1, self.obj2]
+        )
+        self.assertEqual(set(results), {self.related1, self.related2})
+
+    def test_exact_scenario_from_bug_report(self):
+        """
+        Test the exact scenario from the bug report where filtering with
+        a model instance that has filterable=False raised NotSupportedError.
+        This was the main issue reported.
+        """
+        # Create an object with filterable=False (the problematic case)
+        metadata_type = ModelWithFilterableField.objects.create(
+            name='test_metadata',
+            filterable=False  # This is the key - filterable=False
+        )
+        related_obj = RelatedModelWithFilterableField.objects.create(
+            name='test_related',
+            related=metadata_type
+        )
+
+        # This used to raise:
+        # NotSupportedError: ModelWithFilterableField is disallowed in the filter clause
+        # because getattr(metadata_type, 'filterable', True) returned False
+        results = RelatedModelWithFilterableField.objects.filter(
+            related=metadata_type
+        )
+        self.assertEqual(list(results), [related_obj])
+
+        # Clean up
+        metadata_type.delete()
+        related_obj.delete()
