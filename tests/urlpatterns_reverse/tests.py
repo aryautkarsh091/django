@@ -1302,3 +1302,82 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+class ResolverCachingTests(SimpleTestCase):
+    """
+    Tests that get_resolver correctly caches URLResolver instances
+    and doesn't create multiple resolvers when called with None vs
+    settings.ROOT_URLCONF.
+    """
+    def test_resolver_caching_with_none_and_root_urlconf(self):
+        """
+        Test that get_resolver returns the same resolver instance when called
+        with None and when called with settings.ROOT_URLCONF.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.resolvers import _get_resolver
+
+        # Clear caches to start fresh
+        clear_url_caches()
+
+        # Get cache info before any calls
+        initial_hits = _get_resolver.cache_info().hits
+        initial_misses = _get_resolver.cache_info().misses
+
+        # First call with None (should be a cache miss)
+        resolver1 = get_resolver(None)
+        self.assertEqual(_get_resolver.cache_info().misses, initial_misses + 1)
+        self.assertEqual(_get_resolver.cache_info().hits, initial_hits)
+
+        # Second call with None (should be a cache hit)
+        resolver2 = get_resolver(None)
+        self.assertEqual(_get_resolver.cache_info().hits, initial_hits + 1)
+        self.assertIs(resolver1, resolver2)
+
+        # Third call with settings.ROOT_URLCONF explicitly (should also be a cache hit)
+        resolver3 = get_resolver(settings.ROOT_URLCONF)
+        self.assertEqual(_get_resolver.cache_info().hits, initial_hits + 2)
+        self.assertIs(resolver1, resolver3)
+
+        # Verify all three are the same instance
+        self.assertIs(resolver1, resolver2)
+        self.assertIs(resolver2, resolver3)
+
+    def test_resolver_caching_with_set_urlconf(self):
+        """
+        Test that get_resolver returns the same instance before and after
+        set_urlconf is called, simulating the scenario from the issue where
+        reverse() is called at import time and during request handling.
+        """
+        from django.urls import clear_url_caches, set_urlconf, get_urlconf
+        from django.urls.resolvers import _get_resolver
+
+        # Clear caches and reset urlconf to start fresh
+        clear_url_caches()
+        set_urlconf(None)
+
+        # Simulate calling reverse at import time (before set_urlconf is called)
+        # get_urlconf() returns None at this point
+        self.assertIsNone(get_urlconf())
+        resolver1 = get_resolver(get_urlconf())
+        initial_misses = _get_resolver.cache_info().misses
+        initial_hits = _get_resolver.cache_info().hits
+
+        # Simulate request handling: set_urlconf is called
+        set_urlconf(settings.ROOT_URLCONF)
+        self.assertEqual(get_urlconf(), settings.ROOT_URLCONF)
+
+        # Call get_resolver again (as reverse() would do during request handling)
+        resolver2 = get_resolver(get_urlconf())
+
+        # Should be a cache hit, not a cache miss
+        self.assertEqual(_get_resolver.cache_info().misses, initial_misses)
+        self.assertEqual(_get_resolver.cache_info().hits, initial_hits + 1)
+
+        # Both calls should return the same resolver instance
+        self.assertIs(resolver1, resolver2)
+
+        # Reset urlconf
+        set_urlconf(None)
