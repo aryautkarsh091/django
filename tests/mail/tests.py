@@ -403,6 +403,52 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII DNS name with non-unicode encoding.
+        When the hostname contains non-ASCII characters and email encoding
+        is set to a non-unicode encoding (e.g., iso-8859-1), the domain
+        name should be converted to punycode to avoid encoding errors in
+        the Message-ID header.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test Case 1: ASCII domain should remain unchanged
+        dns_name_ascii = CachedDnsName()
+        with patch('socket.getfqdn', return_value='example.com'):
+            fqdn_ascii = dns_name_ascii.get_fqdn()
+            self.assertEqual(fqdn_ascii, 'example.com')
+
+        # Test Case 2: Chinese characters "漢字" (as mentioned in the issue)
+        dns_name = CachedDnsName()
+        with patch('socket.getfqdn', return_value='漢字'):
+            # get_fqdn should convert the unicode domain to punycode
+            fqdn = dns_name.get_fqdn()
+            self.assertEqual(fqdn, 'xn--p8s937b')
+
+        # Now test that email messages work with non-unicode encoding
+        with patch('django.core.mail.message.DNS_NAME', dns_name):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            message = email.message()
+            # The Message-ID should contain the punycode-encoded domain
+            self.assertIn('xn--p8s937b', message['Message-ID'])
+
+        # Test Case 3: Chinese characters "正宗" (as mentioned in the issue description)
+        dns_name2 = CachedDnsName()
+        with patch('socket.getfqdn', return_value='正宗'):
+            fqdn2 = dns_name2.get_fqdn()
+            # Verify it's punycode encoded
+            self.assertEqual(fqdn2, 'xn--jbt908a')
+
+        with patch('django.core.mail.message.DNS_NAME', dns_name2):
+            email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+            email.encoding = 'iso-8859-1'
+            # This should not raise UnicodeEncodeError anymore
+            message = email.message()
+            self.assertIn('xn--jbt908a', message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
