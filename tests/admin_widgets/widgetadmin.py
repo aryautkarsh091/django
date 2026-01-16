@@ -23,6 +23,14 @@ class CarTireAdmin(admin.ModelAdmin):
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
+class BandAdmin(admin.ModelAdmin):
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "members":
+            from django import forms
+            kwargs["widget"] = forms.CheckboxSelectMultiple
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+
 class EventAdmin(admin.ModelAdmin):
     raw_id_fields = ['main_band', 'supporting_bands']
 
@@ -44,7 +52,7 @@ site.register(Car, CarAdmin)
 site.register(CarTire, CarTireAdmin)
 
 site.register(Member)
-site.register(Band)
+site.register(Band, BandAdmin)
 site.register(Event, EventAdmin)
 site.register(Album, AlbumAdmin)
 

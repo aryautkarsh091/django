@@ -181,8 +181,52 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         f = ma.formfield_for_dbfield(Advisor._meta.get_field('companies'), request=None)
         self.assertEqual(
             f.help_text,
-            'Hold down “Control”, or “Command” on a Mac, to select more than one.'
+            'Hold down "Control", or "Command" on a Mac, to select more than one.'
         )
+
+    def test_formfield_for_manytomany_with_custom_widget(self):
+        """
+        formfield_for_manytomany() respects a custom widget passed in via kwargs.
+        """
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        ff = ma.formfield_for_dbfield(Band._meta.get_field('members'), request=None)
+        # Unwrap the widget wrapper
+        if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = ff.widget.widget
+        else:
+            widget = ff.widget
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+
+    def test_formfield_for_manytomany_widget_override_with_filter_vertical(self):
+        """
+        formfield_for_manytomany() respects custom widget even when filter_vertical is set.
+        This ensures that the widget kwarg takes precedence over admin config.
+        """
+        class SchoolAdmin(admin.ModelAdmin):
+            filter_vertical = ['students']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'students':
+                    # Override the FilteredSelectMultiple with CheckboxSelectMultiple
+                    kwargs['widget'] = forms.CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SchoolAdmin(School, admin.site)
+        ff = ma.formfield_for_dbfield(School._meta.get_field('students'), request=None)
+        # Unwrap the widget wrapper
+        if isinstance(ff.widget, widgets.RelatedFieldWidgetWrapper):
+            widget = ff.widget.widget
+        else:
+            widget = ff.widget
+        # Should be CheckboxSelectMultiple, not FilteredSelectMultiple
+        self.assertIsInstance(widget, forms.CheckboxSelectMultiple)
+        self.assertNotIsInstance(widget, widgets.FilteredSelectMultiple)
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
@@ -196,6 +240,18 @@ class AdminFormfieldForDBFieldWithRequestTests(TestDataMixin, TestCase):
         response = self.client.get(reverse('admin:admin_widgets_cartire_add'))
         self.assertNotContains(response, "BMW M3")
         self.assertContains(response, "Volkswagen Passat")
+
+    def test_formfield_for_manytomany_respects_widget_override(self):
+        """
+        Ensure the custom widget set in formfield_for_manytomany() is used.
+        """
+        from .widgetadmin import site as widget_admin_site
+        self.client.force_login(self.superuser)
+        response = self.client.get(reverse('widget-admin:admin_widgets_band_add'))
+        # Check that CheckboxSelectMultiple is rendered (uses <ul> with checkboxes)
+        self.assertContains(response, '<ul id="id_members">')
+        # Ensure it's not using the default SelectMultiple widget
+        self.assertNotContains(response, '<select name="members" multiple')
 
 
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
