@@ -488,7 +488,22 @@ class DurationExpression(CombinedExpression):
             else:
                 if output.get_internal_type() == 'DurationField':
                     sql, params = compiler.compile(side)
-                    return connection.ops.format_for_duration_arithmetic(sql), params
+                    # Only wrap with format_for_duration_arithmetic if we're not in
+                    # a duration-only expression (i.e., when one operand is a datetime).
+                    # For duration-only expressions, we should use raw values.
+                    try:
+                        lhs_output = self.lhs.output_field
+                        rhs_output = self.rhs.output_field
+                        both_durations = (
+                            lhs_output.get_internal_type() == 'DurationField' and
+                            rhs_output.get_internal_type() == 'DurationField'
+                        )
+                    except (AttributeError, FieldError):
+                        both_durations = False
+
+                    if not both_durations:
+                        return connection.ops.format_for_duration_arithmetic(sql), params
+                    return sql, params
         return compiler.compile(side)
 
     def as_sql(self, compiler, connection):
