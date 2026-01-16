@@ -426,6 +426,23 @@ class SQLCompiler:
                 # must have the same columns list. Set the selects defined on
                 # the query on all combined queries, if not already set.
                 if not compiler.query.values_select and self.query.values_select:
+                    # Clone the query to avoid mutating the original.
+                    compiler.query = compiler.query.clone()
+                    compiler.query.set_values((
+                        *self.query.extra_select,
+                        *self.query.values_select,
+                        *self.query.annotation_select,
+                    ))
+                elif (
+                    compiler.query.values_select and
+                    self.query.values_select and
+                    compiler.query.values_select != self.query.values_select and
+                    compiler.query.model == self.query.model
+                ):
+                    # Only update if the models are the same to avoid trying to
+                    # set fields that don't exist on the other model.
+                    # Clone the query to avoid mutating the original.
+                    compiler.query = compiler.query.clone()
                     compiler.query.set_values((
                         *self.query.extra_select,
                         *self.query.values_select,
