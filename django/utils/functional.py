@@ -324,6 +324,10 @@ class LazyObject:
     __str__ = new_method_proxy(str)
     __bool__ = new_method_proxy(bool)
 
+    # Numeric conversion support
+    __int__ = new_method_proxy(int)
+    __float__ = new_method_proxy(float)
+
     # Introspection support
     __dir__ = new_method_proxy(dir)
 

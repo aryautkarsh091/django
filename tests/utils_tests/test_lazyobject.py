@@ -129,6 +129,26 @@ class LazyObjectTestCase(TestCase):
             self.assertIn(self.lazy_wrap(needle), haystack)
             self.assertIn(self.lazy_wrap(needle), self.lazy_wrap(haystack))
 
+    def test_int(self):
+        obj = self.lazy_wrap(42)
+        self.assertEqual(int(obj), 42)
+
+        obj = self.lazy_wrap(3.14)
+        self.assertEqual(int(obj), 3)
+
+        obj = self.lazy_wrap('123')
+        self.assertEqual(int(obj), 123)
+
+    def test_float(self):
+        obj = self.lazy_wrap(3.14)
+        self.assertEqual(float(obj), 3.14)
+
+        obj = self.lazy_wrap(42)
+        self.assertEqual(float(obj), 42.0)
+
+        obj = self.lazy_wrap('3.14')
+        self.assertEqual(float(obj), 3.14)
+
     def test_getitem(self):
         obj_list = self.lazy_wrap([1, 2, 3])
         obj_dict = self.lazy_wrap({'a': 1, 'b': 2, 'c': 3})
