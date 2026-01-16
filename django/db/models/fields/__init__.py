@@ -2,6 +2,7 @@ import collections.abc
 import copy
 import datetime
 import decimal
+import enum
 import operator
 import uuid
 import warnings
@@ -1009,6 +1010,9 @@ class CharField(Field):
 
     def to_python(self, value):
         if isinstance(value, str) or value is None:
+            # If value is an enum member, extract its value.
+            if isinstance(value, enum.Enum):
+                return value.value
             return value
         return str(value)
 
@@ -1756,6 +1760,9 @@ class IntegerField(Field):
         value = super().get_prep_value(value)
         if value is None:
             return None
+        # If value is an enum member, extract its value.
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError) as e:
@@ -1769,6 +1776,9 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # If value is an enum member, extract its value.
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):

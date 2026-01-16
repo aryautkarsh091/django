@@ -43,6 +43,33 @@ class TestCharField(TestCase):
         self.assertEqual(p1, p2)
         self.assertEqual(p2.title, Event.C)
 
+    def test_enum_value_type_consistency(self):
+        """Test that TextChoices field values are always the underlying type."""
+        class MyChoice(models.TextChoices):
+            FIRST = "first", "The first choice"
+            SECOND = "second", "The second choice"
+
+        # Before save, value should be str type, not enum
+        p = Post(title=MyChoice.FIRST, body="test")
+        self.assertIsInstance(p.title, str)
+        self.assertEqual(p.title, "first")
+        self.assertEqual(str(p.title), "first")
+        self.assertEqual(p.title, MyChoice.FIRST)
+
+        # After save, value should still be str type
+        p.save()
+        self.assertIsInstance(p.title, str)
+        self.assertEqual(p.title, "first")
+        self.assertEqual(str(p.title), "first")
+        self.assertEqual(p.title, MyChoice.FIRST)
+
+        # After retrieval from DB, value should be str type
+        p2 = Post.objects.get(pk=p.pk)
+        self.assertIsInstance(p2.title, str)
+        self.assertEqual(p2.title, "first")
+        self.assertEqual(str(p2.title), "first")
+        self.assertEqual(p2.title, MyChoice.FIRST)
+
 
 class ValidationTests(SimpleTestCase):
 

@@ -132,6 +132,30 @@ class IntegerFieldTests(TestCase):
         instance = self.model.objects.get()
         self.assertIsInstance(instance.value, int)
 
+    def test_enum_value_type_consistency(self):
+        """Test that IntegerChoices field values are always the underlying type."""
+        class MyChoice(models.IntegerChoices):
+            ONE = 1, "One"
+            TWO = 2, "Two"
+
+        # Before save, value should be int type, not enum
+        instance = self.model(value=MyChoice.ONE)
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        self.assertEqual(instance.value, MyChoice.ONE)
+
+        # After save, value should still be int type
+        instance.save()
+        self.assertIsInstance(instance.value, int)
+        self.assertEqual(instance.value, 1)
+        self.assertEqual(instance.value, MyChoice.ONE)
+
+        # After retrieval from DB, value should be int type
+        instance2 = self.model.objects.get(pk=instance.pk)
+        self.assertIsInstance(instance2.value, int)
+        self.assertEqual(instance2.value, 1)
+        self.assertEqual(instance2.value, MyChoice.ONE)
+
     def test_coercing(self):
         self.model.objects.create(value='10')
         instance = self.model.objects.get(value='10')
