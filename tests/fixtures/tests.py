@@ -716,6 +716,25 @@ class FixtureLoadingTests(DumpDataAssertMixin, TestCase):
                 '<Article: Poker on TV is great!>',
             ])
 
+    def test_loaddata_uuid_pk_with_default(self):
+        """
+        Loading a fixture for a model with a UUID pk field that has a default
+        should work correctly when the object already exists.
+        This is a regression test for #31171.
+        """
+        # Create a fixture-like data structure
+        obj = PrimaryKeyUUIDModel.objects.create()
+        obj_pk = obj.id
+
+        # Create another instance with the same pk (simulating fixture reload)
+        # This should not raise an IntegrityError
+        obj2 = PrimaryKeyUUIDModel(id=obj_pk)
+        obj2.save()
+
+        # Verify only one object exists (the save did an UPDATE, not INSERT)
+        self.assertEqual(PrimaryKeyUUIDModel.objects.count(), 1)
+        self.assertEqual(PrimaryKeyUUIDModel.objects.get().id, obj_pk)
+
 
 class NonexistentFixtureTests(TestCase):
     """

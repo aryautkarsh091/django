@@ -840,6 +840,8 @@ class Model(metaclass=ModelBase):
                        if f.name in update_fields or f.attname in update_fields]
 
         pk_val = self._get_pk_val(meta)
+        # Track if pk was explicitly set (before any defaults are applied).
+        pk_explicitly_set = pk_val is not None
         if pk_val is None:
             pk_val = meta.pk.get_pk_value_on_save(self)
             setattr(self, meta.pk.attname, pk_val)
@@ -848,9 +850,14 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, if the pk was explicitly set (e.g., when saving fixtures or
+        # when the user manually sets a UUID pk), we should attempt an UPDATE
+        # first to avoid an IntegrityError if the object already exists.
+        # This ensures backwards compatibility with Django 2.2 and earlier.
         if (
             not force_insert and
             self._state.adding and
+            not pk_explicitly_set and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):
