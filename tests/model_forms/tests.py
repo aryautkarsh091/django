@@ -704,6 +704,66 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default(self):
+        """
+        Test that cleaned_data can override a field's default value even when
+        the field is not present in POST data.
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override mode based on title, simulating deriving a value
+                # from another field
+                if cleaned_data.get('title'):
+                    cleaned_data['mode'] = 'de'  # different from default 'di'
+                return cleaned_data
+
+        # Submit form with only 'title', 'mode' is not in POST data
+        # but will be set in clean() method
+        form = PubForm({'title': 'Test Article'})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['mode'], 'de')  # clean() sets this
+
+        # Save without committing to check the instance
+        instance = form.save(commit=False)
+        # The cleaned_data value 'de' should be used, not the default 'di'
+        self.assertEqual(instance.mode, 'de')
+
+    def test_cleaned_data_respects_default_when_unchanged(self):
+        """
+        Test that when cleaned_data contains the default value,
+        the default is still respected (no unnecessary field setting).
+        """
+        class PubForm(forms.ModelForm):
+            mode = forms.CharField(max_length=2, required=False)
+
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Explicitly set mode to default if not provided
+                if not cleaned_data.get('mode'):
+                    cleaned_data['mode'] = 'di'  # set to default value
+                return cleaned_data
+
+        # Submit form with only 'title', 'mode' is not in POST data
+        form = PubForm({'title': 'Test Article'})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['mode'], 'di')  # default value
+
+        # Save without committing to check the instance
+        instance = form.save(commit=False)
+        # The default value 'di' should be used (and skipped since it matches default)
+        self.assertEqual(instance.mode, 'di')
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
