@@ -99,6 +99,25 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expressionwrapper_with_constant_in_group_by(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols to its wrapped
+        expression. Constants wrapped in ExpressionWrapper should not be
+        included in the GROUP BY clause.
+        """
+        # This should not raise an error about constants in GROUP BY
+        result = Company.objects.annotate(
+            const_value=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('const_value', 'num_chairs').annotate(
+            total_employees=Sum('num_employees')
+        ).order_by('num_chairs')
+
+        # Verify the query runs successfully and returns expected results
+        self.assertEqual(len(result), 3)
+        # All results should have const_value=3
+        for row in result:
+            self.assertEqual(row['const_value'], 3)
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater
@@ -1735,6 +1754,24 @@ class FieldTransformTests(TestCase):
 
 
 class ReprTests(SimpleTestCase):
+
+    def test_expressionwrapper_group_by_cols(self):
+        """
+        ExpressionWrapper.get_group_by_cols() should delegate to the
+        wrapped expression.
+        """
+        # Constant wrapped in ExpressionWrapper should return empty list
+        constant_expr = Value(3, output_field=IntegerField())
+        wrapped_constant = ExpressionWrapper(constant_expr, output_field=IntegerField())
+        self.assertEqual(wrapped_constant.get_group_by_cols(), [])
+
+        # Non-constant wrapped should return the wrapped expression's result
+        col_expr = Col('alias', IntegerField())
+        wrapped_col = ExpressionWrapper(col_expr, output_field=IntegerField())
+        col_group_by = col_expr.get_group_by_cols()
+        wrapped_group_by = wrapped_col.get_group_by_cols()
+        self.assertEqual(len(wrapped_group_by), len(col_group_by))
+        self.assertEqual(wrapped_group_by, col_group_by)
 
     def test_expressions(self):
         self.assertEqual(
