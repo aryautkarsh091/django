@@ -353,6 +353,8 @@ class SQLCompiler:
                     elif col_alias:
                         continue
                     if src == sel_expr:
+                        # Create a copy to avoid mutating the original resolved expression
+                        resolved = resolved.copy()
                         resolved.set_source_expressions([RawSQL('%d' % (idx + 1), ())])
                         break
                 else:
