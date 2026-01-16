@@ -2454,3 +2454,102 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_field_removed_from_base_model(self):
+        """
+        Test that RemoveField from parent model happens before CreateModel
+        for child model when the child has a field with the same name.
+        Analogous to #21890.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("readable_ptr", models.OneToOneField(
+                    "app.Readable",
+                    models.CASCADE,
+                    auto_created=True,
+                    parent_link=True,
+                    serialize=False,
+                    primary_key=True,
+                )),
+                ("title", models.CharField(max_length=200)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_create_model_with_multiple_fields_removed_from_base_model(self):
+        """
+        Test field moves to subclass with multiple fields.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+            ]),
+            ModelState('app', 'Book', [
+                ("readable_ptr", models.OneToOneField(
+                    "app.Readable",
+                    models.CASCADE,
+                    auto_created=True,
+                    parent_link=True,
+                    serialize=False,
+                    primary_key=True,
+                )),
+                ("title", models.CharField(max_length=200)),
+                ("author", models.CharField(max_length=100)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Should have two RemoveField operations before CreateModel
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+
+    def test_create_model_subclass_with_new_field(self):
+        """
+        Test that creating a subclass with a new field (not from parent) works correctly.
+        """
+        before = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+        ]
+        after = [
+            ModelState('app', 'Readable', [
+                ("id", models.AutoField(primary_key=True)),
+                ("title", models.CharField(max_length=200)),
+            ]),
+            ModelState('app', 'Book', [
+                ("readable_ptr", models.OneToOneField(
+                    "app.Readable",
+                    models.CASCADE,
+                    auto_created=True,
+                    parent_link=True,
+                    serialize=False,
+                    primary_key=True,
+                )),
+                ("isbn", models.CharField(max_length=13)),
+            ], bases=('app.Readable',)),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Only CreateModel, no RemoveField needed
+        self.assertOperationTypes(changes, 'app', 0, ['CreateModel'])
