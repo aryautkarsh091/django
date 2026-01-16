@@ -797,6 +797,23 @@ For example::
     >>> p.get_shirt_size_display()
     'Large'
 
+You can override this method to customize the display behavior. If you define a
+``get_FOO_display()`` method on your model, it will be used instead of the
+auto-generated one::
+
+    class Person(models.Model):
+        SHIRT_SIZES = (
+            ('S', 'Small'),
+            ('M', 'Medium'),
+            ('L', 'Large'),
+        )
+        name = models.CharField(max_length=60)
+        shirt_size = models.CharField(max_length=2, choices=SHIRT_SIZES)
+
+        def get_shirt_size_display(self):
+            # Custom display logic
+            return f"Size: {dict(self.SHIRT_SIZES).get(self.shirt_size, self.shirt_size)}"
+
 .. method:: Model.get_next_by_FOO(**kwargs)
 .. method:: Model.get_previous_by_FOO(**kwargs)
 

@@ -405,3 +405,14 @@ class UUIDChild(PrimaryKeyUUIDModel):
 
 class UUIDGrandchild(UUIDChild):
     pass
+
+
+class CustomGetDisplayModel(models.Model):
+    """
+    Model with a custom get_FIELD_display() method to test that it can be overridden.
+    """
+    foo_bar = models.IntegerField(choices=[(1, 'foo'), (2, 'bar')])
+
+    def get_foo_bar_display(self):
+        # Custom implementation that should be preserved
+        return "something"
