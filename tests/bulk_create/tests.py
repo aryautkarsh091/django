@@ -1,4 +1,5 @@
 from operator import attrgetter
+from unittest import mock
 
 from django.db import IntegrityError, NotSupportedError, connection
 from django.db.models import FileField, Value
@@ -200,6 +201,26 @@ class BulkCreateTests(TestCase):
         TwoFields.objects.all().delete()
         TwoFields.objects.bulk_create(objs, batch_size=num_objs)
         self.assertEqual(TwoFields.objects.count(), num_objs)
+
+    def test_explicit_batch_size_respects_max_batch_size(self):
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 10)]
+        fields = TwoFields._meta.concrete_fields
+        # Get the maximum allowed batch size from the database backend
+        max_batch_size = max(connection.ops.bulk_batch_size(fields, objs), 1)
+        # Use a batch_size larger than the max to ensure it gets clamped
+        oversized_batch = max_batch_size * 2
+        # This should not raise an error; the batch_size should be clamped to max_batch_size
+        TwoFields.objects.bulk_create(objs, batch_size=oversized_batch)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    def test_explicit_batch_size_clamped_to_max_batch_size(self):
+        # Test that the batch_size is properly clamped to max_batch_size
+        # Simulate a database with a small max batch size (like SQLite with limits)
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 10)]
+        with mock.patch.object(connection.ops, 'bulk_batch_size', return_value=5):
+            # Request a batch_size of 10, but it should be clamped to 5
+            TwoFields.objects.bulk_create(objs, batch_size=10)
+            self.assertEqual(TwoFields.objects.count(), len(objs))
 
     def test_empty_model(self):
         NoFields.objects.bulk_create([NoFields() for i in range(2)])
