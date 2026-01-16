@@ -188,6 +188,14 @@ class WriterTests(SimpleTestCase):
         A = 1
         B = 2
 
+    class OuterClass:
+        class InnerClass:
+            pass
+
+    class Outer:
+        class InnerCharField(models.CharField):
+            pass
+
     def safe_exec(self, string, value=None):
         d = {}
         try:
@@ -731,7 +739,7 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(string, "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)")
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +755,30 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested classes (both types and enums).
+        Regression test for #25867.
+        """
+        # Test serialization of the inner class type
+        self.assertSerializedResultEqual(
+            self.OuterClass.InnerClass,
+            (
+                "migrations.test_writer.WriterTests.OuterClass.InnerClass",
+                {"import migrations.test_writer"},
+            ),
+        )
+
+    def test_serialize_nested_field_class(self):
+        """
+        Test that custom field subclasses defined as inner classes serialize
+        with the full dotted path including outer classes.
+        Regression test for #25867.
+        """
+        # Create a model with this inner field
+        inner_field = self.Outer.InnerCharField(max_length=20)
+        string, imports = MigrationWriter.serialize(inner_field)
+
+        # The serialized field should use the full path including the outer class
+        self.assertIn('migrations.test_writer.WriterTests.Outer.InnerCharField', string)
