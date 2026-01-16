@@ -2400,3 +2400,33 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23315 - Changing a field to a FK should add a dependency on
+        the other app, especially when the field was originally a UUIDField.
+        """
+        # First app with a model that has a UUID field
+        app1_before = ModelState('app1', 'Model1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("field", models.UUIDField(null=True, blank=True)),
+        ])
+        # Second app with a model
+        app2_model = ModelState('app2', 'Model2', [
+            ("id", models.UUIDField(primary_key=True)),
+            ("name", models.CharField(max_length=100)),
+        ])
+        # First app after changing UUID field to ForeignKey
+        app1_after = ModelState('app1', 'Model1', [
+            ("id", models.AutoField(primary_key=True)),
+            ("field", models.ForeignKey('app2.Model2', models.SET_NULL, null=True, blank=True)),
+        ])
+
+        # Test the change
+        changes = self.get_changes([app1_before, app2_model], [app1_after, app2_model])
+        # Should have migration for app1
+        self.assertNumberMigrations(changes, 'app1', 1)
+        self.assertOperationTypes(changes, 'app1', 0, ['AlterField'])
+        self.assertOperationAttributes(changes, 'app1', 0, 0, name='field')
+        # The migration for app1 should have a dependency on app2
+        self.assertMigrationDependencies(changes, 'app1', 0, [('app2', '__first__')])
