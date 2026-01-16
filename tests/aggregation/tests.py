@@ -403,6 +403,51 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_distinct_aggregates(self):
+        # Aggregates should support the distinct parameter.
+        # Test with rating: we have 6 books with ratings [4.5, 3.0, 4.0, 4.0, 4.0, 5.0]
+        # Distinct ratings: [3.0, 4.0, 4.5, 5.0]
+        vals = Book.objects.aggregate(
+            avg_rating=Avg('rating'),
+            avg_distinct_rating=Avg('rating', distinct=True),
+        )
+        # Average of all: (4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0) / 6 = 24.5 / 6 = 4.083...
+        self.assertAlmostEqual(vals['avg_rating'], 4.08, places=1)
+        # Average of distinct: (4.5 + 3.0 + 4.0 + 5.0) / 4 = 16.5 / 4 = 4.125
+        self.assertAlmostEqual(vals['avg_distinct_rating'], 4.12, places=1)
+
+    def test_sum_distinct(self):
+        # Test Sum with distinct parameter
+        # Using rating field: [4.5, 3.0, 4.0, 4.0, 4.0, 5.0]
+        # Sum of all: 24.5
+        # Sum of distinct: 4.5 + 3.0 + 4.0 + 5.0 = 16.5
+        vals = Book.objects.aggregate(
+            sum_rating=Sum('rating'),
+            sum_distinct_rating=Sum('rating', distinct=True),
+        )
+        self.assertEqual(vals['sum_rating'], Decimal('24.5'))
+        self.assertEqual(vals['sum_distinct_rating'], Decimal('16.5'))
+
+    def test_max_distinct(self):
+        # Max with distinct should work (even though it's pointless)
+        vals = Book.objects.aggregate(
+            max_rating=Max('rating'),
+            max_distinct_rating=Max('rating', distinct=True),
+        )
+        # Both should be 5.0
+        self.assertEqual(vals['max_rating'], Decimal('5.0'))
+        self.assertEqual(vals['max_distinct_rating'], Decimal('5.0'))
+
+    def test_min_distinct(self):
+        # Min with distinct should work (even though it's pointless)
+        vals = Book.objects.aggregate(
+            min_rating=Min('rating'),
+            min_distinct_rating=Min('rating', distinct=True),
+        )
+        # Both should be 3.0
+        self.assertEqual(vals['min_rating'], Decimal('3.0'))
+        self.assertEqual(vals['min_distinct_rating'], Decimal('3.0'))
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
