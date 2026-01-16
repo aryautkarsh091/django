@@ -226,6 +226,47 @@ class BaseModelBackendTest:
         authenticate(username='no_such_user', password='test')
         self.assertEqual(CountingMD5PasswordHasher.calls, 1)
 
+    def test_authenticate_username_none(self):
+        """
+        No database query or password hashing is performed when username is
+        None, typically for credentials provided for another backend.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password='test'))
+
+    def test_authenticate_password_none(self):
+        """
+        No database query or password hashing is performed when password is
+        None, typically for credentials provided for another backend.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username='test', password=None))
+
+    def test_authenticate_both_none(self):
+        """
+        No database query or password hashing is performed when both username
+        and password are None.
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            self.assertIsNone(backend.authenticate(None, username=None, password=None))
+
+    @override_settings(PASSWORD_HASHERS=['auth_tests.test_auth_backends.CountingMD5PasswordHasher'])
+    def test_authenticate_none_no_hasher_call(self):
+        """
+        Password hasher is not called when username or password is None.
+        """
+        CountingMD5PasswordHasher.calls = 0
+        backend = ModelBackend()
+        backend.authenticate(None, username=None, password='test')
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
+        CountingMD5PasswordHasher.calls = 0
+        backend.authenticate(None, username='test', password=None)
+        self.assertEqual(CountingMD5PasswordHasher.calls, 0)
+
 
 class ModelBackendTest(BaseModelBackendTest, TestCase):
     """
@@ -337,6 +378,17 @@ class CustomUserModelBackendAuthenticateTest(TestCase):
         )
         authenticated_user = authenticate(email='test@example.com', password='test')
         self.assertEqual(test_user, authenticated_user)
+
+    def test_authenticate_username_field_none(self):
+        """
+        No database query is performed when the USERNAME_FIELD kwarg is None
+        for custom user models (e.g., email field).
+        """
+        backend = ModelBackend()
+        with self.assertNumQueries(0):
+            # CustomUser uses email as USERNAME_FIELD
+            self.assertIsNone(backend.authenticate(None, email=None, password='test'))
+            self.assertIsNone(backend.authenticate(None, password='test'))
 
 
 @override_settings(AUTH_USER_MODEL='auth_tests.UUIDUser')
