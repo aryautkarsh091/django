@@ -194,3 +194,38 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Test models for ordering with expressions in multi-table inheritance
+class ProfileBase(models.Model):
+    username = models.CharField(max_length=50)
+
+    class Meta:
+        ordering = [models.F('username').asc()]
+
+
+class Profile(ProfileBase):
+    bio = models.TextField()
+
+
+class Reference(models.Model):
+    profile = models.ForeignKey(Profile, models.CASCADE)
+    name = models.CharField(max_length=50)
+
+
+# Test model with mixed string and expression ordering
+class MixedOrderingBase(models.Model):
+    name = models.CharField(max_length=50)
+    priority = models.IntegerField()
+
+    class Meta:
+        ordering = ['name', models.F('priority').desc()]
+
+
+class MixedOrderingChild(MixedOrderingBase):
+    description = models.TextField()
+
+
+class RelatedToMixed(models.Model):
+    mixed = models.ForeignKey(MixedOrderingChild, models.CASCADE)
+    title = models.CharField(max_length=50)

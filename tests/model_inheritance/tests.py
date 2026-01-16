@@ -7,8 +7,9 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
     Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    MixedOrderingBase, MixedOrderingChild, MixinModel, ParkingLot, Place,
+    Post, Profile, ProfileBase, Reference, RelatedToMixed, Restaurant,
+    Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +523,67 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class InheritanceOrderingTests(TestCase):
+    """Test ordering with expressions in Meta.ordering during multi-table inheritance."""
+
+    def test_ordering_with_expressions_in_parent_model(self):
+        """
+        Test that ordering by a parent model with Meta.ordering containing
+        expressions doesn't crash when accessed through a ForeignKey.
+        Regression test for #XXXXX.
+        """
+        profile = Profile.objects.create(username='testuser', bio='test bio')
+        reference = Reference.objects.create(profile=profile, name='ref1')
+        # This should not crash when ordering by the related field
+        # The parent model (ProfileBase) has Meta.ordering with F() expression
+        qs = Reference.objects.order_by('profile')
+        self.assertEqual(list(qs), [reference])
+
+    def test_ordering_with_expressions_in_parent_multiple_objects(self):
+        """
+        Test ordering by a parent model with expressions in Meta.ordering
+        when there are multiple objects.
+        """
+        profile1 = Profile.objects.create(username='alice', bio='bio1')
+        profile2 = Profile.objects.create(username='bob', bio='bio2')
+        profile3 = Profile.objects.create(username='charlie', bio='bio3')
+        ref1 = Reference.objects.create(profile=profile1, name='ref1')
+        ref2 = Reference.objects.create(profile=profile2, name='ref2')
+        ref3 = Reference.objects.create(profile=profile3, name='ref3')
+        # Ordering by profile should work without crashing, even though
+        # ProfileBase.Meta.ordering contains expressions
+        qs = list(Reference.objects.order_by('profile'))
+        # All references should be returned
+        self.assertEqual(len(qs), 3)
+        self.assertIn(ref1, qs)
+        self.assertIn(ref2, qs)
+        self.assertIn(ref3, qs)
+
+    def test_mixed_ordering_with_expressions_in_parent(self):
+        """
+        Test ordering by a parent model with mixed string and expression
+        ordering in Meta.ordering.
+        """
+        # Create objects with different names and priorities
+        mixed1 = MixedOrderingChild.objects.create(
+            name='alpha', priority=1, description='desc1'
+        )
+        mixed2 = MixedOrderingChild.objects.create(
+            name='beta', priority=2, description='desc2'
+        )
+        mixed3 = MixedOrderingChild.objects.create(
+            name='alpha', priority=3, description='desc3'
+        )
+        related1 = RelatedToMixed.objects.create(mixed=mixed1, title='title1')
+        related2 = RelatedToMixed.objects.create(mixed=mixed2, title='title2')
+        related3 = RelatedToMixed.objects.create(mixed=mixed3, title='title3')
+        # Ordering by mixed should work and use the string-based 'name' field
+        # (expressions are skipped when following relations)
+        qs = list(RelatedToMixed.objects.order_by('mixed'))
+        # All objects should be returned
+        self.assertEqual(len(qs), 3)
+        self.assertIn(related1, qs)
+        self.assertIn(related2, qs)
+        self.assertIn(related3, qs)

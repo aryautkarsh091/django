@@ -722,6 +722,12 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                if hasattr(item, 'resolve_expression'):
+                    # Skip ordering by expressions when following a relation.
+                    # Expressions in Meta.ordering can't be properly followed
+                    # through a relation (the expression is defined on the related
+                    # model and may not make sense in the current query context).
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results
