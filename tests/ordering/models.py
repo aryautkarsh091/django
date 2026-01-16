@@ -59,3 +59,11 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class OrderedByIsNull(models.Model):
+    """Model with ordering based on isnull lookup."""
+    article = models.ForeignKey(Article, models.CASCADE, null=True)
+
+    class Meta:
+        ordering = ('article__author__isnull', 'id')

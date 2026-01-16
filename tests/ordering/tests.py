@@ -8,7 +8,7 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import Article, Author, ChildArticle, OrderedByFArticle, OrderedByIsNull, Reference
 
 
 class OrderingTests(TestCase):
@@ -480,3 +480,42 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_default_ordering_by_isnull_lookup(self):
+        """
+        Test that ordering by __isnull lookup works and doesn't raise
+        models.E015 during system checks. This is a regression test for
+        the issue where lookups (like __isnull) were incorrectly flagged
+        as nonexistent fields.
+        """
+        # Create articles with and without authors
+        article_with_author = Article.objects.create(
+            headline='Article with author',
+            pub_date=datetime(2005, 7, 26),
+            author=self.author_1,
+        )
+        article_without_author = Article.objects.create(
+            headline='Article without author',
+            pub_date=datetime(2005, 7, 27),
+            author=None,
+        )
+
+        # Create OrderedByIsNull objects
+        # Objects with article.author IS NOT NULL should come first
+        obj1 = OrderedByIsNull.objects.create(article=article_with_author)
+        # Objects with article.author IS NULL should come last
+        obj2 = OrderedByIsNull.objects.create(article=article_without_author)
+        # Objects with article IS NULL should also come last
+        obj3 = OrderedByIsNull.objects.create(article=None)
+
+        # Get all objects - should be ordered by article__author__isnull, then id
+        objects = list(OrderedByIsNull.objects.all())
+
+        # obj1 has article.author (not null), so it should come first
+        # obj2 has article without author (null), so it comes after obj1
+        # obj3 has no article at all (null), so it comes after obj1
+        # Between obj2 and obj3, ordering is by id
+        self.assertEqual(objects[0], obj1)
+        # The next two should be obj2 and obj3, but order depends on ID
+        self.assertIn(obj2, objects[1:])
+        self.assertIn(obj3, objects[1:])
