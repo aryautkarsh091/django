@@ -118,3 +118,61 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test trim_docstring with a docstring where the first line is not empty.
+        This is the standard docstring format per PEP 257.
+        """
+        docstring = """test tests something.
+
+        This is the description.
+        More description here.
+        """
+        trimmed = trim_docstring(docstring)
+        expected = "test tests something.\n\nThis is the description.\nMore description here."
+        self.assertEqual(trimmed, expected)
+
+    def test_parse_rst_first_line_not_empty(self):
+        """
+        Test that parse_rst works correctly with docstrings where the first
+        line is not empty (standard PEP 257 format). This was causing a
+        docutils error: "Error in default-role directive: no content permitted"
+        """
+        docstring = """test tests something.
+
+        This is the description.
+        """
+        title, body, metadata = parse_docstring(docstring)
+        # Should not raise an error when parsing with rst
+        try:
+            title_output = parse_rst(title, 'view', 'view:test')
+            self.assertIn('test tests something', title_output)
+        except Exception as e:
+            self.fail(f"parse_rst raised an exception: {e}")
+
+    def test_trim_docstring_pep257_compliance(self):
+        """
+        Test that trim_docstring handles both PEP 257 formats correctly.
+        Both formats should produce identical output.
+        """
+        # Format 1: First line empty (Django's convention)
+        docstring1 = '''
+    Summary line.
+
+    Longer description.
+    '''
+
+        # Format 2: First line not empty (common convention)
+        docstring2 = '''Summary line.
+
+    Longer description.
+    '''
+
+        result1 = trim_docstring(docstring1)
+        result2 = trim_docstring(docstring2)
+
+        # Both should produce the same result
+        expected = "Summary line.\n\nLonger description."
+        self.assertEqual(result1, expected)
+        self.assertEqual(result2, expected)
