@@ -836,6 +836,53 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_pointing_to_related_model_pk(self):
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__pk',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_pointing_multiple_related_model_pk(self):
+        class GrandParent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grandparent = models.ForeignKey(GrandParent, models.CASCADE)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grandparent__pk',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_pointing_to_pk_on_non_related_field(self):
+        """
+        Ordering by pk of a non-relational field should raise an error.
+        For example, if 'name' is a CharField, 'name__pk' is invalid.
+        """
+        class Model(models.Model):
+            name = models.CharField(max_length=100)
+
+            class Meta:
+                ordering = ('name__pk',)
+
+        self.assertEqual(Model.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'name__pk'.",
+                obj=Model,
+                id='models.E015',
+            )
+        ])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
