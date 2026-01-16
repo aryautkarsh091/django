@@ -804,6 +804,70 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        """
+        Test that auto-created intermediate m2m models are not editable when
+        user only has view permission. Refs #8060.
+        """
+        # Give user view permission on Book
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+
+        response = self.client.get(self.author_change_url)
+
+        # User has view permission, so inline should be visible
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+
+        # User should not be able to delete existing relationships
+        self.assertNotContains(response, 'id="id_Author_books-0-DELETE"')
+
+        # The existing relationship should be displayed in read-only mode
+        # (only 1 form for existing, no extra forms)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-TOTAL_FORMS" value="1" name="Author_books-TOTAL_FORMS">',
+            html=True
+        )
+
+        # Max num should be 0 (can't add new)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" name="Author_books-MAX_NUM_FORMS">',
+            html=True
+        )
+
+    def test_inline_change_fk_view_only_perm(self):
+        """
+        Test that regular FK inlines are not editable when user only has
+        view permission.
+        """
+        # Give user view permission on Inner2
+        permission = Permission.objects.get(codename='view_inner2', content_type=self.inner_ct)
+        self.user.user_permissions.add(permission)
+
+        response = self.client.get(self.holder_change_url)
+
+        # User has view permission, so inline should be visible
+        self.assertContains(response, '<h2>Inner2s</h2>')
+
+        # User should not be able to delete existing items
+        self.assertNotContains(response, 'id="id_inner2_set-0-DELETE"')
+
+        # The existing item should be displayed in read-only mode
+        # (only 1 form for existing, no extra forms)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-TOTAL_FORMS" value="1" name="inner2_set-TOTAL_FORMS">',
+            html=True
+        )
+
+        # Max num should be 0 (can't add new)
+        self.assertContains(
+            response,
+            '<input type="hidden" id="id_inner2_set-MAX_NUM_FORMS" value="0" name="inner2_set-MAX_NUM_FORMS">',
+            html=True
+        )
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
