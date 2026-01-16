@@ -2,7 +2,7 @@ import io
 
 from django.conf import settings
 from django.core.cache import cache
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.http.response import HttpResponseBase
 from django.test import SimpleTestCase
 
@@ -154,3 +154,33 @@ class HttpResponseTests(SimpleTestCase):
         cache.set('my-response-key', response)
         response = cache.get('my-response-key')
         self.assertEqual(response.content, b'0123456789')
+
+    def test_memoryview_content(self):
+        """HttpResponse should handle memoryview objects correctly."""
+        content = b"My Content"
+        response = HttpResponse(memoryview(content))
+        self.assertEqual(response.content, content)
+
+    def test_memoryview_content_non_ascii(self):
+        """HttpResponse should handle memoryview with non-ASCII content."""
+        content = "Café :)".encode(UTF8)
+        response = HttpResponse(memoryview(content))
+        self.assertEqual(response.content, content)
+
+    def test_memoryview_write(self):
+        """HttpResponse.write() should handle memoryview objects."""
+        response = HttpResponse()
+        response.write(memoryview(b"Hello "))
+        response.write(memoryview(b"World"))
+        self.assertEqual(response.content, b"Hello World")
+
+    def test_streaming_memoryview_content(self):
+        """StreamingHttpResponse should handle memoryview objects."""
+        def content_generator():
+            yield memoryview(b"Hello ")
+            yield memoryview(b"Streaming ")
+            yield memoryview(b"World")
+
+        response = StreamingHttpResponse(content_generator())
+        content = b''.join(response)
+        self.assertEqual(content, b"Hello Streaming World")
