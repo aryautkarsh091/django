@@ -1071,6 +1071,73 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_handles_empty_result(self):
+        """
+        _cull() should not crash when cache_key_culling_sql returns no rows.
+
+        This can happen in race conditions where entries are deleted between
+        the COUNT query and the culling query, or when the offset in the
+        culling SQL is beyond the number of rows.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.db import connections, router
+
+        # Get the cull cache backend
+        cull_cache = caches['cull']
+
+        # Create a mock cursor wrapper that simulates fetchone() returning None
+        # after the cache_key_culling_sql query
+        class MockCursor:
+            def __init__(self, real_cursor):
+                self.real_cursor = real_cursor
+                self.last_sql = None
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                if params:
+                    return self.real_cursor.execute(sql, params)
+                else:
+                    return self.real_cursor.execute(sql)
+
+            def fetchone(self):
+                # If the last SQL was the cache_key_culling_sql (contains LIMIT and OFFSET)
+                # Simulate it returning None (no rows found)
+                if self.last_sql and 'LIMIT 1 OFFSET' in self.last_sql:
+                    return None
+                return self.real_cursor.fetchone()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_val, exc_tb):
+                return self.real_cursor.__exit__(exc_type, exc_val, exc_tb)
+
+            def __getattr__(self, name):
+                return getattr(self.real_cursor, name)
+
+        # Store the original cursor method
+        db = router.db_for_write(cull_cache.cache_model_class)
+        connection = connections[db]
+        original_cursor = connection.cursor
+
+        def mock_cursor():
+            real_cursor = original_cursor()
+            return MockCursor(real_cursor)
+
+        # Replace the cursor method temporarily
+        connection.cursor = mock_cursor
+
+        try:
+            # Fill cache to trigger culling, which should not crash
+            # even when fetchone() returns None
+            for i in range(35):  # More than MAX_ENTRIES (30)
+                cull_cache.set(f'cull_test_{i}', f'value_{i}', 1000)
+
+            # The test passes if no exception is raised
+        finally:
+            # Restore original cursor method
+            connection.cursor = original_cursor
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
