@@ -224,6 +224,12 @@ TEST_DATA = [
     # Trailing junk does not take forever to reject
     (URLValidator(), 'http://www.asdasdasdasdsadfm.com.br ', ValidationError),
     (URLValidator(), 'http://www.asdasdasdasdsadfm.com.br z', ValidationError),
+    # Userinfo (username and password) validation per RFC 3986
+    (URLValidator(), 'http://foo/bar@example.com', ValidationError),  # "/" in userinfo
+    (URLValidator(), 'http://foo@bar@example.com', ValidationError),  # "@" in username
+    (URLValidator(), 'http://foo:bar:baz@example.com', None),  # ":" in password is allowed
+    (URLValidator(), 'http://user%40name:pass@example.com', None),  # percent-encoded "@" in username
+    (URLValidator(), 'http://user:pass%2Fword@example.com', None),  # percent-encoded "/" in password
 
     (BaseValidator(True), True, None),
     (BaseValidator(True), False, ValidationError),
