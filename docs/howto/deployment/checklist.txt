@@ -157,12 +157,13 @@ Now is a good time to check your backup strategy for these files.
 :setting:`FILE_UPLOAD_PERMISSIONS`
 ----------------------------------
 
-With the default file upload settings, files smaller than
-:setting:`FILE_UPLOAD_MAX_MEMORY_SIZE` may be stored with a different mode
-than larger files as described in :setting:`FILE_UPLOAD_PERMISSIONS`.
+By default, Django sets uploaded files to have permissions of ``0o644``. You
+may want to adjust :setting:`FILE_UPLOAD_PERMISSIONS` based on your deployment
+requirements.
 
-Setting :setting:`FILE_UPLOAD_PERMISSIONS` ensures all files are uploaded with
-the same permissions.
+If you set :setting:`FILE_UPLOAD_PERMISSIONS` to ``None``, files smaller than
+:setting:`FILE_UPLOAD_MAX_MEMORY_SIZE` may be stored with a different mode
+than larger files.
 
 HTTPS
 =====
