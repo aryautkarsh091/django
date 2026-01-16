@@ -177,6 +177,29 @@ class CommandTests(SimpleTestCase):
         finally:
             dance.Command.requires_migrations_checks = requires_migrations_checks
 
+    def test_skip_checks_option(self):
+        """
+        --skip-checks should skip system checks.
+        """
+        self.counter = 0
+
+        def patched_check(self_, **kwargs):
+            self.counter += 1
+
+        saved_check = BaseCommand.check
+        BaseCommand.check = patched_check
+        try:
+            # Calling via ManagementUtility should respect --skip-checks
+            with captured_stderr():
+                management.ManagementUtility(['manage.py', 'dance', '--skip-checks']).execute()
+            self.assertEqual(self.counter, 0)
+            # Without --skip-checks, checks should run
+            with captured_stderr():
+                management.ManagementUtility(['manage.py', 'dance']).execute()
+            self.assertEqual(self.counter, 1)
+        finally:
+            BaseCommand.check = saved_check
+
     def test_call_command_unrecognized_option(self):
         msg = (
             'Unknown option(s) for dance command: unrecognized. Valid options '
