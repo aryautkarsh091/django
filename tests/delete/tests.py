@@ -439,6 +439,14 @@ class DeletionTests(TestCase):
 
 class FastDeleteTests(TestCase):
 
+    def test_fast_delete_instance_set_pk_to_none(self):
+        """
+        Test that deleting an instance without dependencies sets the PK to None.
+        """
+        u = User.objects.create()
+        u.delete()
+        self.assertIsNone(u.pk)
+
     def test_fast_delete_fk(self):
         u = User.objects.create(
             avatar=Avatar.objects.create()
