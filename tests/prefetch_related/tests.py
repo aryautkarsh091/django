@@ -9,8 +9,8 @@ from django.test.utils import CaptureQueriesContext
 from .models import (
     Author, Author2, AuthorAddress, AuthorWithAge, Bio, Book, Bookmark,
     BookReview, BookWithYear, Comment, Department, Employee, FavoriteAuthors,
-    House, LessonEntry, ModelIterableSubclass, Person, Qualification, Reader,
-    Room, TaggedItem, Teacher, WordEntry,
+    House, LessonEntry, ModelIterableSubclass, Person, Pet, Qualification, Reader,
+    Room, TaggedItem, Teacher, UUIDTaggedItem, WordEntry,
 )
 
 
@@ -884,6 +884,25 @@ class GenericRelationTests(TestCase):
         with self.assertNumQueries(2):
             qs = Comment.objects.prefetch_related('content_object')
             [c.content_object for c in qs]
+
+    def test_prefetch_GFK_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly with GenericForeignKey
+        when the related model uses a UUID primary key.
+        """
+        pet = Pet.objects.create(name="Fluffy")
+        tag = UUIDTaggedItem.objects.create(tag="awesome", content_object=pet)
+
+        # 1 for UUIDTaggedItem table, 1 for Pet table
+        with self.assertNumQueries(2):
+            qs = UUIDTaggedItem.objects.prefetch_related('content_object')
+            items = list(qs)
+
+        # Verify the content_object is correctly fetched and not None
+        self.assertEqual(len(items), 1)
+        self.assertIsNotNone(items[0].content_object)
+        self.assertEqual(items[0].content_object, pet)
+        self.assertEqual(items[0].content_object.name, "Fluffy")
 
     def test_traverse_GFK(self):
         """
