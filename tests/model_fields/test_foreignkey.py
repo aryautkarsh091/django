@@ -147,3 +147,31 @@ class ForeignKeyTests(TestCase):
         )
         with self.assertRaisesMessage(FieldError, msg):
             Related._meta.get_field('child').related_fields
+
+    @isolate_apps('model_fields')
+    def test_deconstruct_fk_with_mixed_case_app_label(self):
+        """
+        ForeignKey.deconstruct() should preserve the case of the app_label when
+        the to parameter is a string with mixed case (#31745).
+        """
+        # Create a new Apps instance with a mixed-case app label
+        from django.apps.registry import Apps
+        new_apps = Apps(['model_fields'])
+
+        class Category(models.Model):
+            class Meta:
+                app_label = 'MixedCase_DB'
+                apps = new_apps
+
+        class Article(models.Model):
+            # The ForeignKey.remote_field.model will be 'MixedCase_DB.Category'
+            category = models.ForeignKey('Category', models.CASCADE)
+
+            class Meta:
+                app_label = 'MixedCase_DB'
+                apps = new_apps
+
+        field = Article._meta.get_field('category')
+        name, path, args, kwargs = field.deconstruct()
+        # The 'to' parameter should be 'MixedCase_DB.category', not 'mixedcase_db.category'
+        self.assertEqual(kwargs['to'], 'MixedCase_DB.category')

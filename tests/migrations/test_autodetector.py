@@ -2500,6 +2500,32 @@ class AutodetectorTests(TestCase):
         self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
         self.assertOperationAttributes(changes, 'app', 0, 1, name='book')
 
+    def test_fk_with_mixed_case_app_label(self):
+        """
+        ForeignKey.deconstruct() should preserve the case of the app_label
+        when dealing with mixed case app labels (#31745).
+        """
+        before = []
+        after = [
+            ModelState('MixedCase_DB', 'Category', [
+                ('id', models.AutoField(primary_key=True)),
+                ('title', models.CharField(max_length=100)),
+            ]),
+            ModelState('MixedCase_DB', 'Content', [
+                ('id', models.AutoField(primary_key=True)),
+                ('category', models.ForeignKey('Category', models.CASCADE)),
+            ]),
+        ]
+        changes = self.get_changes(before, after)
+        self.assertNumberMigrations(changes, 'MixedCase_DB', 1)
+        self.assertOperationTypes(changes, 'MixedCase_DB', 0, ['CreateModel', 'CreateModel'])
+        # Verify the ForeignKey 'to' field preserves mixed case app label
+        fk_operation = changes['MixedCase_DB'][0].operations[1]
+        field = fk_operation.fields[1][1]
+        # Deconstruct the field and check the 'to' parameter
+        name, path, args, kwargs = field.deconstruct()
+        self.assertEqual(kwargs['to'], 'MixedCase_DB.category')
+
 
 class MigrationSuggestNameTests(SimpleTestCase):
     def test_single_operation(self):
