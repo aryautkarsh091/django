@@ -21,6 +21,51 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Test that Engine.render_to_string() honors the autoescape attribute.
+        """
+        engine = Engine(
+            autoescape=False,
+            loaders=[('django.template.loaders.locmem.Loader', {
+                'test_autoescape.html': '{{ content }}'
+            })]
+        )
+        output = engine.render_to_string('test_autoescape.html', {'content': '<b>Hello</b>'})
+        # With autoescape=False, HTML should not be escaped
+        self.assertEqual(output, '<b>Hello</b>')
+
+    def test_autoescape_on(self):
+        """
+        Test that Engine.render_to_string() respects autoescape=True (default).
+        """
+        engine = Engine(
+            autoescape=True,
+            loaders=[('django.template.loaders.locmem.Loader', {
+                'test_autoescape.html': '{{ content }}'
+            })]
+        )
+        output = engine.render_to_string('test_autoescape.html', {'content': '<b>Hello</b>'})
+        # With autoescape=True, HTML should be escaped
+        self.assertEqual(output, '&lt;b&gt;Hello&lt;/b&gt;')
+
+    def test_autoescape_with_context_object(self):
+        """
+        Test that Engine.render_to_string() respects the autoescape setting
+        of a Context object passed directly (backward compatibility).
+        """
+        engine = Engine(
+            autoescape=True,  # Engine has autoescape=True
+            loaders=[('django.template.loaders.locmem.Loader', {
+                'test_autoescape.html': '{{ content }}'
+            })]
+        )
+        # But pass a Context with autoescape=False
+        context = Context({'content': '<b>Hello</b>'}, autoescape=False)
+        output = engine.render_to_string('test_autoescape.html', context)
+        # The Context's autoescape setting should be respected
+        self.assertEqual(output, '<b>Hello</b>')
+
 
 class GetDefaultTests(SimpleTestCase):
 
