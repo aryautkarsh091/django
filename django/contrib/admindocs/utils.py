@@ -180,6 +180,11 @@ def replace_named_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+        else:
+            # If the loop completes without breaking and brackets are balanced,
+            # the group ends at the end of the pattern.
+            if unmatched_open_brackets == 0:
+                group_pattern_and_name.append((pattern[start:end + idx + 1], group_name))
 
     # Replace the string for named capture groups with their group names.
     for group_pattern, group_name in group_pattern_and_name:
@@ -198,6 +203,11 @@ def replace_unnamed_groups(pattern):
     group_indices = []
     # Loop over the start indices of the groups.
     for start in unnamed_group_indices:
+        # Check if this is a named group or other special group and skip it.
+        # We only want to replace plain unnamed capturing groups like (\w+).
+        # Skip: (?P<name>...) (?:...) (?=...) (?!...) (?<=...) (?<!...) etc.
+        if pattern[start:start + 2] == '(?':
+            continue
         # Handle nested parentheses, e.g. '^b/((x|y)\w+)$'.
         unmatched_open_brackets, prev_char = 1, None
         for idx, val in enumerate(pattern[start + 1:]):
@@ -212,6 +222,11 @@ def replace_unnamed_groups(pattern):
             elif val == ')' and prev_char != '\\':
                 unmatched_open_brackets -= 1
             prev_char = val
+        else:
+            # If the loop completes without breaking and brackets are balanced,
+            # the group ends at the end of the pattern.
+            if unmatched_open_brackets == 0:
+                group_indices.append((start, start + 1 + idx + 1))
 
     # Remove unnamed group matches inside other unnamed capture groups.
     group_start_end_indices = []
@@ -229,7 +244,9 @@ def replace_unnamed_groups(pattern):
         for start, end in group_start_end_indices:
             if prev_end:
                 final_pattern.append(pattern[prev_end:start])
-            final_pattern.append(pattern[:start] + '<var>')
+            else:
+                final_pattern.append(pattern[:start])
+            final_pattern.append('<var>')
             prev_end = end
         final_pattern.append(pattern[prev_end:])
         return ''.join(final_pattern)
