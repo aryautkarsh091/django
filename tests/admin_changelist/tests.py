@@ -819,6 +819,46 @@ class ChangeListTests(TestCase):
         pks = m._get_edited_object_pks(request, prefix='form')
         self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk), str(c.pk)]))
 
+    def test_get_edited_object_ids_with_regex_chars_in_prefix(self):
+        """
+        Formset prefixes with regex special characters like ()[]*+?|^$ should
+        work correctly and not cause data loss (#XXXXX).
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+        # Test with various regex special characters in prefix
+        prefixes_to_test = [
+            'form[0]',  # Square brackets
+            'form(0)',  # Parentheses
+            'form.test',  # Dot (matches any char in regex)
+            'form*',  # Asterisk (zero or more in regex)
+            'form+',  # Plus (one or more in regex)
+            'form?',  # Question mark (zero or one in regex)
+            'form|test',  # Pipe (OR operator in regex)
+            'form$',  # Dollar sign (end of line in regex)
+            'form^',  # Caret (start of line in regex)
+        ]
+        for prefix in prefixes_to_test:
+            with self.subTest(prefix=prefix):
+                data = {
+                    f'{prefix}-TOTAL_FORMS': '2',
+                    f'{prefix}-INITIAL_FORMS': '2',
+                    f'{prefix}-0-uuid': str(a.pk),
+                    f'{prefix}-1-uuid': str(b.pk),
+                    f'{prefix}-0-load': '9.0',
+                    f'{prefix}-1-load': '5.0',
+                    '_save': 'Save',
+                }
+                request = self.factory.post(changelist_url, data=data)
+                pks = m._get_edited_object_pks(request, prefix=prefix)
+                self.assertEqual(
+                    sorted(pks),
+                    sorted([str(a.pk), str(b.pk)]),
+                    f'Failed to extract PKs with prefix "{prefix}"'
+                )
+
     def test_get_list_editable_queryset(self):
         a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
         Swallow.objects.create(origin='Swallow B', load=2, speed=2)
