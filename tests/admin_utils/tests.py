@@ -186,6 +186,48 @@ class UtilsTests(SimpleTestCase):
         display_value = display_for_field(12345, models.IntegerField(), self.empty_value)
         self.assertEqual(display_value, '12345')
 
+    def test_json_display_for_field(self):
+        """
+        JSONField values should be displayed as valid JSON in the admin.
+        """
+        tests = [
+            ({'foo': 'bar'}, '{"foo": "bar"}'),
+            ({'a': [1, 2, 3]}, '{"a": [1, 2, 3]}'),
+            ([1, 2, 3], '[1, 2, 3]'),
+            ('test', '"test"'),
+            (123, '123'),
+            (True, 'true'),
+            (False, 'false'),
+        ]
+        for value, expected_display in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, models.JSONField(), self.empty_value)
+                self.assertEqual(display_value, expected_display)
+
+        # None should return empty_value_display, consistent with other field types
+        display_value = display_for_field(None, models.JSONField(), self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test handling of InvalidJSONInput (when user entered invalid JSON)
+        from django.forms.fields import InvalidJSONInput
+        invalid_input = InvalidJSONInput('{"invalid": json}')
+        display_value = display_for_field(invalid_input, models.JSONField(), self.empty_value)
+        # prepare_value returns InvalidJSONInput as-is
+        self.assertEqual(display_value, invalid_input)
+
+        # Test that custom encoder is respected
+        import json
+        class CustomEncoder(json.JSONEncoder):
+            def encode(self, obj):
+                if isinstance(obj, dict):
+                    return super().encode({k.upper(): v for k, v in obj.items()})
+                return super().encode(obj)
+
+        field_with_encoder = models.JSONField(encoder=CustomEncoder)
+        display_value = display_for_field({'foo': 'bar'}, field_with_encoder, self.empty_value)
+        # Custom encoder uppercases keys
+        self.assertEqual(display_value, '{"FOO": "bar"}')
+
     @override_settings(USE_L10N=True, USE_THOUSAND_SEPARATOR=True)
     def test_number_formats_with_thousand_separator_display_for_field(self):
         display_value = display_for_field(12345.6789, models.FloatField(), self.empty_value)
