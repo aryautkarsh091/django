@@ -196,6 +196,16 @@ class TagM2MTest(models.Model):
         apps = new_apps
 
 
+class TagUniqueTogetherAndIndexTogether(models.Model):
+    title = models.CharField(max_length=255)
+    slug = models.SlugField()
+
+    class Meta:
+        apps = new_apps
+        unique_together = [["slug", "title"]]
+        index_together = [["slug", "title"]]
+
+
 class TagUniqueRename(models.Model):
     title = models.CharField(max_length=255)
     slug2 = models.SlugField(unique=True)

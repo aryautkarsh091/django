@@ -32,7 +32,7 @@ from .models import (
     AuthorWithUniqueNameAndBirthday, Book, BookForeignObj, BookWeak,
     BookWithLongName, BookWithO2O, BookWithoutAuthor, BookWithSlug, IntegerPK,
     Node, Note, NoteRename, Tag, TagIndexed, TagM2MTest, TagUniqueRename,
-    Thing, UniqueTest, new_apps,
+    TagUniqueTogetherAndIndexTogether, Thing, UniqueTest, new_apps,
 )
 
 
@@ -2244,6 +2244,67 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor() as editor:
             AuthorWithIndexedNameAndBirthday._meta.indexes = []
             editor.remove_index(AuthorWithIndexedNameAndBirthday, index)
+
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Test that removing index_together doesn't crash when there's a
+        unique_together constraint on the same fields.
+        Refs #20652.
+        """
+        # Create the table with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(TagUniqueTogetherAndIndexTogether)
+        # Ensure both constraints exist
+        constraints = self.get_constraints("schema_taguniquetogetherandindextogether")
+        # Find the unique constraint
+        unique_constraint = None
+        index_constraint = None
+        for name, details in constraints.items():
+            if details['columns'] == ['slug', 'title']:
+                if details['unique']:
+                    unique_constraint = name
+                elif details['index'] and not details['unique']:
+                    index_constraint = name
+        self.assertIsNotNone(unique_constraint, "Unique constraint should exist")
+        self.assertIsNotNone(index_constraint, "Index constraint should exist")
+        # Remove index_together, this should not crash
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                TagUniqueTogetherAndIndexTogether,
+                [["slug", "title"]],
+                []
+            )
+        # Ensure the unique constraint still exists and the index constraint is gone
+        constraints = self.get_constraints("schema_taguniquetogetherandindextogether")
+        unique_constraint_after = None
+        index_constraint_after = None
+        for name, details in constraints.items():
+            if details['columns'] == ['slug', 'title']:
+                if details['unique']:
+                    unique_constraint_after = name
+                elif details['index'] and not details['unique']:
+                    index_constraint_after = name
+        self.assertIsNotNone(unique_constraint_after, "Unique constraint should still exist")
+        self.assertIsNone(index_constraint_after, "Index constraint should be removed")
+        # Test adding index_together back
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                TagUniqueTogetherAndIndexTogether,
+                [],
+                [["slug", "title"]]
+            )
+        # Ensure both constraints exist again
+        constraints = self.get_constraints("schema_taguniquetogetherandindextogether")
+        unique_constraint_final = None
+        index_constraint_final = None
+        for name, details in constraints.items():
+            if details['columns'] == ['slug', 'title']:
+                if details['unique']:
+                    unique_constraint_final = name
+                elif details['index'] and not details['unique']:
+                    index_constraint_final = name
+        self.assertIsNotNone(unique_constraint_final, "Unique constraint should still exist")
+        self.assertIsNotNone(index_constraint_final, "Index constraint should be added back")
 
     @isolate_apps('schema')
     def test_db_table(self):
