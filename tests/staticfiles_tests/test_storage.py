@@ -515,11 +515,25 @@ class TestStaticFilePermissions(CollectionTestCase):
         self.assertEqual(file_mode, 0o655)
         self.assertEqual(dir_mode, 0o765)
 
+    def test_collect_static_files_default_permissions(self):
+        """
+        Test that the default FILE_UPLOAD_PERMISSIONS (0o644) is applied
+        to static files when collectstatic is run.
+        """
+        call_command('collectstatic', **self.command_params)
+        test_file = os.path.join(settings.STATIC_ROOT, "test.txt")
+        file_mode = os.stat(test_file)[0] & 0o777
+        self.assertEqual(file_mode, 0o644)
+
     @override_settings(
         FILE_UPLOAD_PERMISSIONS=None,
         FILE_UPLOAD_DIRECTORY_PERMISSIONS=None,
     )
-    def test_collect_static_files_default_permissions(self):
+    def test_collect_static_files_permissions_with_none(self):
+        """
+        Test that FILE_UPLOAD_PERMISSIONS=None preserves old behavior
+        where permissions are determined by umask.
+        """
         call_command('collectstatic', **self.command_params)
         test_file = os.path.join(settings.STATIC_ROOT, "test.txt")
         test_dir = os.path.join(settings.STATIC_ROOT, "subdir")
