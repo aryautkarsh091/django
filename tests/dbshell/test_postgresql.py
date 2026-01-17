@@ -94,3 +94,98 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db({})
         # dbshell restores the original handler.
         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+
+    def test_ssl_certificate(self):
+        """SSL certificates and keys are passed via environment variables."""
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': '/path/to/ca.crt',
+                'sslcert': '/path/to/client.crt',
+                'sslkey': '/path/to/client.key',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
+                None,
+            )
+        )
+        # Verify that the SSL environment variables were set
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.assertEqual(env.get('PGSSLMODE'), 'verify-ca')
+            self.assertEqual(env.get('PGSSLROOTCERT'), '/path/to/ca.crt')
+            self.assertEqual(env.get('PGSSLCERT'), '/path/to/client.crt')
+            self.assertEqual(env.get('PGSSLKEY'), '/path/to/client.key')
+            return subprocess.CompletedProcess(list(*args), 0)
+
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': '/path/to/ca.crt',
+                'sslcert': '/path/to/client.crt',
+                'sslkey': '/path/to/client.key',
+            })
+
+    def test_ssl_mode_only(self):
+        """SSL mode can be specified without certificates."""
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.assertEqual(env.get('PGSSLMODE'), 'require')
+            self.assertIsNone(env.get('PGSSLROOTCERT'))
+            self.assertIsNone(env.get('PGSSLCERT'))
+            self.assertIsNone(env.get('PGSSLKEY'))
+            return subprocess.CompletedProcess(list(*args), 0)
+
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'require',
+            })
+
+    def test_ssl_certificate_with_password(self):
+        """SSL certificates can be used together with password."""
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'password': 'somepassword',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-full',
+                'sslrootcert': '/path/to/ca.crt',
+                'sslcert': '/path/to/client.crt',
+                'sslkey': '/path/to/client.key',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
+                'somepassword',
+            )
+        )
+        # Verify that both password and SSL environment variables were set
+        def _mock_subprocess_run(*args, env=os.environ, **kwargs):
+            self.assertEqual(env.get('PGPASSWORD'), 'somepassword')
+            self.assertEqual(env.get('PGSSLMODE'), 'verify-full')
+            self.assertEqual(env.get('PGSSLROOTCERT'), '/path/to/ca.crt')
+            self.assertEqual(env.get('PGSSLCERT'), '/path/to/client.crt')
+            self.assertEqual(env.get('PGSSLKEY'), '/path/to/client.key')
+            return subprocess.CompletedProcess(list(*args), 0)
+
+        with mock.patch('subprocess.run', new=_mock_subprocess_run):
+            DatabaseClient.runshell_db({
+                'database': 'dbname',
+                'user': 'someuser',
+                'password': 'somepassword',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-full',
+                'sslrootcert': '/path/to/ca.crt',
+                'sslcert': '/path/to/client.crt',
+                'sslkey': '/path/to/client.key',
+            })
