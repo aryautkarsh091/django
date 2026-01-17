@@ -403,6 +403,58 @@ class AggregateTestCase(TestCase):
         )
         self.assertEqual(aggs['distinct_ratings'], 4)
 
+    def test_avg_distinct(self):
+        """
+        Avg aggregate should support distinct argument.
+        """
+        # Test that Avg accepts distinct parameter without raising TypeError
+        avg_age = Avg('age', distinct=True)
+        self.assertEqual(avg_age.distinct, True)
+
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Without distinct, average = (4.5 + 3.0 + 4.0 + 4.0 + 4.0 + 5.0) / 6 = 4.08
+        # With distinct, average = (4.5 + 3.0 + 4.0 + 5.0) / 4 = 4.125
+        result = Book.objects.aggregate(avg=Avg('rating', distinct=True))
+        self.assertEqual(result['avg'], 4.125)
+
+    def test_sum_distinct(self):
+        """
+        Sum aggregate should support distinct argument.
+        """
+        # Test that Sum accepts distinct parameter without raising TypeError
+        sum_age = Sum('age', distinct=True)
+        self.assertEqual(sum_age.distinct, True)
+
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Without distinct, sum = 24.5
+        # With distinct, sum = 4.5 + 3.0 + 4.0 + 5.0 = 16.5
+        result = Book.objects.aggregate(sum=Sum('rating', distinct=True))
+        self.assertEqual(result['sum'], Decimal('16.5'))
+
+    def test_min_distinct(self):
+        """
+        Min aggregate should support distinct argument (though it has no effect).
+        """
+        # Test that Min accepts distinct parameter without raising TypeError
+        min_rating = Min('rating', distinct=True)
+        self.assertEqual(min_rating.distinct, True)
+
+        # DISTINCT doesn't affect MIN, but it should be accepted
+        result = Book.objects.aggregate(min=Min('rating', distinct=True))
+        self.assertEqual(result['min'], Decimal('3.0'))
+
+    def test_max_distinct(self):
+        """
+        Max aggregate should support distinct argument (though it has no effect).
+        """
+        # Test that Max accepts distinct parameter without raising TypeError
+        max_rating = Max('rating', distinct=True)
+        self.assertEqual(max_rating.distinct, True)
+
+        # DISTINCT doesn't affect MAX, but it should be accepted
+        result = Book.objects.aggregate(max=Max('rating', distinct=True))
+        self.assertEqual(result['max'], Decimal('5.0'))
+
     def test_non_grouped_annotation_not_in_group_by(self):
         """
         An annotation not included in values() before an aggregate should be
