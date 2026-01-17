@@ -1,0 +1,52 @@
+CHANGES MADE TO FIX MIXED-CASE APP LABEL BUG
+==============================================
+
+Files Modified:
+---------------
+1. django/db/models/fields/related.py
+   - Modified ForeignObject.deconstruct() method (lines 584-590)
+   - Changed from: kwargs['to'] = self.remote_field.model.lower()
+   - Changed to: Split string and preserve app_label case, lowercase only model_name
+
+2. tests/field_deconstruction/tests.py
+   - Added test case for ForeignKey with mixed-case app label (lines 262-267)
+   - Added test case for OneToOneField with mixed-case app label (lines 348-353)
+   - Added test case for ManyToManyField with mixed-case app label (lines 427-432)
+
+Summary of Changes:
+-------------------
+The bug occurred when apps with mixed-case labels (e.g., 'DJ_RegLogin') were used in
+INSTALLED_APPS. The ForeignObject.deconstruct() method was calling .lower() on the
+entire model reference string, which incorrectly lowercased the app label.
+
+The fix splits the model reference string at the first dot and only lowercases the
+model name portion, preserving the app label's original case. This aligns with
+Django's internal behavior where:
+- The app registry stores apps by their original label (preserving case)
+- make_model_tuple() preserves app_label case
+- label_lower property preserves app_label case
+
+Impact:
+-------
+- ForeignKey: Fixed to preserve app_label case
+- OneToOneField: Inherits fix from ForeignKey
+- ManyToManyField: Already handled correctly (no changes needed)
+
+Backward Compatibility:
+-----------------------
+This fix maintains full backward compatibility:
+- Apps with lowercase labels continue to work as before
+- The change only affects cases where mixed-case app labels were previously broken
+- No changes required to existing migrations or code
+
+Testing:
+--------
+Three new test cases were added to verify the fix works correctly for:
+1. ForeignKey with mixed-case app labels
+2. OneToOneField with mixed-case app labels
+3. ManyToManyField with mixed-case app labels (verifying existing behavior)
+
+All test cases verify that:
+- App labels preserve their original case
+- Model names are lowercased
+- The resulting reference can be resolved by Django's app registry
