@@ -324,9 +324,57 @@ class HttpDateProcessingTests(unittest.TestCase):
         parsed = parse_http_date('Sun Nov  6 08:49:37 1994')
         self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
 
-    def test_parsing_year_less_than_70(self):
-        parsed = parse_http_date('Sun Nov  6 08:49:37 0037')
-        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2037, 11, 6, 8, 49, 37))
+    def test_parsing_rfc850_two_digit_year(self):
+        """
+        Test RFC 7231 compliant two-digit year parsing.
+        RFC 7231 section 7.1.1.1 states that a two-digit year that appears
+        to be MORE than 50 years in the future should be interpreted as the
+        most recent year in the past with the same last two digits.
+        """
+        # These tests are based on current year = 2026
+        current_year = datetime.utcnow().year
+
+        # Calculate dynamic test cases based on current year
+        current_two_digit = current_year % 100
+        current_century = (current_year // 100) * 100
+
+        # Test year 94: 2094 is >50 years in the future (68 years), so use 1994
+        parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
+
+        # Test year 40: 2040 is within 50 years (14 years), so use 2040
+        parsed = parse_http_date('Wednesday, 15-Mar-40 12:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(2040, 3, 15, 12, 0, 0))
+
+        # Test year 80: 2080 is >50 years in the future (54 years), so use 1980
+        parsed = parse_http_date('Sunday, 06-Jan-80 08:49:37 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1980, 1, 6, 8, 49, 37))
+
+        # Test with current year - 1 (should be interpreted as recent past)
+        last_year_two_digit = (current_two_digit - 1) % 100
+        expected_last_year = current_year - 1
+        if last_year_two_digit > current_two_digit:  # Wrapped around
+            expected_last_year = current_century - 100 + last_year_two_digit
+        parsed = parse_http_date(f'Monday, 01-Jan-{last_year_two_digit:02d} 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed).year, expected_last_year)
+
+        # Test boundary case: exactly 50 years in the future should NOT trigger past interpretation
+        # As of 2026, year 76 -> 2076 is exactly 50 years, so should be 2076
+        fifty_years_two_digit = (current_two_digit + 50) % 100
+        expected_fifty_years = current_century + fifty_years_two_digit
+        if expected_fifty_years < current_year:
+            expected_fifty_years += 100
+        parsed = parse_http_date(f'Monday, 01-Jan-{fifty_years_two_digit:02d} 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed).year, expected_fifty_years)
+
+        # Test boundary case: 51 years in the future (MORE than 50) should trigger past interpretation
+        # As of 2026, year 77 -> 2077 is 51 years (>50), so should be 1977
+        fifty_one_years_two_digit = (current_two_digit + 51) % 100
+        expected_fifty_one_years = current_century + fifty_one_years_two_digit
+        if expected_fifty_one_years - current_year > 50:
+            expected_fifty_one_years -= 100
+        parsed = parse_http_date(f'Thursday, 01-Jan-{fifty_one_years_two_digit:02d} 00:00:00 GMT')
+        self.assertEqual(datetime.utcfromtimestamp(parsed).year, expected_fifty_one_years)
 
 
 class EscapeLeadingSlashesTests(unittest.TestCase):
