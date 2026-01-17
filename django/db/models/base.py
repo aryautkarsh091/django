@@ -804,9 +804,30 @@ class Model(metaclass=ModelBase):
         inserted = False
         for parent, field in meta.parents.items():
             # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            parent_pk_val = getattr(self, parent._meta.pk.attname) if field else None
+            if field:
+                # Get the child's pointer value
+                child_ptr_val = getattr(self, field.attname)
+                if parent_pk_val is None and child_ptr_val is None:
+                    # Both are None - creating a new object, keep them synced.
+                    pass
+                elif parent_pk_val is None and child_ptr_val is not None:
+                    # Parent PK is None but child pointer is set.
+                    # Check _state.adding to distinguish between two cases:
+                    # 1. New object with explicit child pointer (e.g., issue #6755)
+                    #    -> Copy child pointer to parent PK
+                    # 2. Existing object with reset parent PK (create a copy)
+                    #    -> Also reset child pointer to None
+                    if self._state.adding:
+                        # New object - copy child pointer to parent PK
+                        setattr(self, parent._meta.pk.attname, child_ptr_val)
+                    else:
+                        # Existing object - user reset parent PK, also reset child pointer
+                        setattr(self, field.attname, None)
+                elif parent_pk_val is not None and child_ptr_val is None:
+                    # Parent PK is set but child pointer is None.
+                    # Sync the child pointer to the parent PK.
+                    setattr(self, field.attname, parent_pk_val)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

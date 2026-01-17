@@ -460,6 +460,44 @@ class ModelInheritanceDataTests(TestCase):
             attrgetter("name")
         )
 
+    def test_reset_parent_pk_creates_new_child(self):
+        """
+        Resetting the primary key of a parent model to None on a child model
+        instance should create a new object for both parent and child tables,
+        rather than updating the existing object.
+        """
+        # Create a child object
+        restaurant = Restaurant.objects.create(
+            name="Test Restaurant",
+            address="123 Test St",
+            rating=5,
+            serves_hot_dogs=True,
+        )
+        original_pk = restaurant.pk
+
+        # Reset the parent's primary key
+        restaurant.id = None
+        restaurant.name = "New Restaurant"
+        restaurant.rating = 3
+        restaurant.save()
+
+        # A new object should have been created
+        self.assertNotEqual(restaurant.pk, original_pk)
+
+        # The original object should still exist with its original values
+        original_restaurant = Restaurant.objects.get(pk=original_pk)
+        self.assertEqual(original_restaurant.name, "Test Restaurant")
+        self.assertEqual(original_restaurant.rating, 5)
+        self.assertTrue(original_restaurant.serves_hot_dogs)
+
+        # The new object should have the new values
+        self.assertEqual(restaurant.name, "New Restaurant")
+        self.assertEqual(restaurant.rating, 3)
+
+        # Both objects should exist (2 from setUpTestData + 1 original + 1 new = 4)
+        self.assertEqual(Restaurant.objects.count(), 4)
+        self.assertEqual(Place.objects.count(), 4)
+
 
 @isolate_apps('model_inheritance', 'model_inheritance.tests')
 class InheritanceSameModelNameTests(SimpleTestCase):
