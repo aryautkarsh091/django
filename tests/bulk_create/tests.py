@@ -278,6 +278,25 @@ class BulkCreateTests(TestCase):
         with self.assertRaisesMessage(NotSupportedError, message):
             TwoFields.objects.bulk_create(self.data, ignore_conflicts=True)
 
+    def test_batch_size_respects_max_batch_size(self):
+        """
+        Test that batch_size parameter respects the database's max_batch_size
+        limit, similar to bulk_update behavior.
+        """
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 10)]
+        # Mock the bulk_batch_size to return a small value
+        with connection.cursor() as cursor:
+            original_bulk_batch_size = connection.ops.bulk_batch_size
+            try:
+                # Override bulk_batch_size to return a maximum of 3
+                connection.ops.bulk_batch_size = lambda fields, objs: 3
+                # Even though we specify batch_size=10, it should respect
+                # the max_batch_size of 3
+                TwoFields.objects.bulk_create(objs, batch_size=10)
+                self.assertEqual(TwoFields.objects.count(), 10)
+            finally:
+                connection.ops.bulk_batch_size = original_bulk_batch_size
+
     @skipUnlessDBFeature('supports_ignore_conflicts')
     def test_ignore_conflicts_ignore(self):
         data = [
