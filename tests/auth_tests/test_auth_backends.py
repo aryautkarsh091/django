@@ -261,6 +261,20 @@ class ModelBackendTest(BaseModelBackendTest, TestCase):
         )
         self.assertEqual(authenticate(username='test', password='test'), user)
 
+    def test_authenticate_with_none_username(self):
+        """
+        Passing None as username should return None without making a database query.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username=None, password='test'))
+
+    def test_authenticate_with_none_password(self):
+        """
+        Passing None as password should return None without making a database query.
+        """
+        with self.assertNumQueries(0):
+            self.assertIsNone(authenticate(username='test', password=None))
+
 
 @override_settings(AUTH_USER_MODEL='auth_tests.ExtensionUser')
 class ExtensionUserModelBackendTest(BaseModelBackendTest, TestCase):
