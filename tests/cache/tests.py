@@ -1071,6 +1071,48 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_culling_result(self):
+        """
+        Test that _cull handles the race condition where the culling SQL
+        query returns None (e.g., when the table becomes empty between
+        queries in a concurrent environment). Refs #31434.
+        """
+        from django.db import router
+        from django.utils import timezone
+
+        db = router.db_for_write(cache.cache_model_class)
+        now = timezone.now()
+        now = now.replace(microsecond=0)
+
+        with connection.cursor() as cursor:
+            # Create a scenario where we need to cull
+            # by setting more entries than max_entries (30)
+            for i in range(35):
+                cache.set(f'cull_test_{i}', f'value_{i}', 1000)
+
+            # Mock cursor.fetchone() to return None when called after
+            # cache_key_culling_sql() to simulate a race condition
+            original_fetchone = cursor.fetchone
+            fetchone_call_count = [0]
+
+            def mock_fetchone():
+                fetchone_call_count[0] += 1
+                # Return None for the culling query result
+                # (typically the 3rd fetchone call in _cull method)
+                if fetchone_call_count[0] == 3:
+                    return None
+                return original_fetchone()
+
+            with mock.patch.object(cursor, 'fetchone', side_effect=mock_fetchone):
+                # This should not raise "'NoneType' object is not subscriptable"
+                # The fix ensures that if result is None, we don't try to access result[0]
+                try:
+                    cache._cull(db, cursor, now)
+                except TypeError as e:
+                    if "'NoneType' object is not subscriptable" in str(e):
+                        self.fail("_cull raised TypeError when fetchone() returned None")
+                    raise
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
