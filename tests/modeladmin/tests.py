@@ -793,6 +793,85 @@ class ModelAdminPermissionTests(SimpleTestCase):
         self.assertEqual(len(inline_instances), 1)
         self.assertIsInstance(inline_instances[0], ConcertInline)
 
+    def test_get_inlines(self):
+        """
+        get_inlines() returns the inlines attribute by default.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline]
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = self.MockAddUser()
+        self.assertEqual(ma.get_inlines(request), [ConcertInline])
+
+    def test_get_inlines_override_based_on_request(self):
+        """
+        get_inlines() can be overridden to return different inlines based on the request.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+
+            def has_view_or_change_permission(self, request, obj=None):
+                return True
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show inlines for users with add permission
+                if hasattr(request.user, 'has_perm') and request.user.has_perm('modeladmin.add_band'):
+                    return self.inlines
+                return []
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = self.MockAddUser()
+        self.assertEqual(ma.get_inlines(request), [ConcertInline])
+        self.assertEqual(len(ma.get_inline_instances(request)), 1)
+
+        request.user = self.MockViewUser()
+        self.assertEqual(ma.get_inlines(request), [])
+        self.assertEqual(len(ma.get_inline_instances(request)), 0)
+
+    def test_get_inlines_override_based_on_obj(self):
+        """
+        get_inlines() can be overridden to return different inlines based on the obj.
+        """
+        class ConcertInline(TabularInline):
+            model = Concert
+            fk_name = 'main_band'
+
+            def has_view_or_change_permission(self, request, obj=None):
+                return True
+
+        class BandAdmin(ModelAdmin):
+            inlines = [ConcertInline]
+
+            def get_inlines(self, request, obj=None):
+                # Only show inlines when editing existing objects
+                if obj is not None:
+                    return self.inlines
+                return []
+
+        ma = BandAdmin(Band, AdminSite())
+        request = MockRequest()
+        request.user = self.MockAddUser()
+
+        # No inlines when adding (obj is None)
+        self.assertEqual(ma.get_inlines(request, None), [])
+        self.assertEqual(len(ma.get_inline_instances(request, None)), 0)
+
+        # Inlines shown when editing
+        band = Band(name='The Doors', bio='', sign_date=date(1965, 1, 1))
+        self.assertEqual(ma.get_inlines(request, band), [ConcertInline])
+        self.assertEqual(len(ma.get_inline_instances(request, band)), 1)
+
     def test_has_change_permission(self):
         """
         has_change_permission returns True for users who can edit objects and
