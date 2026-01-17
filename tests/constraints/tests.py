@@ -79,6 +79,34 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_operator_generates_simple_column_names(self):
+        """
+        Test that CheckConstraint with OR operator generates SQL without
+        table-qualified column names. This is a regression test for the bug
+        where nested Q objects didn't preserve the simple_col parameter,
+        causing incorrect SQL generation on SQLite and Oracle.
+        """
+        # Create a constraint with nested Q objects using OR
+        constraint = models.CheckConstraint(
+            check=models.Q(price__gt=0, discounted_price__isnull=False) | models.Q(price=0),
+            name='price_check'
+        )
+
+        # Create a mock schema editor - we only need the connection
+        schema_editor = type('MockSchemaEditor', (), {
+            'connection': connection,
+            'quote_value': lambda self, value: repr(value)
+        })()
+
+        check_sql = constraint._get_check_sql(Product, schema_editor)
+
+        # The SQL should not contain table-qualified column names
+        # (e.g., "constraints_product"."price")
+        self.assertNotIn('constraints_product', check_sql.lower())
+        # Verify that column names are present but not qualified
+        self.assertIn('"price"', check_sql)
+        self.assertIn('"discounted_price"', check_sql)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
