@@ -14,7 +14,7 @@ from django.utils.formats import localize
 from django.utils.safestring import mark_safe
 
 from .models import (
-    Article, Car, Count, Event, EventGuide, Location, Site, Vehicle,
+    Article, Car, Count, Event, EventGuide, JSONModel, Location, Site, Vehicle,
 )
 
 
@@ -387,3 +387,33 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are displayed as valid JSON in the admin.
+        """
+        json_data = {"foo": "bar", "nested": {"key": "value"}}
+        field = models.JSONField()
+        display_value = display_for_field(json_data, field, self.empty_value)
+        # Should be valid JSON with double quotes, not Python dict representation
+        self.assertEqual(display_value, '{"foo": "bar", "nested": {"key": "value"}}')
+
+        # Test with list
+        json_list = [1, 2, 3, "test"]
+        display_value = display_for_field(json_list, field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3, "test"]')
+
+        # Test with None
+        display_value = display_for_field(None, field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test with string value
+        json_string = "simple string"
+        display_value = display_for_field(json_string, field, self.empty_value)
+        self.assertEqual(display_value, '"simple string"')
+
+        # Test with InvalidJSONInput - should return the original invalid string
+        from django.forms.fields import InvalidJSONInput
+        invalid_json = InvalidJSONInput("invalid json")
+        display_value = display_for_field(invalid_json, field, self.empty_value)
+        self.assertEqual(display_value, "invalid json")
