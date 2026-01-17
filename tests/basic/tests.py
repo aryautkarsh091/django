@@ -139,6 +139,67 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_primary_with_default_and_explicit_pk(self):
+        """
+        Test that saving a model instance with an explicit pk value where
+        the pk field has a default should do an UPDATE, not an INSERT.
+        Regression test for https://code.djangoproject.com/ticket/29260
+        """
+        # Create an initial object
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        self.assertIsNotNone(obj1.pk)
+
+        # Create a new instance with the same pk and save it
+        # This should perform an UPDATE, not an INSERT
+        obj2 = PrimaryKeyWithDefault(uuid=obj1.pk)
+        obj2.save()
+
+        # There should still be only one object in the database
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # The pk should be the same
+        self.assertEqual(obj2.pk, obj1.pk)
+
+    def test_save_primary_with_default_in_fixture_style(self):
+        """
+        Test that saving a model instance with an explicit pk (like loaddata
+        does) should work correctly when the pk field has a default.
+        This test simulates what loaddata does with fixtures.
+        """
+        # Create an initial object
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        initial_pk = obj1.pk
+
+        # Simulate what loaddata does: create an instance with explicit pk
+        # and use save_base with raw=True
+        obj2 = PrimaryKeyWithDefault(uuid=initial_pk)
+        obj2.save_base(raw=True)
+
+        # There should still be only one object in the database
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+        # Loading the same fixture again should still work
+        obj3 = PrimaryKeyWithDefault(uuid=initial_pk)
+        obj3.save_base(raw=True)
+
+        # Still only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+
+    def test_save_primary_with_default_using_pk_property(self):
+        """
+        Test that using the pk property (instead of the field name) also works.
+        """
+        obj1 = PrimaryKeyWithDefault.objects.create()
+        initial_pk = obj1.pk
+
+        # Use pk property instead of uuid field name
+        obj2 = PrimaryKeyWithDefault(pk=initial_pk)
+        obj2.save()
+
+        # Should be only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(obj2.pk, initial_pk)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):

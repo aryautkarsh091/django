@@ -423,6 +423,12 @@ class Model(metaclass=ModelBase):
             # Daft, but matches old exception sans the err msg.
             raise IndexError("Number of args exceeds number of fields")
 
+        # Track whether the primary key was explicitly provided by the user.
+        # This is used to determine whether to force an INSERT when the pk
+        # field has a default. If the pk was explicitly set, we should allow
+        # the UPDATE logic to work properly (see #29260).
+        pk_explicitly_set = False
+
         if not kwargs:
             fields_iter = iter(opts.concrete_fields)
             # The ordering of the zip calls matter - zip throws StopIteration
@@ -433,7 +439,13 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                if field.primary_key and val is not None:
+                    pk_explicitly_set = True
         else:
+            # Check if pk is in kwargs before processing
+            if opts.pk.attname in kwargs or opts.pk.name in kwargs or 'pk' in kwargs:
+                pk_explicitly_set = True
+
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
             for val, field in zip(args, fields_iter):
@@ -441,6 +453,11 @@ class Model(metaclass=ModelBase):
                     continue
                 _setattr(self, field.attname, val)
                 kwargs.pop(field.name, None)
+                if field.primary_key and val is not None:
+                    pk_explicitly_set = True
+
+        # Store the pk_explicitly_set flag in the state
+        self._state.pk_explicitly_set = pk_explicitly_set
 
         # Now we're left with the unprocessed fields that *must* come from
         # keywords, or default.
@@ -848,11 +865,14 @@ class Model(metaclass=ModelBase):
             raise ValueError("Cannot force an update in save() with no primary key.")
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
+        # However, if the pk was explicitly set by the user, we should allow
+        # the UPDATE logic to run (see #29260).
         if (
             not force_insert and
             self._state.adding and
             self._meta.pk.default and
-            self._meta.pk.default is not NOT_PROVIDED
+            self._meta.pk.default is not NOT_PROVIDED and
+            not getattr(self._state, 'pk_explicitly_set', False)
         ):
             force_insert = True
         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
