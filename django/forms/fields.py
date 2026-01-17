@@ -343,7 +343,10 @@ class DecimalField(IntegerField):
             return None
         if self.localize:
             value = formats.sanitize_separators(value)
-        value = str(value).strip()
+        try:
+            value = str(value).strip()
+        except TypeError:
+            raise ValidationError(self.error_messages['invalid'], code='invalid')
         try:
             value = Decimal(value)
         except DecimalException:

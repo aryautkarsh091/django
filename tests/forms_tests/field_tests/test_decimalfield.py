@@ -172,3 +172,27 @@ class DecimalFieldTest(FormFieldAssertionsMixin, SimpleTestCase):
         msg = "'Enter a number.'"
         with self.assertRaisesMessage(ValidationError, msg):
             f.clean('1,001.1')
+
+    def test_decimalfield_with_dict(self):
+        """
+        DecimalField.to_python() should raise ValidationError (not TypeError)
+        when passed a dictionary value.
+        """
+        f = DecimalField()
+        msg = "'Enter a number.'"
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.clean({'a': 1})
+
+    def test_decimalfield_with_bad_str(self):
+        """
+        DecimalField.to_python() should raise ValidationError (not TypeError)
+        when passed an object whose __str__() method raises TypeError.
+        """
+        class BadStr:
+            def __str__(self):
+                raise TypeError('Cannot convert to string')
+
+        f = DecimalField()
+        msg = "'Enter a number.'"
+        with self.assertRaisesMessage(ValidationError, msg):
+            f.clean(BadStr())
