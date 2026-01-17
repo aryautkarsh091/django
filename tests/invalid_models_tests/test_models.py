@@ -893,6 +893,66 @@ class OtherModelTests(SimpleTestCase):
         with register_lookup(models.CharField, Lower):
             self.assertEqual(Model.check(), [])
 
+    def test_ordering_with_builtin_lookup(self):
+        """Test that ordering with builtin lookups like isnull works."""
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ['supply__product__parent__isnull']
+
+        # Should not raise any errors - isnull is a valid lookup
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_builtin_lookup_descending(self):
+        """Test that ordering with builtin lookups works with - prefix."""
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ['-supply__product__parent__isnull']
+
+        # Should not raise any errors - isnull is a valid lookup even with - prefix
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_invalid_related_field_and_lookup(self):
+        """Test that invalid lookups still fail the check."""
+        class Product(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ['supply__product__invalid_lookup']
+
+        # Should raise error - invalid_lookup is not a valid field or lookup
+        self.assertEqual(Stock.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'supply__product__invalid_lookup'.",
+                obj=Stock,
+                id='models.E015',
+            ),
+        ])
+
     def test_ordering_pointing_to_related_model_pk(self):
         class Parent(models.Model):
             pass
