@@ -509,6 +509,43 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_field_accessible_via_instance_only(self):
+        """
+        Fields that raise AttributeError when accessed on the model class
+        but are accessible via model instances (like PositionField) should
+        pass validation if they are defined in _meta.
+        Regression test for #30618.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'instance_only_field')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_descriptor_that_returns_none(self):
+        """
+        Verify that descriptors returning None don't cause false positives.
+        This is related to the fix for #28490 where descriptors could return
+        None and that shouldn't be misinterpreted as a missing field.
+        """
+        # Create a model with a descriptor that returns None
+        class NoneDescriptor:
+            def __get__(self, instance, owner):
+                return None
+
+        class DescriptorTestModel(ValidationTestModel):
+            class Meta:
+                proxy = True
+
+        # Add descriptor to the model
+        DescriptorTestModel.none_field = NoneDescriptor()
+
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('none_field',)
+
+        # This should not raise E108 since none_field is accessible
+        # Note: The descriptor returns None which is an allowed value
+        self.assertIsValid(TestModelAdmin, DescriptorTestModel)
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 

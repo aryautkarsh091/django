@@ -2,6 +2,34 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that raises an exception when accessed on the model class.
+    This simulates fields like PositionField from django-positions.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing from the class raises an exception
+            raise AttributeError("This field is only accessible via instances")
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class InstanceOnlyField(models.IntegerField):
+    """
+    A custom field that uses InstanceOnlyDescriptor. This simulates fields
+    like PositionField that are only accessible via model instances.
+    """
+    def contribute_to_class(self, cls, name, private_only=False):
+        super().contribute_to_class(cls, name, private_only=private_only)
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -45,6 +73,8 @@ class ValidationTestModel(models.Model):
     best_friend = models.OneToOneField(User, models.CASCADE, related_name='best_friend')
     # This field is intentionally 2 characters long (#16080).
     no = models.IntegerField(verbose_name="Number", blank=True, null=True)
+    # Field that raises AttributeError when accessed on class (like PositionField)
+    instance_only_field = InstanceOnlyField(default=0)
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"
