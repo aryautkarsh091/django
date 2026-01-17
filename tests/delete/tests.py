@@ -6,8 +6,9 @@ from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
-    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, Job, M, M2MFrom,
+    M2MTo, MRNull, Parent, R, RChild, S, T, TextLogError, TextLogStep, User,
+    create_a, get_default_r,
 )
 
 
@@ -531,3 +532,78 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+
+class DeletionOnlyRequiredFieldsTests(TestCase):
+    """
+    Tests for optimized deletion that only fetches required fields.
+    """
+
+    def test_only_load_necessary_fields_on_cascade_deletion(self):
+        """
+        Test that when cascading deletions, only necessary fields are loaded
+        (pk and foreign keys), not large text fields. This prevents
+        UnicodeDecodeError when text fields contain invalid unicode data.
+        """
+        job = Job.objects.create(guid='test-guid')
+        step = TextLogStep.objects.create(job=job, name='test-step')
+        # Create an error with a text field (which we don't need for deletion)
+        TextLogError.objects.create(step=step, line='Some log line', line_number=1)
+
+        # Track queries to verify we're only fetching necessary fields
+        with self.assertNumQueries(4):
+            # Expected queries:
+            # 1. SELECT TextLogStep (only id and job_id, not name)
+            # 2. Fast DELETE TextLogError (no SELECT needed)
+            # 3. DELETE TextLogStep
+            # 4. DELETE Job
+            job.delete()
+
+        # Verify everything was deleted
+        self.assertEqual(Job.objects.count(), 0)
+        self.assertEqual(TextLogStep.objects.count(), 0)
+        self.assertEqual(TextLogError.objects.count(), 0)
+
+    def test_deletion_with_large_text_fields(self):
+        """
+        Test that deletion works even with very large text fields,
+        since we're not loading them during the deletion process.
+        """
+        job = Job.objects.create(guid='test-guid-2')
+        step = TextLogStep.objects.create(job=job, name='test-step-2')
+        # Create error with a very large text field (10MB of text)
+        large_text = 'x' * (10 * 1024 * 1024)
+        TextLogError.objects.create(step=step, line=large_text, line_number=1)
+
+        # This should complete without loading the large text field
+        deleted_count, deleted_dict = job.delete()
+
+        # Verify deletion occurred
+        self.assertEqual(deleted_count, 3)  # Job + TextLogStep + TextLogError
+        self.assertEqual(deleted_dict['delete.Job'], 1)
+        self.assertEqual(deleted_dict['delete.TextLogStep'], 1)
+        self.assertEqual(deleted_dict['delete.TextLogError'], 1)
+
+    def test_only_necessary_fields_in_query(self):
+        """
+        Verify that when fetching related objects for deletion, only pk and
+        foreign key fields are included in the SELECT, not text fields.
+        """
+        from django.test.utils import CaptureQueriesContext
+
+        job = Job.objects.create(guid='test-guid-3')
+        step = TextLogStep.objects.create(job=job, name='test-step-3')
+        TextLogError.objects.create(step=step, line='log line with data', line_number=1)
+
+        with CaptureQueriesContext(connection) as context:
+            job.delete()
+
+        # Find the SELECT query for TextLogStep
+        select_queries = [q['sql'] for q in context.captured_queries if 'SELECT' in q['sql'] and 'delete_textlogstep' in q['sql']]
+        self.assertEqual(len(select_queries), 1)
+
+        # Verify the query only selects id and job_id, not name
+        query = select_queries[0]
+        self.assertIn('"delete_textlogstep"."id"', query)
+        self.assertIn('"delete_textlogstep"."job_id"', query)
+        self.assertNotIn('"delete_textlogstep"."name"', query)

@@ -126,3 +126,18 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Job(models.Model):
+    guid = models.CharField(max_length=50, unique=True)
+
+
+class TextLogStep(models.Model):
+    job = models.ForeignKey(Job, models.CASCADE)
+    name = models.CharField(max_length=50)
+
+
+class TextLogError(models.Model):
+    step = models.ForeignKey(TextLogStep, models.CASCADE)
+    line = models.TextField()  # This field could contain problematic unicode
+    line_number = models.IntegerField()
