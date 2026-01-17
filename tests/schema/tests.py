@@ -2201,6 +2201,65 @@ class SchemaTests(TransactionTestCase):
             True,
         )
 
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Test that removing index_together works when unique_together exists
+        on the same fields. Regression test for #24757.
+        """
+        # Create a model with both index_together and unique_together
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUniqueNameAndBirthday)
+            # Add index_together on the same fields as unique_together
+            editor.alter_index_together(
+                AuthorWithUniqueNameAndBirthday,
+                [],
+                [['name', 'birthday']]
+            )
+
+        try:
+            # Verify both the unique constraint and index exist
+            constraints = self.get_constraints(AuthorWithUniqueNameAndBirthday._meta.db_table)
+            # Find the unique constraint
+            unique_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['unique']
+            ]
+            self.assertEqual(len(unique_constraints), 1)
+            # Find the index (should be 2: one from unique constraint, one from index_together)
+            index_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['index']
+            ]
+            # On most databases, unique constraints also create indexes
+            self.assertGreaterEqual(len(index_constraints), 1)
+
+            # Now remove only index_together - this should work without error
+            with connection.schema_editor() as editor:
+                editor.alter_index_together(
+                    AuthorWithUniqueNameAndBirthday,
+                    [['name', 'birthday']],
+                    []
+                )
+
+            # Verify the unique constraint still exists
+            constraints = self.get_constraints(AuthorWithUniqueNameAndBirthday._meta.db_table)
+            unique_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['unique']
+            ]
+            self.assertEqual(len(unique_constraints), 1)
+            # The index from index_together should be removed, but unique constraint's index should remain
+            index_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['index']
+            ]
+            # At least the unique constraint's index should still exist
+            self.assertGreaterEqual(len(index_constraints), 1)
+        finally:
+            # Clean up the table
+            with connection.schema_editor() as editor:
+                editor.delete_model(AuthorWithUniqueNameAndBirthday)
+
     @skipUnlessDBFeature('allows_multiple_constraints_on_same_fields')
     def test_remove_index_together_does_not_remove_meta_indexes(self):
         with connection.schema_editor() as editor:
