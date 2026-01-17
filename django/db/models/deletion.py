@@ -310,9 +310,23 @@ class Collector:
                     )
 
             # fast deletes
+            # Group querysets by model to combine queries for the same table
+            fast_deletes_by_model = {}
             for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+                fast_deletes_by_model.setdefault(qs.model, []).append(qs)
+
+            for model, querysets in fast_deletes_by_model.items():
+                if len(querysets) == 1:
+                    # Single queryset, execute directly
+                    count = querysets[0]._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                else:
+                    # Multiple querysets for the same model, combine with OR
+                    combined_qs = querysets[0]
+                    for qs in querysets[1:]:
+                        combined_qs = combined_qs | qs
+                    count = combined_qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():
