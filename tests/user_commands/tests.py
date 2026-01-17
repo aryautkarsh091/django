@@ -214,6 +214,26 @@ class CommandTests(SimpleTestCase):
         management.call_command('common_args', stdout=out)
         self.assertIn('Detected that --version already exists', out.getvalue())
 
+    def test_call_command_with_mutually_exclusive_group(self):
+        """
+        When passing the option name of a required mutually exclusive group,
+        call_command should pass it to the parser.
+        """
+        out = StringIO()
+        # Test with shop_id passed as keyword argument
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name passed as keyword argument
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='test', stdout=out)
+        self.assertIn('shop_name=test', out.getvalue())
+
+        # Test with positional argument style (should also work)
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=5', stdout=out)
+        self.assertIn('shop_id=5', out.getvalue())
+
     def test_subparser(self):
         out = StringIO()
         management.call_command('subparser', 'foo', 12, stdout=out)

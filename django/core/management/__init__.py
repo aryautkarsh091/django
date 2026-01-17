@@ -130,11 +130,24 @@ def call_command(command_name, *args, **options):
                 yield opt
 
     parser_actions = list(get_actions(parser))
+
+    # Collect actions that are part of required mutually exclusive groups
+    mutually_exclusive_required_actions = set()
+    for group in parser._mutually_exclusive_groups:
+        if group.required:
+            mutually_exclusive_required_actions.update(
+                action.dest for action in group._group_actions
+            )
+
     # Any required arguments which are passed in via **options must be passed
-    # to parse_args().
+    # to parse_args(). This includes actions that are individually required,
+    # as well as actions that are part of a required mutually exclusive group.
     parse_args += [
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
-        for opt in parser_actions if opt.required and opt.dest in options
+        for opt in parser_actions
+        if opt.dest in options and (
+            opt.required or opt.dest in mutually_exclusive_required_actions
+        )
     ]
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
