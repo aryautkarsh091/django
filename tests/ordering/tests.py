@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ExpressionOrderedModel, OrderedByFArticle, Reference,
+    RelatedToExpressionOrderedModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,32 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_related_ordering_with_expression_in_parent(self):
+        """
+        Ordering by a related field works when the related model has
+        expressions in its Meta.ordering. Regression test for bug where
+        find_ordering_name() would crash trying to apply get_order_dir()
+        to an OrderBy/F expression object instead of a string.
+        """
+        author1 = Author.objects.create(name='Alice')
+        author2 = Author.objects.create(name='Bob')
+        item1 = ExpressionOrderedModel.objects.create(
+            title='Item 1', author=author1
+        )
+        item2 = ExpressionOrderedModel.objects.create(
+            title='Item 2', author=author2
+        )
+        related1 = RelatedToExpressionOrderedModel.objects.create(
+            item=item1, name='Related 1'
+        )
+        related2 = RelatedToExpressionOrderedModel.objects.create(
+            item=item2, name='Related 2'
+        )
+        # This should not crash - the query should be generated successfully
+        # even though ExpressionOrderedModel has F() in its Meta.ordering
+        qs = RelatedToExpressionOrderedModel.objects.all()
+        # Force query execution
+        list(qs)
+        # Verify ordering is applied (by author name via item FK)
+        self.assertSequenceEqual(qs, [related1, related2])

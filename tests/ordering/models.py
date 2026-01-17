@@ -59,3 +59,24 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ExpressionOrderedModel(models.Model):
+    """A model with F() expression in Meta.ordering to test bug fix."""
+    title = models.CharField(max_length=100)
+    author = models.ForeignKey(Author, models.SET_NULL, null=True)
+
+    class Meta:
+        ordering = (models.F('author__name').asc(), 'title')
+
+
+class RelatedToExpressionOrderedModel(models.Model):
+    """
+    A model that orders by a FK to a model with expressions in Meta.ordering.
+    This tests the bug where find_ordering_name crashes with expressions.
+    """
+    item = models.ForeignKey(ExpressionOrderedModel, models.CASCADE)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('item',)

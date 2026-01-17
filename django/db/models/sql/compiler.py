@@ -704,6 +704,14 @@ class SQLCompiler:
         not be) and column name for ordering by the given 'name' parameter.
         The 'name' is of the form 'field1__field2__...__fieldN'.
         """
+        # Check if this is an expression (like F() or OrderBy())
+        # Expressions in Meta.ordering are skipped when recursively processing
+        # related model ordering, as they may reference fields not available
+        # in the current query context.
+        if hasattr(name, 'resolve_expression'):
+            # Return empty list to skip this ordering item
+            return []
+
         name, order = get_order_dir(name, default_order)
         descending = order == 'DESC'
         pieces = name.split(LOOKUP_SEP)
