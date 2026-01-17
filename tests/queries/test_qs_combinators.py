@@ -228,3 +228,52 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_queryset(self):
+        """
+        Test that creating derived querysets from a union queryset with ordering
+        doesn't break the original queryset (bug #29510).
+        """
+        qs = (
+            Number.objects.filter(num__lte=1)
+            .union(Number.objects.filter(num__gte=8))
+            .order_by('num')
+        )
+        # Evaluate the union queryset with ordering
+        list(qs)
+        # Create a derived queryset that modifies ordering and select
+        qs.order_by().values_list('pk', flat=True)
+        # Re-evaluating the original queryset should not raise an error
+        # This would fail with "ORDER BY position X is not in select list"
+        # before the fix.
+        list(qs)
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_ordering_and_derived_queryset(self):
+        """
+        Test that creating derived querysets from an intersection queryset with
+        ordering doesn't break the original queryset.
+        """
+        qs = (
+            Number.objects.filter(num__lte=5)
+            .intersection(Number.objects.filter(num__gte=5))
+            .order_by('num')
+        )
+        list(qs)
+        qs.order_by().values_list('pk', flat=True)
+        list(qs)
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_ordering_and_derived_queryset(self):
+        """
+        Test that creating derived querysets from a difference queryset with
+        ordering doesn't break the original queryset.
+        """
+        qs = (
+            Number.objects.filter(num__lte=5)
+            .difference(Number.objects.filter(num__lte=3))
+            .order_by('num')
+        )
+        list(qs)
+        qs.order_by().values_list('pk', flat=True)
+        list(qs)
