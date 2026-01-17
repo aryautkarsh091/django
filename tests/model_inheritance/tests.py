@@ -522,3 +522,78 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class MTIParentLinkOrderingTests(SimpleTestCase):
+    """Test that parent_link detection works regardless of field order."""
+
+    @isolate_apps('model_inheritance')
+    def test_parent_link_after_other_oneonetone_to_parent(self):
+        """
+        A child model with multiple OneToOneFields to the parent should work
+        correctly when the explicit parent_link field is defined after other
+        OneToOneFields to the same parent model.
+        """
+        class Document(models.Model):
+            class Meta:
+                app_label = 'model_inheritance'
+
+        # Should work regardless of field order
+        class Picking(Document):
+            # Non-parent-link OneToOneField defined BEFORE parent link
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking',
+                on_delete=models.PROTECT
+            )
+            # Explicit parent link defined AFTER origin
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+
+            class Meta:
+                app_label = 'model_inheritance'
+
+        # Should have the parent link as the primary key
+        self.assertEqual(Picking._meta.pk.name, 'document_ptr')
+        self.assertTrue(Picking._meta.pk.remote_field.parent_link)
+        # The origin field should not be the parent link
+        origin_field = Picking._meta.get_field('origin')
+        self.assertFalse(origin_field.remote_field.parent_link)
+
+    @isolate_apps('model_inheritance')
+    def test_parent_link_before_other_oneonetone_to_parent(self):
+        """
+        Test that the original working order (parent_link first) still works.
+        """
+        class Document(models.Model):
+            class Meta:
+                app_label = 'model_inheritance'
+
+        class Picking(Document):
+            # Explicit parent link defined FIRST
+            document_ptr = models.OneToOneField(
+                Document,
+                on_delete=models.CASCADE,
+                parent_link=True,
+                related_name='+'
+            )
+            # Non-parent-link OneToOneField defined AFTER parent link
+            origin = models.OneToOneField(
+                Document,
+                related_name='picking',
+                on_delete=models.PROTECT
+            )
+
+            class Meta:
+                app_label = 'model_inheritance'
+
+        # Should have the parent link as the primary key
+        self.assertEqual(Picking._meta.pk.name, 'document_ptr')
+        self.assertTrue(Picking._meta.pk.remote_field.parent_link)
+        # The origin field should not be the parent link
+        origin_field = Picking._meta.get_field('origin')
+        self.assertFalse(origin_field.remote_field.parent_link)
