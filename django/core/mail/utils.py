@@ -14,6 +14,12 @@ class CachedDnsName:
     def get_fqdn(self):
         if not hasattr(self, '_fqdn'):
             self._fqdn = socket.getfqdn()
+            # Convert to punycode (IDNA) to ensure compatibility with email
+            # headers when using non-unicode encodings (e.g., iso-8859-1).
+            try:
+                self._fqdn.encode('ascii')
+            except UnicodeEncodeError:
+                self._fqdn = self._fqdn.encode('idna').decode('ascii')
         return self._fqdn
 
 
