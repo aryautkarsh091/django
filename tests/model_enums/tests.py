@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -148,6 +149,57 @@ class ChoicesTests(SimpleTestCase):
             for member in test:
                 with self.subTest(member=member):
                     self.assertEqual(str(test[member.name]), str(member.value))
+
+    def test_choices_do_not_call_in_templates(self):
+        """
+        Choices classes should not be called in templates to allow
+        comparisons like: {% if student.year == YearInSchool.FRESHMAN %}
+        """
+        # Verify the attribute is set
+        self.assertTrue(YearInSchool.do_not_call_in_templates)
+        self.assertTrue(Suit.do_not_call_in_templates)
+        self.assertTrue(Gender.do_not_call_in_templates)
+
+    def test_choices_class_in_template(self):
+        """
+        Test that Choices classes can be used in template comparisons
+        without being called.
+        """
+        engine = Engine()
+
+        # Test with TextChoices
+        context = Context({
+            'year_value': 'FR',
+            'YearInSchool': YearInSchool,
+        })
+        # The enum class should be accessible and comparable
+        template = engine.from_string(
+            '{% if year_value == YearInSchool.FRESHMAN.value %}match{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'match')
+
+        # Test accessing enum members
+        template = engine.from_string('{{ YearInSchool.FRESHMAN.value }}')
+        self.assertEqual(template.render(context), 'FR')
+
+        template = engine.from_string('{{ YearInSchool.FRESHMAN.label }}')
+        self.assertEqual(template.render(context), 'Freshman')
+
+        # Test with IntegerChoices
+        context = Context({
+            'suit_value': 1,
+            'Suit': Suit,
+        })
+        template = engine.from_string(
+            '{% if suit_value == Suit.DIAMOND.value %}match{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'match')
+
+        template = engine.from_string('{{ Suit.DIAMOND.value }}')
+        self.assertEqual(template.render(context), '1')
+
+        template = engine.from_string('{{ Suit.DIAMOND.label }}')
+        self.assertEqual(template.render(context), 'Diamond')
 
 
 class Separator(bytes, models.Choices):
