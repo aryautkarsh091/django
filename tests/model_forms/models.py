@@ -463,3 +463,28 @@ class Award(models.Model):
 
 class NullableUniqueCharFieldModel(models.Model):
     codename = models.CharField(max_length=50, blank=True, null=True, unique=True)
+
+
+# Models for testing ForeignKey validation with custom managers
+class ArticleManager(models.Manager):
+    """Custom manager that filters out archived articles by default."""
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.filter(archived=False)
+
+
+class ArticleWithArchive(models.Model):
+    """Model with custom manager that excludes archived items."""
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Don't include archived articles by default.
+    objects = ArticleManager()
+
+    def __str__(self):
+        return self.title
+
+
+class FavoriteArticle(models.Model):
+    """Model with ForeignKey to ArticleWithArchive."""
+    article = models.ForeignKey(ArticleWithArchive, on_delete=models.CASCADE)

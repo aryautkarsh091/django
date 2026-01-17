@@ -18,15 +18,15 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
 from .models import (
-    Article, ArticleStatus, Author, Author1, Award, BetterWriter, BigInt, Book,
-    Category, Character, Colour, ColourfulItem, CustomErrorMessage, CustomFF,
-    CustomFieldForExclusionModel, DateTimePost, DerivedBook, DerivedPost,
-    Document, ExplicitPK, FilePathModel, FlexibleDatePost, Homepage,
-    ImprovedArticle, ImprovedArticleWithParentLink, Inventory,
-    NullableUniqueCharFieldModel, Person, Photo, Post, Price, Product,
-    Publication, PublicationDefaults, StrictAssignmentAll,
-    StrictAssignmentFieldSpecific, Student, StumpJoke, TextFile, Triple,
-    Writer, WriterProfile, test_images,
+    Article, ArticleStatus, ArticleWithArchive, Author, Author1, Award,
+    BetterWriter, BigInt, Book, Category, Character, Colour, ColourfulItem,
+    CustomErrorMessage, CustomFF, CustomFieldForExclusionModel, DateTimePost,
+    DerivedBook, DerivedPost, Document, ExplicitPK, FavoriteArticle,
+    FilePathModel, FlexibleDatePost, Homepage, ImprovedArticle,
+    ImprovedArticleWithParentLink, Inventory, NullableUniqueCharFieldModel,
+    Person, Photo, Post, Price, Product, Publication, PublicationDefaults,
+    StrictAssignmentAll, StrictAssignmentFieldSpecific, Student, StumpJoke,
+    TextFile, Triple, Writer, WriterProfile, test_images,
 )
 
 if test_images:
@@ -2972,3 +2972,100 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class ForeignKeyValidationWithCustomManagerTests(TestCase):
+    """
+    Test that ForeignKey validation uses _base_manager instead of _default_manager.
+
+    This is important when forms need to validate against objects that would be
+    filtered out by a custom default manager.
+    """
+
+    def test_foreignkey_validation_uses_base_manager(self):
+        """
+        ForeignKey.validate() should use _base_manager, not _default_manager.
+
+        This allows forms to validate ForeignKey values for objects that are
+        filtered out by custom default managers (e.g., archived items).
+        """
+        from .models import ArticleWithArchive, FavoriteArticle
+
+        # Create an active article
+        active_article = ArticleWithArchive.objects.create(
+            title='Active Article',
+            archived=False
+        )
+
+        # Create an archived article
+        archived_article = ArticleWithArchive.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # Verify the custom manager filters out archived articles
+        self.assertEqual(ArticleWithArchive.objects.count(), 1)
+        self.assertEqual(ArticleWithArchive._base_manager.count(), 2)
+
+        # Create a form that uses the base manager to allow archived articles
+        class FavoriteArticleForm(forms.ModelForm):
+            class Meta:
+                model = FavoriteArticle
+                fields = '__all__'
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Use the base manager to allow archived articles
+                self.fields['article'].queryset = ArticleWithArchive._base_manager.all()
+
+        # Test validation with active article - should pass
+        form_active = FavoriteArticleForm({'article': active_article.pk})
+        self.assertTrue(form_active.is_valid(), f"Form errors: {form_active.errors}")
+
+        # Test validation with archived article - should pass with base manager
+        form_archived = FavoriteArticleForm({'article': archived_article.pk})
+        self.assertTrue(form_archived.is_valid(), f"Form errors: {form_archived.errors}")
+
+        # Save and verify the favorite article with archived article
+        favorite = form_archived.save()
+        self.assertEqual(favorite.article, archived_article)
+
+    def test_foreignkey_validation_respects_limit_choices_to(self):
+        """
+        ForeignKey.validate() should still respect limit_choices_to constraints
+        even when using _base_manager.
+        """
+        from .models import ArticleWithArchive, FavoriteArticle
+
+        # Create articles
+        article1 = ArticleWithArchive.objects.create(title='Article 1', archived=False)
+        article2 = ArticleWithArchive.objects.create(title='Article 2', archived=True)
+
+        # Create a model with limit_choices_to
+        class LimitedFavoriteArticle(models.Model):
+            # Only allow non-archived articles
+            article = models.ForeignKey(
+                ArticleWithArchive,
+                on_delete=models.CASCADE,
+                limit_choices_to={'archived': False}
+            )
+
+            class Meta:
+                app_label = 'model_forms'
+
+        # Get the field for direct validation
+        field = LimitedFavoriteArticle._meta.get_field('article')
+        instance = LimitedFavoriteArticle()
+
+        # Validation should pass for non-archived article
+        try:
+            field.validate(article1.pk, instance)
+        except ValidationError:
+            self.fail("Validation should pass for non-archived article")
+
+        # Validation should fail for archived article due to limit_choices_to
+        with self.assertRaises(ValidationError) as cm:
+            field.validate(article2.pk, instance)
+
+        # Verify the error is about invalid choice
+        self.assertEqual(cm.exception.code, 'invalid')
