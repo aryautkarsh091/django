@@ -193,9 +193,19 @@ class LoaderTests(TestCase):
         with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
+                "Namespace package should be in migrated apps."
             )
+
+    def test_load_namespace_package(self):
+        """
+        Namespace packages (directories without __init__.py) can be loaded.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
+            loader = MigrationLoader(connection)
+            self.assertIn("migrations", loader.migrated_apps)
+            # Verify that migrations are actually loaded from the namespace package
+            self.assertIn(("migrations", "0001_initial"), loader.disk_migrations)
 
     @override_settings(
         INSTALLED_APPS=['migrations.migrations_test_apps.migrated_app'],
