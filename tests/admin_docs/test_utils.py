@@ -1,8 +1,10 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst, replace_named_groups,
+    trim_docstring,
 )
+from django.test import SimpleTestCase
 
 from .tests import AdminDocsSimpleTestCase
 
@@ -118,3 +120,72 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+
+    def test_replace_named_groups(self):
+        """
+        replace_named_groups() should replace named groups with their names.
+        """
+        tests = [
+            # From the docstring examples
+            (r'^(?P<a>\w+)/b/(\w+)$', r'^<a>/b/(\w+)$'),
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)/$', r'^<a>/b/<c>/$'),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_trailing_groups(self):
+        """
+        replace_named_groups() should replace trailing named groups without
+        a trailing character after the closing parenthesis.
+        """
+        tests = [
+            # Single trailing group
+            (r'(?P<pk>[^/.]+)', r'<pk>'),
+            # Multiple groups with trailing group
+            (r'(?P<first>\w+)/(?P<second>\w+)', r'<first>/<second>'),
+            # DRF-style pattern from bug report
+            (
+                r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)',
+                r'entries/<pk>/relationships/<related_field>',
+            ),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_trailing_groups_with_slash(self):
+        """
+        replace_named_groups() should work correctly when there is a trailing
+        slash after the named group.
+        """
+        tests = [
+            (r'(?P<pk>[^/.]+)/', r'<pk>/'),
+            (
+                r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)/',
+                r'entries/<pk>/relationships/<related_field>/',
+            ),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_replace_nested_groups(self):
+        """
+        replace_named_groups() should handle nested parentheses correctly.
+        """
+        tests = [
+            # Nested groups
+            (r'^(?P<a>(x|y))/b$', r'^<a>/b$'),
+            (r'^(?P<a>(x|y))$', r'^<a>$'),
+            (r'(?P<first>(a|b)+)/(?P<second>(c|d)+)', r'<first>/<second>'),
+        ]
+        for pattern, expected in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(replace_named_groups(pattern), expected)
