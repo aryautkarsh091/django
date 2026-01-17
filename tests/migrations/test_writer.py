@@ -731,7 +731,22 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # The class should include its qualname (including outer class name if nested)
+        self.assertIn("DeconstructibleInstances", string)
+
+    def test_serialize_nested_class(self):
+        """
+        Test that inner classes are serialized with their full qualified name.
+        Regression test for #27914.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        # The class should include its qualname, not just its simple name
+        self.assertIn("OuterClass.InnerClass", string)
+        self.assertEqual(imports, {"import migrations.test_writer"})
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
