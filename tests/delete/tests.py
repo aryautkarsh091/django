@@ -522,3 +522,39 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_fast_delete_instance_set_pk_none(self):
+        """
+        Fast deletion of an instance with no dependencies should set the
+        primary key to None.
+        """
+        u = User.objects.create()
+        self.assertIsNotNone(u.pk)
+        u.delete()
+        self.assertIsNone(u.pk)
+
+    def test_fast_delete_combined_with_normal_delete_pk_none(self):
+        """
+        Both fast and normal delete paths should set the primary key to None
+        for the object being deleted.
+        """
+        # Fast delete path - single instance, no dependencies
+        u1 = User.objects.create()
+        pk1 = u1.pk
+        u1.delete()
+        self.assertIsNone(u1.pk)
+
+        # Normal delete path - instance with dependencies
+        a = Avatar.objects.create(desc='test')
+        User.objects.create(avatar=a)
+
+        # Attach a signal to prevent fast delete
+        def noop(*args, **kwargs):
+            pass
+        models.signals.post_delete.connect(noop, sender=Avatar)
+
+        try:
+            a.delete()
+            self.assertIsNone(a.pk)
+        finally:
+            models.signals.post_delete.disconnect(noop, sender=Avatar)
