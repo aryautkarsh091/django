@@ -1707,6 +1707,9 @@ class Model(metaclass=ModelBase):
             _cls = cls
             fld = None
             for part in field.split(LOOKUP_SEP):
+                # Skip pk as it's always a valid ordering field (alias to the primary key).
+                if part == 'pk':
+                    continue
                 try:
                     fld = _cls._meta.get_field(part)
                     if fld.is_relation:
