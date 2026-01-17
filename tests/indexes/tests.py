@@ -223,6 +223,43 @@ class SchemaIndexesPostgreSQLTests(TransactionTestCase):
             cursor.execute(self.get_opclass_query % indexname)
             self.assertCountEqual(cursor.fetchall(), [('text_pattern_ops', indexname)])
 
+    def test_descending_index_sql_whitespace(self):
+        """Test that descending indexes have proper whitespace before DESC."""
+        index = Index(name='test_desc_whitespace', fields=['-headline'])
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should have space before DESC, not "headline"DESC
+            self.assertIn('"headline" DESC', sql)
+            self.assertNotIn('"headline"DESC', sql)
+
+    def test_opclass_sql_whitespace(self):
+        """Test that opclasses have no trailing whitespace when no ordering."""
+        index = Index(
+            name='test_opclass_whitespace',
+            fields=['headline'],
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should be "headline" varchar_pattern_ops) not "headline" varchar_pattern_ops )
+            self.assertIn('"headline" varchar_pattern_ops)', sql)
+            self.assertNotIn('varchar_pattern_ops )', sql)
+
+    def test_opclass_descending_sql_whitespace(self):
+        """Test proper whitespace with opclass and DESC ordering."""
+        index = Index(
+            name='test_opclass_desc_whitespace',
+            fields=['-headline'],
+            opclasses=['varchar_pattern_ops'],
+        )
+        with connection.schema_editor() as editor:
+            sql = str(index.create_sql(IndexedArticle2, editor))
+            # Should be "headline" varchar_pattern_ops DESC
+            self.assertIn('"headline" varchar_pattern_ops DESC', sql)
+            # Should not have trailing space or missing space
+            self.assertNotIn('varchar_pattern_ops  DESC', sql)
+            self.assertNotIn('varchar_pattern_opsDESC', sql)
+
 
 @skipUnless(connection.vendor == 'mysql', 'MySQL tests')
 class SchemaIndexesMySQLTests(TransactionTestCase):
