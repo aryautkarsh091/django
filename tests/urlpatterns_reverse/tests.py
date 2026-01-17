@@ -424,6 +424,77 @@ class ResolverTests(SimpleTestCase):
             with self.subTest(name=name, args=args, kwargs=kwargs):
                 self.assertEqual(resolver.reverse(name, *args, **kwargs), expected)
 
+    def test_get_resolver_cache_with_none_and_root_urlconf(self):
+        """
+        get_resolver should return the same cached URLResolver instance whether
+        called with None or settings.ROOT_URLCONF. This prevents multiple
+        expensive URLResolver._populate() calls.
+        """
+        from django.urls import clear_url_caches, set_urlconf
+        from django.urls.resolvers import _get_cached_resolver
+
+        # Clear caches to start fresh
+        clear_url_caches()
+
+        # Get resolver with None (should use settings.ROOT_URLCONF internally)
+        resolver_with_none = get_resolver(None)
+
+        # Get resolver with explicit settings.ROOT_URLCONF
+        resolver_with_root = get_resolver(settings.ROOT_URLCONF)
+
+        # Both should return the exact same instance (object identity)
+        self.assertIs(resolver_with_none, resolver_with_root)
+
+        # Verify that the internal cache has only one entry
+        cache_info = _get_cached_resolver.cache_info()
+        self.assertEqual(cache_info.currsize, 1)
+
+    def test_get_resolver_cache_before_and_after_set_urlconf(self):
+        """
+        Test that get_resolver caches correctly when called before and after
+        set_urlconf() is called. This simulates the real-world scenario where
+        reverse() might be called at import time (before request handling) and
+        during request handling (after set_urlconf is called).
+
+        Without the optimization, two different resolver instances would be
+        created, causing URLResolver._populate() to run twice.
+        """
+        from django.urls import clear_url_caches, get_urlconf, set_urlconf
+        from django.urls.resolvers import _get_cached_resolver
+
+        # Clear caches and reset urlconf to simulate fresh start
+        clear_url_caches()
+        set_urlconf(None)
+
+        # At this point, get_urlconf() should return None
+        self.assertIsNone(get_urlconf())
+
+        # Call get_resolver() as if it's being called at import time
+        # (before any request has been handled)
+        resolver_before = get_resolver(get_urlconf())
+
+        # Simulate request handling: set_urlconf is called with ROOT_URLCONF
+        set_urlconf(settings.ROOT_URLCONF)
+
+        # Now get_urlconf() should return settings.ROOT_URLCONF
+        self.assertEqual(get_urlconf(), settings.ROOT_URLCONF)
+
+        # Call get_resolver() as if it's being called during request handling
+        resolver_after = get_resolver(get_urlconf())
+
+        # Both calls should return the same cached instance
+        self.assertIs(resolver_before, resolver_after,
+                     "get_resolver should return the same instance when called "
+                     "with None and settings.ROOT_URLCONF")
+
+        # Verify that only one URLResolver was created
+        cache_info = _get_cached_resolver.cache_info()
+        self.assertEqual(cache_info.currsize, 1,
+                        "Only one URLResolver should be cached")
+
+        # Clean up: reset urlconf
+        set_urlconf(None)
+
     def test_non_regex(self):
         """
         A Resolver404 is raised if resolving doesn't meet the basic
