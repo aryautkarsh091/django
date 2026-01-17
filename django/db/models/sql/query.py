@@ -1666,6 +1666,7 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2158,10 +2159,43 @@ class Query(BaseExpression):
             select_alias = lookup_tables[trimmed_paths]
         # The found starting point is likely a Join instead of a BaseTable reference.
         # But the first entry in the query's FROM clause must not be a JOIN.
+        filtered_relation_condition = None
+        filtered_relation_table = None
         for table in self.alias_map:
             if self.alias_refcount[table] > 0:
+                join = self.alias_map[table]
+                # If the join has a filtered_relation, save its condition to add later.
+                if hasattr(join, 'filtered_relation') and join.filtered_relation:
+                    filtered_relation_condition = join.filtered_relation
+                    filtered_relation_table = table
                 self.alias_map[table] = BaseTable(self.alias_map[table].table_name, table)
                 break
+
+        # Add the filtered_relation condition to WHERE after converting to BaseTable
+        if filtered_relation_condition:
+            # Process the condition Q object to build WHERE clauses
+            # We need to manually build the lookups using the table alias
+            from django.db.models.query_utils import Q
+            prefix = filtered_relation_condition.relation_name + LOOKUP_SEP
+
+            for child in filtered_relation_condition.condition.children:
+                if isinstance(child, tuple):
+                    lookup, value = child
+                    # Remove the relation name prefix if present
+                    if lookup.startswith(prefix):
+                        lookup = lookup[len(prefix):]
+
+                    # Split the lookup into field parts and lookup type
+                    parts = lookup.split(LOOKUP_SEP)
+                    # Get the field from the related model
+                    related_model = join.join_field.related_model
+                    field = related_model._meta.get_field(parts[0])
+
+                    # Build the lookup
+                    lookup_class = field.get_lookup(parts[-1] if len(parts) > 1 else 'exact')
+                    col = field.get_col(filtered_relation_table)
+                    lookup_instance = lookup_class(col, value)
+                    self.where.add(lookup_instance, AND)
         self.set_select([f.get_col(select_alias) for f in select_fields])
         return trimmed_prefix, contains_louter
 
