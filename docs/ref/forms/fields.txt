@@ -1190,6 +1190,11 @@ generating choices. See :ref:`iterating-relationship-choices` for details.
         initial value, no empty choice is created (regardless of the value
         of ``empty_label``).
 
+        When using a :class:`~django.forms.RadioSelect` widget, the empty choice
+        is automatically disabled for required fields, since radio buttons have
+        an inherent unfilled state. For optional fields (``required=False``),
+        the empty choice is included.
+
     .. attribute:: to_field_name
 
         This optional argument is used to specify the field to use as the value
