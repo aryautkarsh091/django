@@ -1,3 +1,5 @@
+import copy
+
 from django.forms import (
     CharField, HiddenInput, PasswordInput, Textarea, TextInput,
     ValidationError,
@@ -152,3 +154,27 @@ class CharFieldTest(FormFieldAssertionsMixin, SimpleTestCase):
         msg = 'Null characters are not allowed.'
         with self.assertRaisesMessage(ValidationError, msg):
             f.clean('\x00something')
+
+    def test_deepcopy_error_messages(self):
+        """
+        Test that __deepcopy__ creates independent error_messages dictionaries.
+        """
+        # Create original field with custom error messages
+        field1 = CharField(error_messages={'required': 'Custom required message'})
+
+        # Deep copy the field
+        field2 = copy.deepcopy(field1)
+
+        # Verify they have the same error messages initially
+        self.assertEqual(field1.error_messages['required'], 'Custom required message')
+        self.assertEqual(field2.error_messages['required'], 'Custom required message')
+
+        # Modify field2's error messages
+        field2.error_messages['required'] = 'Modified message'
+
+        # field1 should still have the original message (they should be independent)
+        self.assertEqual(field1.error_messages['required'], 'Custom required message')
+        self.assertEqual(field2.error_messages['required'], 'Modified message')
+
+        # Verify they are not the same object
+        self.assertIsNot(field1.error_messages, field2.error_messages)

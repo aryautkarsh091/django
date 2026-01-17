@@ -3685,6 +3685,38 @@ Good luck picking a username that doesn&#x27;t already exist.</p>
         self.assertIsInstance(p.data, MultiValueDict)
         self.assertIsInstance(p.files, MultiValueDict)
 
+    def test_field_deepcopy_error_messages_independence(self):
+        """
+        Test that form instances with dynamically modified error messages
+        don't affect each other due to field deepcopy creating independent
+        error_messages dictionaries.
+        """
+        class TestForm(Form):
+            username = CharField()
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Dynamically modify error messages
+                form_id = id(self)
+                self.fields['username'].error_messages['required'] = f'Custom message for form {form_id}'
+
+        # Create two form instances
+        form1 = TestForm()
+        form2 = TestForm()
+
+        # Get the error messages
+        msg1 = form1.fields['username'].error_messages['required']
+        msg2 = form2.fields['username'].error_messages['required']
+
+        # They should have different messages (different form IDs)
+        self.assertNotEqual(msg1, msg2)
+        self.assertIn('Custom message for form', msg1)
+        self.assertIn('Custom message for form', msg2)
+
+        # Verify the error_messages dictionaries are independent
+        self.assertIsNot(form1.fields['username'].error_messages,
+                        form2.fields['username'].error_messages)
+
 
 class CustomRenderer(DjangoTemplates):
     pass
