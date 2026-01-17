@@ -13,6 +13,7 @@ from django.db.models import (
     Func, IntegerField, Max, Min, Model, OrderBy, OuterRef, Q, StdDev,
     Subquery, Sum, TimeField, UUIDField, Value, Variance, When,
 )
+from django.utils.functional import SimpleLazyObject
 from django.db.models.expressions import Col, Combinable, Random, RawSQL, Ref
 from django.db.models.functions import (
     Coalesce, Concat, Left, Length, Lower, Substr, Upper,
@@ -1793,3 +1794,70 @@ class CombinableTests(SimpleTestCase):
     def test_reversed_or(self):
         with self.assertRaisesMessage(NotImplementedError, self.bitwise_msg):
             object() | Combinable()
+
+
+class SimpleLazyObjectSubqueryTests(TestCase):
+    """
+    Test that SimpleLazyObject works correctly with nested subquery annotations.
+    Regression test for ticket #XXXXX.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        # Create test data
+        cls.ceo1 = Employee.objects.create(firstname='John', lastname='Doe', salary=100)
+        cls.ceo2 = Employee.objects.create(firstname='Jane', lastname='Smith', salary=200)
+
+        cls.company1 = Company.objects.create(
+            name='Company 1',
+            num_employees=10,
+            num_chairs=5,
+            ceo=cls.ceo1,
+        )
+        cls.company2 = Company.objects.create(
+            name='Company 2',
+            num_employees=20,
+            num_chairs=10,
+            ceo=cls.ceo2,
+        )
+
+    def test_simplelazyobject_with_subquery_annotation(self):
+        """
+        SimpleLazyObject should work when used in filter() with
+        a subquery annotation that returns an integer field.
+        """
+        # Create a subquery that returns CEO ids
+        ceo_subquery = Company.objects.filter(
+            num_employees=OuterRef('num_employees')
+        ).values('ceo')[:1]
+
+        # Wrap the employee in a SimpleLazyObject
+        lazy_employee = SimpleLazyObject(lambda: self.ceo1)
+
+        # This should not raise TypeError
+        result = Company.objects.annotate(
+            ceo_from_subquery=Subquery(ceo_subquery)
+        ).filter(ceo_from_subquery=lazy_employee)
+
+        # Should be able to generate SQL without errors
+        self.assertIsNotNone(result.query)
+
+    def test_model_instance_with_subquery_annotation(self):
+        """
+        Regular model instances should also work when used in filter()
+        with a subquery annotation that returns an integer field.
+        """
+        # Create a subquery that returns CEO ids
+        ceo_subquery = Company.objects.filter(
+            num_employees=OuterRef('num_employees')
+        ).values('ceo')[:1]
+
+        # Use a normal employee object
+        employee = self.ceo1
+
+        # This should not raise TypeError
+        result = Company.objects.annotate(
+            ceo_from_subquery=Subquery(ceo_subquery)
+        ).filter(ceo_from_subquery=employee)
+
+        # Should be able to generate SQL without errors
+        self.assertIsNotNone(result.query)
