@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OrderedByFArticle, Reference,
+    SelfRefChild, SelfRefParent,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,66 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_order_by_self_referencing_fk_id_field(self):
+        """
+        Ordering by a _id field of a self-referencing FK should not cause
+        an extra join or apply the related model's default ordering.
+        Refs #31538.
+        """
+        parent1 = SelfRefParent.objects.create(name='Parent 1', parent=None)
+        parent2 = SelfRefParent.objects.create(name='Parent 2', parent=parent1)
+        parent3 = SelfRefParent.objects.create(name='Parent 3', parent=parent1)
+
+        child1 = SelfRefChild.objects.create(name='Child 1', parent=parent1)
+        child2 = SelfRefChild.objects.create(name='Child 2', parent=parent2)
+        child3 = SelfRefChild.objects.create(name='Child 3', parent=parent3)
+
+        # Ordering by parent_id should use ASC order and only one INNER JOIN
+        qs = SelfRefChild.objects.order_by('parent__parent_id')
+        query_str = str(qs.query)
+
+        # Should have exactly one INNER JOIN (to SelfRefParent)
+        # not two joins (one to get parent, another for parent.parent)
+        self.assertEqual(query_str.count('INNER JOIN'), 1)
+
+        # Should order by parent_id in ASC order, not DESC
+        # (DESC would come from SelfRefParent's default ordering)
+        self.assertIn('ORDER BY', query_str)
+        # The query should order by the parent_id column directly
+        self.assertIn('ASC', query_str.split('ORDER BY')[1])
+
+        # Should not have LEFT OUTER JOIN
+        self.assertNotIn('LEFT OUTER JOIN', query_str)
+
+        # Verify the actual ordering is correct
+        # parent1.parent_id=None, parent2.parent_id=parent1.id, parent3.parent_id=parent1.id
+        # So ordering by parent__parent_id ASC should put child1 first (NULL),
+        # then child2 and child3 (both have parent1.id)
+        result = list(qs)
+        self.assertEqual(result[0], child1)  # parent1.parent_id is None
+        self.assertIn(child2, result[1:])  # parent2 and parent3 both reference parent1
+        self.assertIn(child3, result[1:])
+
+    def test_order_by_self_referencing_fk_id_field_reversed(self):
+        """
+        Ordering by -parent_id of a self-referencing FK should order DESC,
+        not inverted from the model's default ordering.
+        """
+        parent1 = SelfRefParent.objects.create(name='Parent 1', parent=None)
+        parent2 = SelfRefParent.objects.create(name='Parent 2', parent=parent1)
+
+        child1 = SelfRefChild.objects.create(name='Child 1', parent=parent1)
+        child2 = SelfRefChild.objects.create(name='Child 2', parent=parent2)
+
+        qs = SelfRefChild.objects.order_by('-parent__parent_id')
+        query_str = str(qs.query)
+
+        # Should have exactly one INNER JOIN
+        self.assertEqual(query_str.count('INNER JOIN'), 1)
+
+        # Should order DESC as specified, not ASC
+        self.assertIn('DESC', query_str.split('ORDER BY')[1])
+
+        # Should not have LEFT OUTER JOIN
+        self.assertNotIn('LEFT OUTER JOIN', query_str)

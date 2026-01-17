@@ -59,3 +59,18 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class SelfRefParent(models.Model):
+    """Model with self-referencing FK and default ordering for testing."""
+    parent = models.ForeignKey('self', models.CASCADE, null=True)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('-pk',)
+
+
+class SelfRefChild(models.Model):
+    """Model referencing SelfRefParent to test ordering by parent_id field."""
+    parent = models.ForeignKey(SelfRefParent, models.CASCADE)
+    name = models.CharField(max_length=100)
