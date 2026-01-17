@@ -163,6 +163,24 @@ class URLTranslationTests(URLTestCaseBase):
             self.assertEqual(translate_url('/nl/gebruikers/', 'en'), '/en/users/')
             self.assertEqual(translation.get_language(), 'nl')
 
+    def test_translate_url_optional_named_groups(self):
+        """
+        Test that translate_url() correctly handles optional named groups.
+        When a URL pattern has optional named groups (like (?P<month>\d{2})?),
+        and the group is not present in the URL, match.kwargs contains None values.
+        These None values should be filtered out before calling reverse().
+        """
+        with translation.override('en'):
+            # URL with only required parameter (year), optional parameter (month) is absent
+            self.assertEqual(translate_url('/en/news/2024/', 'nl'), '/nl/nieuws/2024/')
+            # URL with both required and optional parameters
+            self.assertEqual(translate_url('/en/news/2024/12/', 'nl'), '/nl/nieuws/2024/12/')
+
+        with translation.override('nl'):
+            # Reverse translation
+            self.assertEqual(translate_url('/nl/nieuws/2024/', 'en'), '/en/news/2024/')
+            self.assertEqual(translate_url('/nl/nieuws/2024/12/', 'en'), '/en/news/2024/12/')
+
 
 class URLNamespaceTests(URLTestCaseBase):
     """
