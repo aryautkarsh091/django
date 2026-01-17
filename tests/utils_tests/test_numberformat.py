@@ -111,3 +111,33 @@ class TestNumberFormat(SimpleTestCase):
 
         price = EuroDecimal('1.23')
         self.assertEqual(nformat(price, ','), '€ 1,23')
+
+    def test_small_decimals_with_decimal_pos(self):
+        """
+        When decimal_pos is specified, extremely small numbers with simple
+        coefficients (like 1e-200, 2e-300) should be rendered as 0.00...0
+        instead of exponential notation. However, numbers with complex
+        coefficients (like 1.234e-300) should preserve exponential notation.
+        """
+        # Test case from issue: 1e-199 should return '0.00', not exponential
+        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
+        # Test case from issue: 1e-200 should return '0.00', not '1.00e-200'
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
+        # Even smaller numbers should still return '0.00'
+        self.assertEqual(nformat(Decimal('1e-500'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('1e-1000'), '.', decimal_pos=2), '0.00')
+        # Test with different decimal_pos values
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=5), '0.00000')
+        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=10), '0.0000000000')
+        # Test with different simple coefficients
+        self.assertEqual(nformat(Decimal('2e-300'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('9e-400'), '.', decimal_pos=3), '0.000')
+        # Negative small numbers should also work
+        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '-0.00')
+        self.assertEqual(nformat(Decimal('-1e-500'), '.', decimal_pos=3), '-0.000')
+        # Numbers with trailing zeros in digits (like 1.0, 2.00) should also convert
+        self.assertEqual(nformat(Decimal('1.0e-300'), '.', decimal_pos=2), '0.00')
+        self.assertEqual(nformat(Decimal('5.000e-400'), '.', decimal_pos=3), '0.000')
+        # Complex numbers with multiple significant digits should keep exponential notation
+        self.assertEqual(nformat(Decimal('1.234e-300'), '.', decimal_pos=3), '1.234e-300')
+        self.assertEqual(nformat(Decimal('9.87e-500'), '.', decimal_pos=2), '9.87e-500')

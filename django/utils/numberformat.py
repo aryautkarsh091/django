@@ -29,8 +29,28 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
     if isinstance(number, Decimal):
         # Format values with more than 200 digits (an arbitrary cutoff) using
         # scientific notation to avoid high memory usage in {:f}'.format().
-        _, digits, exponent = number.as_tuple()
+        sign_bit, digits, exponent = number.as_tuple()
         if abs(exponent) + len(digits) > 200:
+            # When decimal_pos is specified and the number is smaller (in
+            # absolute value) than what can be represented with the given
+            # precision, return 0 with the appropriate decimal places instead of
+            # exponential notation, but only if the coefficient would format to
+            # something like "X.00...0" (i.e., the fractional part is all zeros).
+            if decimal_pos is not None and exponent < 0:
+                # For negative exponents, check if the number is too small
+                # to be represented with the given decimal_pos.
+                # The most significant digit is at position (len(digits) + exponent - 1)
+                # relative to the decimal point (where 0 is the units place, -1 is
+                # the first decimal place, etc.)
+                # If this position is beyond the decimal_pos, the number rounds to 0.
+                most_significant_digit_pos = len(digits) + exponent - 1
+                if most_significant_digit_pos < -decimal_pos:
+                    # Check if formatting the coefficient would lose significant info
+                    # by checking if there are non-zero digits beyond the first one
+                    if len(digits) == 1 or all(d == 0 for d in digits[1:]):
+                        # Simple number like 1e-200, convert to zero
+                        sign = '-' if sign_bit else ''
+                        return sign + '0' + (decimal_sep + '0' * decimal_pos if decimal_pos else '')
             number = '{:e}'.format(number)
             coefficient, exponent = number.split('e')
             # Format the coefficient.
