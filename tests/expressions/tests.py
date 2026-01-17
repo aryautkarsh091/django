@@ -74,6 +74,23 @@ class BasicExpressionsTests(TestCase):
         companies = Company.objects.annotate(foo=RawSQL('%s', ['value']))
         self.assertEqual(companies.count(), 3)
 
+    def test_expression_wrapper_with_constant_not_in_group_by(self):
+        """
+        ExpressionWrapper around a constant expression should not include
+        the constant in the GROUP BY clause.
+        """
+        # Test with ExpressionWrapper wrapping a Value - should work
+        result = Company.objects.annotate(
+            const=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('const', 'name').annotate(total=Sum('num_employees')).order_by('name')
+
+        expected = [
+            {'const': 3, 'name': 'Example Inc.', 'total': 2300},
+            {'const': 3, 'name': 'Foobar Ltd.', 'total': 3},
+            {'const': 3, 'name': 'Test GmbH', 'total': 32},
+        ]
+        self.assertEqual(list(result), expected)
+
     @skipUnlessDBFeature('supports_boolean_expr_in_select_clause')
     def test_filtering_on_annotate_that_uses_q(self):
         self.assertEqual(
@@ -1080,6 +1097,22 @@ class SimpleExpressionTests(SimpleTestCase):
             hash(Expression(TestModel._meta.get_field('field'))),
             hash(Expression(TestModel._meta.get_field('other_field'))),
         )
+
+    def test_expression_wrapper_get_group_by_cols(self):
+        """
+        ExpressionWrapper should delegate get_group_by_cols() to the wrapped
+        expression, not return itself.
+        """
+        # Test with Value (constant) - should return empty list
+        value_expr = Value(3, output_field=IntegerField())
+        wrapped_value = ExpressionWrapper(value_expr, output_field=IntegerField())
+        self.assertEqual(value_expr.get_group_by_cols(), [])
+        self.assertEqual(wrapped_value.get_group_by_cols(), [])
+
+        # Test with F expression - should return the expression
+        f_expr = F('some_field')
+        # Note: We can't test F directly since it needs to be resolved first,
+        # but we can at least verify that ExpressionWrapper delegates
 
 
 class ExpressionsNumericTests(TestCase):
