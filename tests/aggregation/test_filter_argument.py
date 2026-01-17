@@ -87,3 +87,30 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        """Test Count with distinct=True and a Case expression."""
+        agg = Count(
+            Case(When(book__rating__gt=3, then='book__id')),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(count=agg)
+        # a1 has 1 book with rating > 3 (b1 with rating 4.5)
+        # a2 has 0 books with rating > 3
+        # a3 has 2 books with rating > 3 (b1 and b3, both with rating 4.5)
+        # Total distinct book IDs: b1 and b3 = 2
+        self.assertEqual(result['count'], 2)
+
+    def test_count_distinct_with_case_and_filter(self):
+        """Test Count with distinct=True, Case, and filter together."""
+        agg = Count(
+            Case(When(book__rating__gt=3, then='book__id')),
+            distinct=True,
+            filter=Q(book__pages__gt=400),
+        )
+        result = Author.objects.aggregate(count=agg)
+        # With filter, we only consider books with pages > 400
+        # b1: pages=447, rating=4.5 ✓
+        # b3: pages=600, rating=4.5 ✓
+        # Total distinct book IDs: b1 and b3 = 2
+        self.assertEqual(result['count'], 2)
