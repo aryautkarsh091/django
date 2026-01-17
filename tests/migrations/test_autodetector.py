@@ -2400,3 +2400,59 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Changing a field to a ForeignKey should add a dependency on
+        the related app.
+        """
+        # Create model in testapp with UUID field
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Create model in otherapp
+        book = ModelState("otherapp", "Book", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        # Change UUID field to FK
+        author_with_book_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        changes = self.get_changes([author_with_uuid, book], [author_with_book_fk, book])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # Should have a dependency on otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #23938 - Changing a field to a ForeignKey in the same app should NOT
+        add a dependency (since it's in the same migration).
+        """
+        # Create models in testapp
+        author_with_int = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_id", models.IntegerField(null=True)),
+        ])
+        publisher = self.publisher
+        # Change int field to FK
+        author_with_publisher_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_id", models.ForeignKey("testapp.Publisher", models.SET_NULL, null=True)),
+        ])
+        changes = self.get_changes([author_with_int, publisher], [author_with_publisher_fk, publisher])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_id")
+        # Should NOT have any external dependencies for same-app FK
+        self.assertMigrationDependencies(changes, 'testapp', 0, [])
