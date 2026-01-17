@@ -2454,3 +2454,106 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_and_remove_field_from_base(self):
+        """
+        Moving a field from a parent model to a new child model should
+        remove the field from the parent before creating the child to avoid
+        FieldError about clashing field names.
+        """
+        # Before: Readable model with title field
+        readable_with_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # After: Readable without title, Book (child of Readable) with title
+        readable_without_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_title = ModelState('app', 'Book', [
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([readable_with_title], [readable_without_title, book_with_title])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # The RemoveField should come before CreateModel to avoid field clash
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, model_name='readable', name='title')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_create_model_and_remove_multiple_fields_from_base(self):
+        """
+        Moving multiple fields from a parent model to a new child model should
+        remove all fields from the parent before creating the child.
+        """
+        # Before: Readable model with title and author fields
+        readable_with_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ])
+
+        # After: Readable without fields, Book (child) with title and author
+        readable_without_fields = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_fields = ModelState('app', 'Book', [
+            ("title", models.CharField(max_length=200)),
+            ("author", models.CharField(max_length=100)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([readable_with_fields], [readable_without_fields, book_with_fields])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Both RemoveField operations should come before CreateModel
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+
+    def test_create_model_with_non_conflicting_field(self):
+        """
+        Creating a child model with a field that doesn't exist in the parent
+        should work normally without extra dependencies.
+        """
+        # Before: Readable model with title field
+        readable_with_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # After: Readable with title, Book (child) with different field (isbn)
+        book_with_isbn = ModelState('app', 'Book', [
+            ("isbn", models.CharField(max_length=20)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([readable_with_title], [readable_with_title, book_with_isbn])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Only CreateModel should be generated (no RemoveField needed)
+        self.assertOperationTypes(changes, 'app', 0, ['CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='Book')
+
+    def test_create_model_and_remove_field_from_base_cross_app(self):
+        """
+        Moving a field from a parent model in one app to a new child model
+        in another app should remove the field before creating the child.
+        """
+        # Before: Readable model in 'library' app with title field
+        readable_with_title = ModelState('library', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+
+        # After: Readable without title, Book in 'bookstore' with title
+        readable_without_title = ModelState('library', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book_with_title = ModelState('bookstore', 'Book', [
+            ("title", models.CharField(max_length=200)),
+        ], bases=('library.Readable',))
+
+        changes = self.get_changes([readable_with_title], [readable_without_title, book_with_title])
+        # Should have migrations for both apps
+        self.assertNumberMigrations(changes, 'library', 1)
+        self.assertNumberMigrations(changes, 'bookstore', 1)
+        # RemoveField in library app
+        self.assertOperationTypes(changes, 'library', 0, ['RemoveField'])
+        # CreateModel in bookstore app should depend on library's RemoveField
+        self.assertOperationTypes(changes, 'bookstore', 0, ['CreateModel'])
