@@ -40,6 +40,21 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.intersection(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_values_list_different_columns(self):
+        """
+        Intersection queries can change the list of columns with values()/values_list()
+        when evaluated multiple times with different field sets.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with both columns
+        result = qs1.intersection(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with only 'order' should return a 1-tuple
+        result = qs1.intersection(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
+
     @skipUnlessDBFeature('supports_select_difference')
     def test_simple_difference(self):
         qs1 = Number.objects.filter(num__lte=5)
@@ -87,6 +102,22 @@ class QuerySetSetOperationTests(TestCase):
         reserved_name = qs1.difference(qs2).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
 
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_values_list_different_columns(self):
+        """
+        Difference queries can change the list of columns with values()/values_list()
+        when evaluated multiple times with different field sets.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        qs2 = ReservedName.objects.none()
+        # First call with both columns
+        result = qs1.difference(qs2).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with only 'order' should return a 1-tuple
+        result = qs1.difference(qs2).values_list('order').get()
+        self.assertEqual(result, (2,))
+
     def test_union_with_empty_qs(self):
         qs1 = Number.objects.all()
         qs2 = Number.objects.none()
@@ -123,6 +154,23 @@ class QuerySetSetOperationTests(TestCase):
         self.assertEqual(reserved_name['order'], 2)
         reserved_name = qs1.union(qs1).values_list('name', 'order', 'id').get()
         self.assertEqual(reserved_name[:2], ('a', 2))
+
+    def test_union_with_values_list_different_columns(self):
+        """
+        Composed queries can change the list of columns with values()/values_list()
+        when evaluated multiple times with different field sets.
+        """
+        ReservedName.objects.create(name='a', order=2)
+        qs1 = ReservedName.objects.all()
+        # First call with both columns
+        result = qs1.union(qs1).values_list('name', 'order').get()
+        self.assertEqual(result, ('a', 2))
+        # Second call with only 'order' should return a 1-tuple, not the cached result
+        result = qs1.union(qs1).values_list('order').get()
+        self.assertEqual(result, (2,))
+        # Third call with only 'name' should also work
+        result = qs1.union(qs1).values_list('name').get()
+        self.assertEqual(result, ('a',))
 
     def test_union_with_two_annotated_values_list(self):
         qs1 = Number.objects.filter(num=1).annotate(

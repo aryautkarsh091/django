@@ -420,12 +420,37 @@ class SQLCompiler:
                 if compiler.get_order_by():
                     raise DatabaseError('ORDER BY not allowed in subqueries of compound statements.')
         parts = ()
+        # Check if all combined queries have the same values_select. If they do,
+        # and it's different from the main query's values_select, it means they
+        # were set by a previous compilation and should be updated.
+        if self.query.values_select and compilers:
+            combined_values_selects = [c.query.values_select for c in compilers]
+            all_values_same = (
+                len(set(tuple(vs) if vs else () for vs in combined_values_selects)) == 1
+            )
+            need_to_set = (
+                all_values_same and
+                combined_values_selects[0] and
+                combined_values_selects[0] != self.query.values_select
+            )
+        else:
+            need_to_set = False
+
         for compiler in compilers:
             try:
                 # If the columns list is limited, then all combined queries
                 # must have the same columns list. Set the selects defined on
                 # the query on all combined queries, if not already set.
                 if not compiler.query.values_select and self.query.values_select:
+                    compiler.query.set_values((
+                        *self.query.extra_select,
+                        *self.query.values_select,
+                        *self.query.annotation_select,
+                    ))
+                elif need_to_set:
+                    # All combined queries have the same values_select, but it's
+                    # different from the main query. This happens when values_list()
+                    # is called multiple times on the same combined query with different fields.
                     compiler.query.set_values((
                         *self.query.extra_select,
                         *self.query.values_select,
