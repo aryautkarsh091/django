@@ -50,7 +50,32 @@ def construct_instance(form, instance, fields=None, exclude=None):
         # checkbox inputs because they don't appear in POST data if not checked.
         if (f.has_default() and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+            # Check if the value in cleaned_data differs from what the form field
+            # would have returned on its own (before any clean methods were called).
+            # If it does, it means clean() or clean_<fieldname>() modified it,
+            # and we should use the cleaned_data value instead of the default.
+            form_field = form.fields[f.name]
+            # Get what the field's clean() would return for omitted data
+            try:
+                # For most fields with required=False, clean() on empty data returns
+                # the field's empty_value (e.g., '' for CharField, None for others)
+                if hasattr(form_field, 'empty_value'):
+                    field_clean_result = form_field.empty_value
+                elif not form_field.required:
+                    # For fields without empty_value, try to call clean with empty data
+                    field_clean_result = form_field.clean(None)
+                else:
+                    # Field is required, shouldn't get here normally
+                    field_clean_result = None
+            except Exception:
+                # If we can't determine what clean would return, be conservative
+                # and skip the default
+                field_clean_result = None
+
+            # If cleaned_data value matches what the field would return for empty data,
+            # then clean() didn't modify it, so we should use the model's default
+            if cleaned_data[f.name] == field_clean_result:
+                continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):

@@ -704,6 +704,68 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.date_published, datetime.date(2010, 1, 1))
 
+    def test_cleaned_data_overrides_default_field_value(self):
+        """
+        Test that a value set in cleaned_data overrides the default value
+        of a field, even when the field was omitted from POST data.
+        This is useful when deriving field values from other fields in clean().
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'mode')
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Make mode not required so we can test with it omitted from POST data
+                self.fields['mode'].required = False
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Set mode based on title, even though mode wasn't in POST data
+                if cleaned_data.get('title') == 'urgent':
+                    cleaned_data['mode'] = 'de'  # delayed
+                return cleaned_data
+
+        # Submit form with only title (mode field omitted from POST data)
+        # mode has a default of 'di' (direct)
+        mf = PubForm({'title': 'urgent'})
+        self.assertTrue(mf.is_valid())
+        # The clean() method set mode to 'de' in cleaned_data
+        self.assertEqual(mf.cleaned_data['mode'], 'de')
+        # After saving, mode should be 'de' from cleaned_data, not 'di' from default
+        m = mf.save(commit=False)
+        self.assertEqual(m.mode, 'de')
+
+    def test_cleaned_data_overrides_default_callable_field_value(self):
+        """
+        Test that cleaned_data can override a field with a callable default.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'category')
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # Make category not required so we can test with it omitted from POST data
+                self.fields['category'].required = False
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override category based on title
+                if cleaned_data.get('title') == 'game':
+                    cleaned_data['category'] = 1  # Games
+                return cleaned_data
+
+        # Submit form with only title (category field omitted from POST data)
+        # category has a callable default that returns 3 (Novel)
+        mf = PubForm({'title': 'game'})
+        self.assertTrue(mf.is_valid())
+        self.assertEqual(mf.cleaned_data['category'], 1)
+        m = mf.save(commit=False)
+        self.assertEqual(m.category, 1)
+
 
 class FieldOverridesByFormMetaForm(forms.ModelForm):
     class Meta:
