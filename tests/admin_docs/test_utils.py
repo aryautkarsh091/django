@@ -118,3 +118,54 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line
+        of the docstring is not empty (common docstring style).
+        """
+        # Test docstring with text on first line
+        docstring = """test tests something.
+
+        Additional details here.
+        """
+        result = trim_docstring(docstring)
+        expected = "test tests something.\n\nAdditional details here."
+        self.assertEqual(result, expected)
+
+    def test_parse_rst_with_first_line_docstring(self):
+        """
+        Test that parse_rst doesn't error when processing docstrings
+        with text on the first line.
+        """
+        docstring = """test tests something.
+
+        Additional details here.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error
+        output = parse_rst(trimmed, 'view')
+        self.assertIn('test tests something', output)
+        self.assertIn('Additional details here', output)
+
+    def test_trim_docstring_single_line(self):
+        """
+        Test that trim_docstring works correctly with single-line docstrings.
+        """
+        docstring = """Single line docstring."""
+        result = trim_docstring(docstring)
+        expected = "Single line docstring."
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_empty_lines(self):
+        """
+        Test that trim_docstring handles docstrings with empty lines correctly.
+        """
+        docstring = """First line.
+
+
+        Third line with content.
+        """
+        result = trim_docstring(docstring)
+        expected = "First line.\n\n\nThird line with content."
+        self.assertEqual(result, expected)
