@@ -185,6 +185,64 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         )
 
 
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget passed in formfield_for_manytomany() is used.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = CustomWidget()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
+        self.assertIsInstance(field.widget, CustomWidget)
+
+    def test_formfield_for_manytomany_widget_override_with_raw_id(self):
+        """
+        The widget passed in formfield_for_manytomany() is used even when
+        the field is listed in raw_id_fields.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            raw_id_fields = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = CustomWidget()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
+        self.assertIsInstance(field.widget, CustomWidget)
+
+    def test_formfield_for_manytomany_widget_override_with_filter_vertical(self):
+        """
+        The widget passed in formfield_for_manytomany() is used even when
+        the field is listed in filter_vertical.
+        """
+        class CustomWidget(forms.SelectMultiple):
+            pass
+
+        class BandAdmin(admin.ModelAdmin):
+            filter_vertical = ['members']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'members':
+                    kwargs['widget'] = CustomWidget()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = BandAdmin(Band, admin.site)
+        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
+        self.assertIsInstance(field.widget, CustomWidget)
+
+
 @override_settings(ROOT_URLCONF='admin_widgets.urls')
 class AdminFormfieldForDBFieldWithRequestTests(TestDataMixin, TestCase):
 
