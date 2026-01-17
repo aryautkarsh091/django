@@ -11,7 +11,7 @@ from django.db.models.sql.where import OR
 from django.test import SimpleTestCase
 from django.test.utils import register_lookup
 
-from .models import Author, Item, ObjectC, Ranking
+from .models import Author, Item, ObjectC, Ranking, RelatedToReservedNameModel, ReservedNameModel
 
 
 class TestQuery(SimpleTestCase):
@@ -150,3 +150,16 @@ class TestQuery(SimpleTestCase):
         msg = 'Cannot filter against a non-conditional expression.'
         with self.assertRaisesMessage(TypeError, msg):
             query.build_where(Func(output_field=CharField()))
+
+    def test_model_with_filterable_attribute(self):
+        """
+        Regression test for #31678.
+        Models with a field named 'filterable' should not interfere with
+        Django's internal check_filterable() method which looks for a
+        'filterable' attribute on expressions.
+        """
+        query = Query(ReservedNameModel)
+        # This should not raise NotSupportedError even though
+        # ReservedNameModel has a field named 'filterable'
+        where = query.build_where(Q(filterable=False))
+        self.assertEqual(len(where.children), 1)

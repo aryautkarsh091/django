@@ -27,7 +27,8 @@ from .models import (
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
     ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    RelatedObject, RelatedToReservedNameModel, Report, ReportComment,
+    ReservedName, ReservedNameModel, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,61 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ReservedNameTests(TestCase):
+    """
+    Test that models with fields named after internal Django attributes
+    (like 'filterable') don't cause issues when used in queries.
+    Regression test for #31678.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.reserved1 = ReservedNameModel.objects.create(
+            filterable=True,
+            name='Test 1',
+        )
+        cls.reserved2 = ReservedNameModel.objects.create(
+            filterable=False,
+            name='Test 2',
+        )
+        cls.related1 = RelatedToReservedNameModel.objects.create(
+            reserved_name=cls.reserved1,
+            value='Value 1',
+        )
+        cls.related2 = RelatedToReservedNameModel.objects.create(
+            reserved_name=cls.reserved2,
+            value='Value 2',
+        )
+
+    def test_filter_with_reserved_name_model_as_rhs(self):
+        """
+        Filtering with a model instance that has a 'filterable' field should
+        not raise NotSupportedError.
+        """
+        # Filter by the model instance directly
+        result = RelatedToReservedNameModel.objects.filter(
+            reserved_name=self.reserved1
+        )
+        self.assertSequenceEqual(result, [self.related1])
+
+    def test_filter_with_reserved_name_model_field(self):
+        """
+        Filtering across a relation to a model with a 'filterable' field
+        should work correctly.
+        """
+        # Filter by a field on the related model
+        result = RelatedToReservedNameModel.objects.filter(
+            reserved_name__name='Test 1'
+        )
+        self.assertSequenceEqual(result, [self.related1])
+
+    def test_filter_reserved_name_model_directly(self):
+        """
+        Filtering the model with 'filterable' field directly should work.
+        """
+        result = ReservedNameModel.objects.filter(filterable=True)
+        self.assertSequenceEqual(result, [self.reserved1])
+
+        result = ReservedNameModel.objects.filter(filterable=False)
+        self.assertSequenceEqual(result, [self.reserved2])

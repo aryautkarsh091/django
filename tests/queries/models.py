@@ -745,3 +745,16 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Models for testing filterable attribute collision (issue #31678)
+class ReservedNameModel(models.Model):
+    # This model has a field named 'filterable' which should not interfere
+    # with Django's internal use of the 'filterable' attribute on expressions
+    filterable = models.BooleanField(default=False)
+    name = models.CharField(max_length=100)
+
+
+class RelatedToReservedNameModel(models.Model):
+    reserved_name = models.ForeignKey(ReservedNameModel, on_delete=models.CASCADE)
+    value = models.CharField(max_length=100)
