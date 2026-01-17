@@ -21,6 +21,40 @@ class RenderToStringTest(SimpleTestCase):
             'obj:test\n',
         )
 
+    def test_autoescape_off(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute.
+        """
+        engine_autoescape_off = Engine(
+            loaders=[('django.template.loaders.locmem.Loader', {
+                'test_autoescape.html': '{{ var }}',
+            })],
+            autoescape=False,
+        )
+        # With autoescape=False, HTML should not be escaped
+        output = engine_autoescape_off.render_to_string(
+            'test_autoescape.html',
+            {'var': '<b>test</b>'},
+        )
+        self.assertEqual(output, '<b>test</b>')
+
+    def test_autoescape_on(self):
+        """
+        Engine.render_to_string() should honor the autoescape attribute.
+        """
+        engine_autoescape_on = Engine(
+            loaders=[('django.template.loaders.locmem.Loader', {
+                'test_autoescape.html': '{{ var }}',
+            })],
+            autoescape=True,
+        )
+        # With autoescape=True (default), HTML should be escaped
+        output = engine_autoescape_on.render_to_string(
+            'test_autoescape.html',
+            {'var': '<b>test</b>'},
+        )
+        self.assertEqual(output, '&lt;b&gt;test&lt;/b&gt;')
+
 
 class GetDefaultTests(SimpleTestCase):
 
