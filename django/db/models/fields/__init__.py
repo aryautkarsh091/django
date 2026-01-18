@@ -21,7 +21,7 @@ from django.utils.dateparse import (
     parse_date, parse_datetime, parse_duration, parse_time,
 )
 from django.utils.duration import duration_microseconds, duration_string
-from django.utils.functional import Promise, cached_property
+from django.utils.functional import LazyObject, Promise, cached_property, empty
 from django.utils.ipv6 import clean_ipv6_address
 from django.utils.itercompat import is_iterable
 from django.utils.text import capfirst
@@ -804,6 +804,12 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        elif isinstance(value, LazyObject):
+            # Unwrap LazyObject instances (e.g., SimpleLazyObject) to get the actual value
+            if value._wrapped is empty:
+                # _wrapped is empty means uninitialized, need to setup
+                value._setup()
+            value = value._wrapped
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
@@ -1768,6 +1774,9 @@ class IntegerField(Field):
         value = super().get_prep_value(value)
         if value is None:
             return None
+        # Extract pk from model instances
+        if hasattr(value, '_meta') and hasattr(value, 'pk'):
+            value = value.pk
         try:
             return int(value)
         except (TypeError, ValueError) as e:
