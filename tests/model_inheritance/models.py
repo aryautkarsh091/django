@@ -194,3 +194,31 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Models for testing primary key reset bug
+class Item(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class Derived(Item):
+    pass
+
+
+class ItemUUID(models.Model):
+    import uuid
+    uid = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class DerivedUUID(ItemUUID):
+    pass

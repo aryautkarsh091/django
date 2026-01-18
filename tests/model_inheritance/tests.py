@@ -6,9 +6,9 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
-    Supplier, Title, Worker,
+    Base, Chef, CommonInfo, Derived, DerivedUUID, GrandChild, GrandParent,
+    ItalianRestaurant, Item, ItemUUID, MixinModel, ParkingLot, Place, Post,
+    Restaurant, Student, SubBase, Supplier, Title, Worker,
 )
 
 
@@ -522,3 +522,73 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTests(TestCase):
+    """Test that resetting a primary key on a child model works correctly."""
+
+    def test_reset_primary_key_on_child_model(self):
+        """
+        Test that setting the primary key to None on a child model instance
+        causes save() to create a new object instead of updating the existing one.
+        """
+        # Create the first derived object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the item and cast to Derived (simulating the bug scenario)
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the object (set pk to None)
+        obj1.reset()
+
+        # Save should create a new object
+        obj1.save()
+
+        # The new object should have a different pk
+        self.assertNotEqual(obj1.pk, original_pk)
+
+        # The original object should still exist with f=True
+        original_obj = Item.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # The new object should have f=False
+        self.assertFalse(obj1.f)
+
+        # There should be 2 objects total
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_primary_key_uuid_on_child_model(self):
+        """
+        Test that setting a UUID primary key to None on a child model instance
+        causes save() to create a new object instead of updating the existing one.
+        """
+        # Create the first derived object
+        derived = DerivedUUID.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the item and cast to DerivedUUID (simulating the bug scenario)
+        item = ItemUUID.objects.get(pk=derived.pk)
+        obj1 = item.deriveduuid
+
+        # Reset the object (set pk to None)
+        obj1.reset()
+
+        # Save should create a new object
+        obj1.save()
+
+        # The new object should have a different pk
+        self.assertNotEqual(obj1.pk, original_pk)
+
+        # The original object should still exist with f=True
+        original_obj = ItemUUID.objects.get(pk=original_pk)
+        self.assertTrue(original_obj.f)
+
+        # The new object should have f=False
+        self.assertFalse(obj1.f)
+
+        # There should be 2 objects total
+        self.assertEqual(ItemUUID.objects.count(), 2)
+        self.assertEqual(DerivedUUID.objects.count(), 2)
