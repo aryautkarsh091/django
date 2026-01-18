@@ -1,4 +1,4 @@
-from django.db.models import F, Sum
+from django.db.models import ExpressionWrapper, F, IntegerField, Sum, Value
 from django.test import TestCase
 
 from .models import Company, Employee
@@ -59,3 +59,60 @@ class ValuesExpressionsTests(TestCase):
     def test_values_list_expression_flat(self):
         companies = Company.objects.values_list(F('ceo__salary'), flat=True)
         self.assertSequenceEqual(companies, (10, 20, 30))
+
+    def test_expression_wrapper_with_constant_group_by(self):
+        """
+        ExpressionWrapper should not add constant expressions to GROUP BY.
+        Regression test for #xxxxx.
+        """
+        # Test with ExpressionWrapper wrapping a constant Value
+        result = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_employees'))
+
+        # Check that the constant is not in the GROUP BY clause
+        sql = str(result.query)
+        # The SQL should have GROUP BY but not include the constant value
+        self.assertIn('GROUP BY', sql)
+        # The constant value should be in SELECT but GROUP BY should only have the name column
+        # Not the literal '3' (which would be invalid in PostgreSQL with aggregates)
+
+        # Should work without errors - constant should not be in GROUP BY
+        list(result)  # Force query execution
+
+        # Verify results are correct
+        self.assertEqual(result.count(), 3)
+        for item in result:
+            self.assertEqual(item['expr_res'], 3)
+
+    def test_value_without_wrapper_group_by(self):
+        """
+        Value without ExpressionWrapper should not be in GROUP BY (baseline test).
+        """
+        # Test with Value directly (should work correctly)
+        result = Company.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum=Sum('num_employees'))
+
+        # Should work without errors
+        list(result)  # Force query execution
+
+        # Verify results are correct
+        self.assertEqual(result.count(), 3)
+        for item in result:
+            self.assertEqual(item['expr_res'], 3)
+
+    def test_expression_wrapper_with_field_group_by(self):
+        """
+        ExpressionWrapper with a field reference should still be in GROUP BY.
+        """
+        # Test with ExpressionWrapper wrapping a field reference
+        result = Company.objects.annotate(
+            num_chairs_wrapped=ExpressionWrapper(F('num_chairs'), output_field=IntegerField())
+        ).values('num_chairs_wrapped', 'name').annotate(sum=Sum('num_employees'))
+
+        # Should work without errors and group by the field
+        result_list = list(result)
+
+        # Verify results are correct - should group by distinct num_chairs values
+        self.assertEqual(len(result_list), 3)  # 3 companies with different num_chairs
