@@ -819,6 +819,45 @@ class ChangeListTests(TestCase):
         pks = m._get_edited_object_pks(request, prefix='form')
         self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk), str(c.pk)]))
 
+    def test_get_edited_object_ids_with_regex_chars_in_prefix(self):
+        """
+        Regression test for regex special characters in prefix.
+        The prefix should be escaped to prevent data loss.
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        superuser = self._create_superuser('superuser')
+        self.client.force_login(superuser)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+        m = SwallowAdmin(Swallow, custom_site)
+        # Test with prefix containing regex special characters
+        prefixes_to_test = [
+            'form.test',  # dot is a regex special char
+            'form+test',  # plus is a regex special char
+            'form*test',  # asterisk is a regex special char
+            'form?test',  # question mark is a regex special char
+            'form[test]', # brackets are regex special chars
+            'form(test)', # parentheses are regex special chars
+            'form{test}', # braces are regex special chars
+            'form^test',  # caret is a regex special char
+            'form$test',  # dollar is a regex special char
+            'form|test',  # pipe is a regex special char
+            'form\\test', # backslash is a regex special char
+        ]
+        for prefix in prefixes_to_test:
+            with self.subTest(prefix=prefix):
+                data = {
+                    f'{prefix}-0-uuid': str(a.pk),
+                    f'{prefix}-1-uuid': str(b.pk),
+                    f'{prefix}-0-load': '9.0',
+                    f'{prefix}-0-speed': '9.0',
+                    f'{prefix}-1-load': '5.0',
+                    f'{prefix}-1-speed': '5.0',
+                }
+                request = self.factory.post(changelist_url, data=data)
+                pks = m._get_edited_object_pks(request, prefix=prefix)
+                self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk)]))
+
     def test_get_list_editable_queryset(self):
         a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
         Swallow.objects.create(origin='Swallow B', load=2, speed=2)
