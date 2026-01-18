@@ -2,9 +2,9 @@ import copy
 from datetime import datetime
 
 from django.forms import (
-    CharField, FileInput, MultipleChoiceField, MultiValueField, MultiWidget,
-    RadioSelect, SelectMultiple, SplitDateTimeField, SplitDateTimeWidget,
-    TextInput,
+    CharField, CheckboxInput, FileInput, MultipleChoiceField, MultiValueField,
+    MultiWidget, RadioSelect, SelectMultiple, SplitDateTimeField,
+    SplitDateTimeWidget, TextInput,
 )
 
 from .base import WidgetTest
@@ -183,3 +183,34 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_input_attrs_not_polluted(self):
+        """
+        Regression test: CheckboxInput modifies the attrs dict passed to its
+        get_context() method by adding 'checked': True. This should not affect
+        subsequent widgets in MultiWidget.
+        """
+        widget = MultiWidget(
+            widgets=[CheckboxInput(), CheckboxInput(), CheckboxInput()],
+        )
+        widget.decompress = lambda value: value if value else [None, None, None]
+
+        # Test with id attribute
+        context = widget.get_context('name', [True, False, True], attrs={'id': 'id'})
+        subwidgets = context['widget']['subwidgets']
+        self.assertEqual(len(subwidgets), 3)
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])
+
+        # Test without id attribute
+        context = widget.get_context('name', [True, False, True], attrs=None)
+        subwidgets = context['widget']['subwidgets']
+        self.assertEqual(len(subwidgets), 3)
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])

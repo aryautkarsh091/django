@@ -1103,6 +1103,28 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
             }
         )
 
+    def test_checkbox_input_attrs_not_polluted(self):
+        # Regression test for #xxxxx: CheckboxInput modifies the attrs dict
+        # passed to its get_context() method by adding 'checked': True.
+        # This should not affect subsequent widgets in SplitArrayWidget.
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=3)
+        context = widget.get_context('name', [True, False, True], attrs={'id': 'id'})
+
+        # Verify the correct checkboxes are checked
+        subwidgets = context['widget']['subwidgets']
+        self.assertEqual(len(subwidgets), 3)
+
+        # First checkbox should be checked
+        self.assertIn('checked', subwidgets[0]['attrs'])
+        self.assertTrue(subwidgets[0]['attrs']['checked'])
+
+        # Second checkbox should NOT be checked
+        self.assertNotIn('checked', subwidgets[1]['attrs'])
+
+        # Third checkbox should be checked
+        self.assertIn('checked', subwidgets[2]['attrs'])
+        self.assertTrue(subwidgets[2]['attrs']['checked'])
+
     def test_render(self):
         self.check_html(
             SplitArrayWidget(forms.TextInput(), size=2), 'array', None,
