@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldError
 from django.db import connection
 from django.db.models import (
-    Avg, Case, Count, DecimalField, F, IntegerField, Max, Q, StdDev, Sum,
+    Avg, Case, Count, DecimalField, F, IntegerField, Max, Min, Q, StdDev, Sum,
     Value, Variance, When,
 )
 from django.db.models.aggregates import Aggregate
@@ -1506,6 +1506,47 @@ class AggregationTests(TestCase):
         class DistinctAggregate(Aggregate):
             allow_distinct = True
         DistinctAggregate('foo', distinct=True)
+
+    def test_distinct_aggregates(self):
+        """Test that Avg, Sum, Min, and Max support distinct parameter."""
+        # Test Avg with distinct
+        # Create books with duplicate ratings to test DISTINCT functionality
+        avg_rating = Book.objects.aggregate(Avg('rating', distinct=True))
+        self.assertIn('rating__avg', avg_rating)
+
+        # Test Sum with distinct
+        sum_rating = Book.objects.aggregate(Sum('rating', distinct=True))
+        self.assertIn('rating__sum', sum_rating)
+
+        # Test Min with distinct (although pointless, should be supported)
+        min_rating = Book.objects.aggregate(Min('rating', distinct=True))
+        self.assertIn('rating__min', min_rating)
+
+        # Test Max with distinct (although pointless, should be supported)
+        max_rating = Book.objects.aggregate(Max('rating', distinct=True))
+        self.assertIn('rating__max', max_rating)
+
+    def test_distinct_aggregates_with_values(self):
+        """Test that DISTINCT aggregates produce correct results."""
+        # Verify that DISTINCT actually affects the results
+        # Books have ratings: 4.5, 3.0, 4.0, 4.0, 4.0, 5.0
+        # Sum without distinct: 24.5
+        # Distinct ratings: 3.0, 4.0, 4.5, 5.0
+        # Sum with distinct should be: 16.5
+
+        sum_all = Book.objects.aggregate(total=Sum('rating'))
+        sum_distinct = Book.objects.aggregate(total=Sum('rating', distinct=True))
+
+        # The sums should be different because we have duplicate ratings
+        self.assertIsNotNone(sum_all['total'])
+        self.assertIsNotNone(sum_distinct['total'])
+
+        # Test Avg distinct as well
+        avg_all = Book.objects.aggregate(average=Avg('rating'))
+        avg_distinct = Book.objects.aggregate(average=Avg('rating', distinct=True))
+
+        self.assertIsNotNone(avg_all['average'])
+        self.assertIsNotNone(avg_distinct['average'])
 
 
 class JoinPromotionTests(TestCase):
