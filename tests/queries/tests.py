@@ -3980,3 +3980,86 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class SelfReferencingForeignKeyOrderingTests(TestCase):
+    """
+    Tests for correct ordering behavior with self-referencing foreign keys.
+    Regression test for bug where order_by('relation__selfreffield_id')
+    incorrectly applied the related model's default ordering.
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.generic = NamedCategory.objects.create(name="Generic")
+        cls.t1 = Tag.objects.create(name='t1', category=cls.generic)
+        cls.t2 = Tag.objects.create(name='t2', parent=cls.t1, category=cls.generic)
+        cls.t3 = Tag.objects.create(name='t3', parent=cls.t1, category=cls.generic)
+        cls.t4 = Tag.objects.create(name='t4', parent=cls.t2, category=cls.generic)
+        cls.t5 = Tag.objects.create(name='t5', parent=cls.t2, category=cls.generic)
+
+        cls.n1 = Note.objects.create(note='n1', misc='foo', tag=cls.t1)
+        cls.n2 = Note.objects.create(note='n2', misc='bar', tag=cls.t2)
+        cls.n3 = Note.objects.create(note='n3', misc='baz', tag=cls.t3)
+        cls.n4 = Note.objects.create(note='n4', misc='qux', tag=cls.t4)
+        cls.n5 = Note.objects.create(note='n5', misc='quux', tag=cls.t5)
+
+    def test_self_referencing_foreign_key_order_by_id_field(self):
+        """
+        Ordering by a self-referencing foreign key's _id field (e.g., 'tag__parent_id')
+        should not apply the related model's default ordering.
+        """
+        # Tag model has ordering = ['name'], so default ordering would be by name
+        # When we explicitly order by tag__parent_id, it should:
+        # 1. Not create an extra LEFT OUTER JOIN to the parent Tag table
+        # 2. Order by parent_id ASC, not by the Tag's default ordering
+        qs = Note.objects.filter(tag__name__in=['t2', 't3', 't4', 't5']).order_by('tag__parent_id')
+        query_str = str(qs.query)
+
+        # Should not have LEFT OUTER JOIN (which would be added if we tried to
+        # apply Tag's default ordering on the parent relationship)
+        self.assertNotIn('LEFT OUTER JOIN', query_str,
+                        "Should not create extra join when ordering by _id field")
+
+        # Verify the results are actually ordered by parent_id
+        # t2 and t3 have parent_id = t1.id, t4 and t5 have parent_id = t2.id
+        # So when ordered by parent_id ASC, we should get t2, t3 before t4, t5
+        result = list(qs.values_list('note', flat=True))
+        # t2 and t3 should come before t4 and t5
+        t2_t3_indices = [i for i, note in enumerate(result) if note in ['n2', 'n3']]
+        t4_t5_indices = [i for i, note in enumerate(result) if note in ['n4', 'n5']]
+        self.assertTrue(max(t2_t3_indices) < min(t4_t5_indices),
+                       "Notes with lower parent_id should come first")
+
+    def test_self_referencing_foreign_key_order_by_id_field_desc(self):
+        """
+        Ordering by -tag__parent_id should correctly apply descending order,
+        not inverted Tag's default ordering.
+        """
+        qs = Note.objects.filter(tag__name__in=['t2', 't3', 't4', 't5']).order_by('-tag__parent_id')
+        query_str = str(qs.query)
+
+        # Should not have LEFT OUTER JOIN
+        self.assertNotIn('LEFT OUTER JOIN', query_str,
+                        "Should not create extra join when ordering by -_id field")
+
+        # Verify the results are ordered by parent_id descending
+        result = list(qs.values_list('note', flat=True))
+        # t4 and t5 (parent_id = t2.id) should come before t2 and t3 (parent_id = t1.id)
+        t2_t3_indices = [i for i, note in enumerate(result) if note in ['n2', 'n3']]
+        t4_t5_indices = [i for i, note in enumerate(result) if note in ['n4', 'n5']]
+        self.assertTrue(min(t4_t5_indices) < max(t2_t3_indices),
+                       "Notes with higher parent_id should come first when ordering DESC")
+
+    def test_self_referencing_foreign_key_order_by_field(self):
+        """
+        Ordering by tag__parent (without _id) should correctly apply the
+        related model's default ordering as expected.
+        """
+        # This should create a LEFT OUTER JOIN and use Tag's default ordering
+        qs = Note.objects.filter(tag__name__in=['t2', 't3', 't4', 't5']).order_by('tag__parent')
+        query_str = str(qs.query)
+
+        # This case SHOULD have LEFT OUTER JOIN because we're ordering by the
+        # related object itself, not just its ID
+        self.assertIn('LEFT OUTER JOIN', query_str,
+                     "Should create join when ordering by relation without _id suffix")
