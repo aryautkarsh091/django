@@ -1724,6 +1724,19 @@ Forces colorization of the command output if it would otherwise be disabled
 as discussed in :ref:`syntax-coloring`. For example, you may want to pipe
 colored output to another command.
 
+.. django-admin-option:: --skip-checks
+
+Skips running system checks prior to running the command. This option is
+available for all management commands that have ``requires_system_checks``
+enabled. System checks verify there are no problems with your Django project,
+but they can be slow to run, especially in large projects. In development
+environments, you may want to skip system checks to move ahead with a task
+rather than getting sidetracked fixing unrelated issues.
+
+Example usage::
+
+    django-admin migrate --skip-checks
+
 Extra niceties
 ==============
 

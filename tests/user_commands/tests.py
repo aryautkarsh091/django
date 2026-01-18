@@ -253,6 +253,18 @@ class CommandRunTests(AdminScriptTestCase):
         self.assertNoOutput(err)
         self.assertEqual(out.strip(), 'Set foo')
 
+    def test_skip_checks_cli_option(self):
+        """
+        --skip-checks can be used to skip system checks from the command line.
+        """
+        self.write_settings('settings.py', apps=['user_commands'])
+        # Test that command works with --skip-checks option
+        out, err = self.run_manage(['dance', '--skip-checks', '--verbosity=0'])
+        self.assertNoOutput(err)
+        # Test that the option is available in help
+        out, err = self.run_manage(['help', 'dance'])
+        self.assertIn('--skip-checks', out)
+
 
 class UtilsTests(SimpleTestCase):
 
