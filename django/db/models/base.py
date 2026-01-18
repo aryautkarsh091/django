@@ -399,6 +399,8 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If true, the primary key was explicitly provided at initialization.
+    pk_set_explicitly = False
 
 
 class Model(metaclass=ModelBase):
@@ -414,6 +416,19 @@ class Model(metaclass=ModelBase):
 
         # Set up the storage for instance state
         self._state = ModelState()
+
+        # Check if primary key is explicitly provided
+        pk_field = opts.pk
+        if pk_field:
+            # Check in kwargs for pk, field name, or field attname
+            if 'pk' in kwargs or pk_field.name in kwargs or pk_field.attname in kwargs:
+                self._state.pk_set_explicitly = True
+            # Check if pk is in args (it would be at the position of the pk field in concrete_fields)
+            elif args:
+                for i, field in enumerate(opts.concrete_fields):
+                    if field.primary_key and i < len(args) and args[i] is not _DEFERRED:
+                        self._state.pk_set_explicitly = True
+                        break
 
         # There is a rather weird disparity here; if kwargs, it's set, then args
         # overrides it. It should be one or the other; don't duplicate the work
@@ -851,6 +866,7 @@ class Model(metaclass=ModelBase):
         if (
             not force_insert and
             self._state.adding and
+            not self._state.pk_set_explicitly and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
         ):

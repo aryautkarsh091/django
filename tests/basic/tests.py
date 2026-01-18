@@ -139,6 +139,23 @@ class ModelInstanceCreationTests(TestCase):
         with self.assertNumQueries(1):
             PrimaryKeyWithDefault().save()
 
+    def test_save_with_explicit_pk_and_default(self):
+        # Regression test for issue where saving a model instance with an
+        # explicit pk value when the pk field has a default would incorrectly
+        # attempt an INSERT instead of UPDATE if the pk already exists.
+        obj = PrimaryKeyWithDefault()
+        obj.save()
+        original_pk = obj.uuid
+
+        # Create a new instance with the same pk (simulating fixture loading)
+        obj2 = PrimaryKeyWithDefault(uuid=original_pk)
+        # This should UPDATE, not INSERT (which would fail with IntegrityError)
+        obj2.save()
+
+        # Verify there's still only one object
+        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
+        self.assertEqual(PrimaryKeyWithDefault.objects.get().uuid, original_pk)
+
 
 class ModelTest(TestCase):
     def test_objects_attribute_is_only_available_on_the_class_itself(self):
