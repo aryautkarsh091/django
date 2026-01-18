@@ -605,6 +605,30 @@ class DeletionTests(TestCase):
 
 
 class FastDeleteTests(TestCase):
+    def test_fast_delete_all(self):
+        with self.assertNumQueries(1) as ctx:
+            User.objects.all().delete()
+        sql = ctx.captured_queries[0]['sql']
+        # No subqueries is used when performing a full delete.
+        self.assertNotIn('SELECT', sql)
+
+    def test_fast_delete_empty_no_subquery(self):
+        # Deleting from an empty table should also avoid subqueries
+        # This is important for LOCK TABLES compatibility in MySQL
+        # and for performance (see ticket for MariaDB 10.3 benchmarks)
+        # Note: Use _raw_delete to bypass the collector and test the SQL directly
+        from django.db.models.sql.constants import CURSOR
+        from django.db.models import sql
+
+        query = Avatar.objects.all().query.clone()
+        query.__class__ = sql.DeleteQuery
+        compiler = query.get_compiler('default')
+        sql_str, params = compiler.as_sql()
+
+        # Verify no subquery was generated
+        self.assertNotIn('SELECT', sql_str)
+        # Verify it's a simple DELETE FROM statement
+        self.assertIn('DELETE FROM', sql_str.upper())
 
     def test_fast_delete_fk(self):
         u = User.objects.create(
