@@ -98,6 +98,32 @@ class FilteredRelationTests(TestCase):
             [self.author1]
         )
 
+    def test_with_exclude(self):
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__iexact='poem by alice')),
+            ).exclude(book_alice__isnull=False),
+            [self.author2]
+        )
+
+    def test_with_exclude_chain(self):
+        # Test chaining exclude with filter
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__icontains='alice')),
+            ).exclude(book_alice__isnull=False).filter(name='Jane'),
+            [self.author2]
+        )
+
+    def test_with_exclude_field_lookup(self):
+        # Test exclude with a field lookup on the filtered relation
+        self.assertSequenceEqual(
+            Author.objects.annotate(
+                book_alice=FilteredRelation('book', condition=Q(book__title__icontains='alice')),
+            ).exclude(book_alice__title__icontains='poem'),
+            [self.author2]
+        )
+
     def test_with_join_and_complex_condition(self):
         self.assertSequenceEqual(
             Author.objects.annotate(

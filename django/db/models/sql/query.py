@@ -1666,6 +1666,7 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        query._filtered_relations = self._filtered_relations
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2119,15 +2120,17 @@ class Query(BaseExpression):
             t for t in self.alias_map
             if t in self._lookup_joins or t == self.base_table
         ]
-        for trimmed_paths, path in enumerate(all_paths):
-            if path.m2m:
+        for trimmed_paths, pathinfo in enumerate(all_paths):
+            if pathinfo.m2m:
                 break
             if self.alias_map[lookup_tables[trimmed_paths + 1]].join_type == LOUTER:
                 contains_louter = True
             alias = lookup_tables[trimmed_paths]
             self.unref_alias(alias)
-        # The path.join_field is a Rel, lets get the other side's field
-        join_field = path.join_field.field
+        # The pathinfo.join_field is a Rel, lets get the other side's field
+        join_field = pathinfo.join_field.field
+        # Store the last pathinfo for potential FilteredRelation handling
+        last_pathinfo = pathinfo
         # Build the filter prefix.
         paths_in_prefix = trimmed_paths
         trimmed_prefix = []
@@ -2150,6 +2153,13 @@ class Query(BaseExpression):
                 self.where_class, None, lookup_tables[trimmed_paths + 1])
             if extra_restriction:
                 self.where.add(extra_restriction, AND)
+            # If the path has a FilteredRelation, we need to add its condition
+            # to the WHERE clause since we're trimming the JOIN.
+            if last_pathinfo.filtered_relation:
+                condition = last_pathinfo.filtered_relation.condition.resolve_expression(
+                    self, allow_joins=True, reuse=None
+                )
+                self.where.add(condition, AND)
         else:
             # TODO: It might be possible to trim more joins from the start of the
             # inner query if it happens to have a longer join chain containing the
