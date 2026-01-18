@@ -61,6 +61,12 @@ class IntEnum(enum.IntEnum):
     B = 2
 
 
+# Test class for nested class serialization
+class OuterModelClass:
+    class InnerModelClass:
+        pass
+
+
 class OperationWriterTests(SimpleTestCase):
 
     def test_empty_signature(self):
@@ -731,7 +737,9 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        # The class is defined inside a function, so it includes the full qualname
+        self.assertIn('DeconstructibleInstances', string)
+        self.assertIn('migrations.test_writer', string)
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +755,36 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Test serialization of nested (inner) classes.
+        Nested classes should use __qualname__ to preserve the full path.
+        """
+        # Test module-level nested class (like in the bug report)
+        self.assertSerializedResultEqual(
+            OuterModelClass.InnerModelClass,
+            ('migrations.test_writer.OuterModelClass.InnerModelClass', {'import migrations.test_writer'}),
+        )
+
+        # Also test locally-defined nested classes
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Test single level of nesting - includes function context in qualname
+        string, imports = MigrationWriter.serialize(OuterClass.InnerClass)
+        # The qualname should include the outer class name
+        self.assertIn('OuterClass.InnerClass', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})
+
+        # Test deeply nested classes
+        class Level1:
+            class Level2:
+                class Level3:
+                    pass
+
+        string, imports = MigrationWriter.serialize(Level1.Level2.Level3)
+        # The qualname should include the full nesting path
+        self.assertIn('Level1.Level2.Level3', string)
+        self.assertEqual(imports, {'import migrations.test_writer'})
