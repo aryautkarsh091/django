@@ -59,3 +59,16 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ChildArticle(Article):
+    """Child model for multi-table inheritance with parent having expression ordering."""
+    extra_field = models.CharField(max_length=100, default='extra')
+
+
+class RelatedToArticle(models.Model):
+    """Model with FK to Article to trigger ordering resolution."""
+    article = models.ForeignKey(Article, models.CASCADE)
+
+    class Meta:
+        ordering = ('article',)

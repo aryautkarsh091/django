@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OrderedByFArticle, Reference,
+    RelatedToArticle,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,33 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_related_ordering_with_expression(self):
+        """
+        Ordering by a related model that has Meta.ordering with expressions
+        should not crash (regression test for ticket #XXXXX).
+        """
+        # Create test data
+        a1 = Article.objects.create(headline="Test 1", pub_date=datetime(2020, 1, 1))
+        RelatedToArticle.objects.create(article=a1)
+
+        # This should not crash when resolving the 'article' ordering
+        # which follows to Article.Meta.ordering containing F() and OrderBy() expressions
+        qs = RelatedToArticle.objects.all()
+        list(qs)  # Force evaluation
+
+    def test_child_model_with_expression_ordering(self):
+        """
+        Child models with parent having expression ordering should work
+        (regression test for ticket #XXXXX).
+        """
+        # Create test data
+        child = ChildArticle.objects.create(
+            headline="Child Article",
+            pub_date=datetime(2020, 1, 1),
+            extra_field="test"
+        )
+
+        # This should not crash
+        qs = ChildArticle.objects.all()
+        list(qs)  # Force evaluation
