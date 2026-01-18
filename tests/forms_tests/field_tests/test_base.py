@@ -1,3 +1,5 @@
+import copy
+
 from django.forms import ChoiceField, Field, Form, Select
 from django.test import SimpleTestCase
 
@@ -34,6 +36,48 @@ class BasicFieldsTests(SimpleTestCase):
         f.fields['field2'].choices = [('2', '2')]
         self.assertEqual(f.fields['field1'].widget.choices, [('1', '1')])
         self.assertEqual(f.fields['field2'].widget.choices, [('2', '2')])
+
+    def test_field_deepcopy_error_messages(self):
+        """
+        Test that __deepcopy__ creates independent error_messages dictionaries.
+        """
+        field = Field(error_messages={'required': 'Custom required message'})
+        field_copy = copy.deepcopy(field)
+
+        # Verify they have the same initial content
+        self.assertEqual(field.error_messages, field_copy.error_messages)
+
+        # Verify they are different objects
+        self.assertIsNot(field.error_messages, field_copy.error_messages)
+
+        # Modify the copy's error_messages
+        field_copy.error_messages['required'] = 'Modified message'
+
+        # Verify the original is unchanged
+        self.assertEqual(field.error_messages['required'], 'Custom required message')
+        self.assertEqual(field_copy.error_messages['required'], 'Modified message')
+
+    def test_field_deepcopy_error_messages_in_form(self):
+        """
+        Test that form instances have independent error_messages for fields.
+        """
+        class TestForm(Form):
+            name = Field()
+
+        form1 = TestForm()
+        form2 = TestForm()
+
+        # Verify error_messages are different objects
+        self.assertIsNot(form1.fields['name'].error_messages, form2.fields['name'].error_messages)
+
+        # Modify form1's field error message
+        form1.fields['name'].error_messages['required'] = 'Form1 custom message'
+
+        # Verify form2's error message is unchanged
+        self.assertNotEqual(
+            form1.fields['name'].error_messages['required'],
+            form2.fields['name'].error_messages['required']
+        )
 
 
 class DisabledFieldTests(SimpleTestCase):
