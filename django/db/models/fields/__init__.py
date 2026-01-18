@@ -792,6 +792,10 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        # Convert enum instances (e.g. TextChoices/IntegerChoices) to their values
+        import enum
+        if isinstance(value, enum.Enum):
+            value = value.value
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
@@ -1009,6 +1013,10 @@ class CharField(Field):
 
     def to_python(self, value):
         if isinstance(value, str) or value is None:
+            # Convert enum instances to their values
+            import enum
+            if isinstance(value, enum.Enum):
+                return value.value
             return value
         return str(value)
 
@@ -1769,6 +1777,10 @@ class IntegerField(Field):
     def to_python(self, value):
         if value is None:
             return value
+        # Convert enum instances to their values
+        import enum
+        if isinstance(value, enum.Enum):
+            value = value.value
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -2024,6 +2036,10 @@ class TextField(Field):
 
     def to_python(self, value):
         if isinstance(value, str) or value is None:
+            # Convert enum instances to their values
+            import enum
+            if isinstance(value, enum.Enum):
+                return value.value
             return value
         return str(value)
 

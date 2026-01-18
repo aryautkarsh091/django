@@ -132,6 +132,30 @@ class IntegerFieldTests(TestCase):
         instance = self.model.objects.get()
         self.assertIsInstance(instance.value, int)
 
+    def test_integerchoices_enum_instance_returns_int_value(self):
+        """
+        Test that IntegerField with IntegerChoices returns the int value,
+        not the enum instance.
+        """
+        class MyIntChoice(models.IntegerChoices):
+            FIRST = 1, "The first choice"
+            SECOND = 2, "The second choice"
+
+        # Create instance without saving - value should be int
+        p1 = self.model(value=MyIntChoice.FIRST)
+        self.assertIsInstance(p1.value, int)
+        self.assertEqual(p1.value, 1)
+
+        # Create and save instance - value should still be int
+        p2 = self.model.objects.create(value=MyIntChoice.FIRST)
+        self.assertIsInstance(p2.value, int)
+        self.assertEqual(p2.value, 1)
+
+        # Retrieve from database - value should be int
+        p3 = self.model.objects.last()
+        self.assertIsInstance(p3.value, int)
+        self.assertEqual(p3.value, 1)
+
     def test_coercing(self):
         self.model.objects.create(value='10')
         instance = self.model.objects.get(value='10')
