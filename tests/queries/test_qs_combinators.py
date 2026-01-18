@@ -228,3 +228,63 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_values_list_after_ordering_change(self):
+        """
+        Regression test for issue where calling order_by() on a union with
+        ordering, then calling values_list() breaks re-evaluation.
+
+        The issue was that cloning a combined query didn't clone the
+        combined_queries tuple, causing shared references that could lead
+        to corruption when derived querysets modified their state.
+        """
+        rn1 = ReservedName.objects.create(name='rn1', order=1)
+        rn2 = ReservedName.objects.create(name='rn2', order=2)
+        rn3 = ReservedName.objects.create(name='rn3', order=3)
+        rn4 = ReservedName.objects.create(name='rn4', order=4)
+        qs = (
+            ReservedName.objects.filter(pk__in=[rn1.pk, rn2.pk])
+            .union(ReservedName.objects.filter(pk__in=[rn3.pk, rn4.pk]))
+            .order_by('order')
+        )
+        # Evaluate first to ensure results are as expected
+        self.assertEqual(len(list(qs)), 4)
+        # Now change the select list and clear ordering
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        # This should work without error
+        pks = list(derived_qs)
+        self.assertEqual(len(pks), 4)
+        # And the original queryset should still work - this would fail with
+        # "ORDER BY position X is not in select list" before the fix
+        results = list(qs)
+        self.assertEqual(len(results), 4)
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_ordering_and_derived_queryset(self):
+        """
+        Test that creating derived querysets from an intersection queryset
+        with ordering doesn't break the original queryset.
+        """
+        qs = (
+            Number.objects.filter(num__lte=5)
+            .intersection(Number.objects.filter(num__gte=5))
+            .order_by('num')
+        )
+        list(qs)
+        qs.order_by().values_list('pk', flat=True)
+        list(qs)
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_ordering_and_derived_queryset(self):
+        """
+        Test that creating derived querysets from a difference queryset with
+        ordering doesn't break the original queryset.
+        """
+        qs = (
+            Number.objects.filter(num__lte=5)
+            .difference(Number.objects.filter(num__lte=3))
+            .order_by('num')
+        )
+        list(qs)
+        qs.order_by().values_list('pk', flat=True)
+        list(qs)
