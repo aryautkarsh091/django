@@ -87,3 +87,13 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_count_distinct_with_case(self):
+        # Test that Count with distinct and Case works correctly (no syntax error).
+        agg = Count(
+            Case(When(age__gt=50, then=F('age'))),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct ages > 50: 60 and 100
+        self.assertEqual(result['count'], 2)
