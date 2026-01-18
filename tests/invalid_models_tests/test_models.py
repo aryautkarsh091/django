@@ -917,6 +917,57 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_with_isnull_lookup(self):
+        """
+        ordering allows __isnull lookup on related fields.
+        """
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
+
+            class Meta:
+                ordering = ('parent__isnull',)
+
+        self.assertEqual(Child.check(), [])
+
+    def test_ordering_with_isnull_lookup_nested_relation(self):
+        """
+        ordering allows __isnull lookup on nested related fields.
+        """
+        class Product(models.Model):
+            parent = models.ForeignKey('self', models.CASCADE, null=True)
+
+        class Supply(models.Model):
+            product = models.ForeignKey(Product, models.CASCADE)
+
+        class Stock(models.Model):
+            supply = models.ForeignKey(Supply, models.CASCADE)
+
+            class Meta:
+                ordering = ('supply__product__parent__isnull',)
+
+        self.assertEqual(Stock.check(), [])
+
+    def test_ordering_with_exact_lookup(self):
+        """
+        ordering allows __exact and other lookups on fields.
+        """
+        class Parent(models.Model):
+            name = models.CharField(max_length=100)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__name__exact',)
+
+        # Note: While __exact lookup is allowed, it doesn't make practical
+        # sense for ordering (it's equivalent to just using the field name).
+        # This test just ensures lookups don't raise E015 errors.
+        self.assertEqual(Child.check(), [])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass
