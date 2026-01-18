@@ -387,3 +387,46 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        Test that JSONField values are properly displayed as valid JSON
+        strings (not Python dict repr) in readonly admin fields.
+        """
+        tests = [
+            # Simple dict - should use double quotes, not single quotes
+            ({"foo": "bar"}, '{"foo": "bar"}'),
+            # Nested structure
+            ({"foo": {"bar": "baz"}}, '{"foo": {"bar": "baz"}}'),
+            # List
+            ([1, 2, 3], '[1, 2, 3]'),
+            # Boolean values (lowercase in JSON)
+            ({"active": True, "deleted": False}, '{"active": true, "deleted": false}'),
+            # Null value (lowercase in JSON)
+            ({"value": None}, '{"value": null}'),
+            # Mixed types
+            ({"string": "text", "number": 42, "float": 3.14},
+             '{"string": "text", "number": 42, "float": 3.14}'),
+            # Empty dict
+            ({}, '{}'),
+            # Empty list
+            ([], '[]'),
+        ]
+
+        field = models.JSONField()
+        for value, expected in tests:
+            with self.subTest(value=value):
+                display_value = display_for_field(value, field, self.empty_value)
+                # Parse both to ensure they're valid JSON and equivalent
+                import json
+                self.assertEqual(json.loads(display_value), json.loads(expected))
+                # Also verify the display value is the expected JSON string
+                self.assertEqual(display_value, expected)
+
+    def test_json_display_for_field_none(self):
+        """
+        Test that None values in JSONField display as empty value.
+        """
+        field = models.JSONField()
+        display_value = display_for_field(None, field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
