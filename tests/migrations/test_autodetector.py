@@ -2400,3 +2400,64 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        #23938 - Tests that altering a field to a foreign key adds correct
+        dependencies for other apps.
+        """
+        # Model with a UUIDField
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model with the FK target
+        book = ModelState("otherapp", "Book", [
+            ("id", models.UUIDField(primary_key=True)),
+        ])
+        # Changed to ForeignKey
+        author_with_book_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+
+        changes = self.get_changes([author_with_uuid, book], [author_with_book_fk, book])
+        # Right number of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # Verify that the operation has the correct dependency on the other app
+        self.assertEqual(
+            changes['testapp'][0].dependencies,
+            [('otherapp', '__first__')]
+        )
+
+    def test_alter_field_to_fk_dependency_same_app(self):
+        """
+        #23938 - Tests that altering a field to a foreign key in the same app
+        also adds correct dependencies.
+        """
+        # Model with a CharField
+        author_with_string = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_name", models.CharField(max_length=200)),
+        ])
+        publisher = ModelState("testapp", "Publisher", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+        ])
+        # Changed to ForeignKey
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("publisher_name", models.ForeignKey("testapp.Publisher", models.CASCADE)),
+        ])
+
+        changes = self.get_changes([author_with_string, publisher], [author_with_fk, publisher])
+        # Right number of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="publisher_name")
