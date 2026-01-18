@@ -403,6 +403,32 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             payload1.as_bytes().endswith(b'\n\n<p>Firstname S=FCrname is a <strong>great</strong> guy.</p>')
         )
 
+    def test_non_ascii_dns_non_unicode_encoding(self):
+        """
+        Regression test for non-ASCII domain names in Message-ID with non-unicode encoding.
+        When the computer hostname contains non-ASCII characters and email encoding
+        is set to a non-unicode encoding (like iso-8859-1), the domain should be
+        converted to punycode to avoid encoding errors.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with various non-ASCII hostnames
+        for hostname, expected_punycode in [
+            ('漢字', 'xn--p8s937b'),
+            ('正宗', 'xn--jbt908a'),
+            ('münchen.de', 'xn--mnchen-3ya.de'),
+        ]:
+            with self.subTest(hostname=hostname):
+                # Create a fresh CachedDnsName instance for each test
+                cached_dns = CachedDnsName()
+                with patch.object(cached_dns, '_encode_domain', return_value=expected_punycode):
+                    with patch('django.core.mail.message.DNS_NAME', cached_dns):
+                        email = EmailMessage('subject', 'content', 'from@example.com', ['to@example.com'])
+                        email.encoding = 'iso-8859-1'
+                        message = email.message()
+                        self.assertIn(expected_punycode, message['Message-ID'])
+
     def test_attachments(self):
         """Regression test for #9367"""
         headers = {"Date": "Fri, 09 Nov 2001 01:08:47 -0000", "Message-ID": "foo"}
@@ -772,6 +798,31 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
             with self.subTest(email_address=email_address):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
+
+
+class CachedDnsNameTests(SimpleTestCase):
+    """Tests for DNS_NAME punycode encoding."""
+
+    def test_ascii_domain(self):
+        """ASCII domain names should be returned unchanged."""
+        from django.core.mail.utils import CachedDnsName
+
+        dns_name = CachedDnsName()
+        # Test ASCII domains
+        self.assertEqual(dns_name._encode_domain('example.com'), 'example.com')
+        self.assertEqual(dns_name._encode_domain('localhost'), 'localhost')
+        self.assertEqual(dns_name._encode_domain('test.example.org'), 'test.example.org')
+
+    def test_non_ascii_domain(self):
+        """Non-ASCII domain names should be converted to punycode."""
+        from django.core.mail.utils import CachedDnsName
+
+        dns_name = CachedDnsName()
+        # Test various non-ASCII domains
+        self.assertEqual(dns_name._encode_domain('漢字'), 'xn--p8s937b')
+        self.assertEqual(dns_name._encode_domain('正宗'), 'xn--jbt908a')
+        self.assertEqual(dns_name._encode_domain('münchen.de'), 'xn--mnchen-3ya.de')
+        self.assertEqual(dns_name._encode_domain('日本.jp'), 'xn--wgv71a.jp')
 
 
 @requires_tz_support
