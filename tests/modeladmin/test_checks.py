@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 
 from .models import (
     Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    ValidationTestModelWithDescriptorField,
 )
 
 
@@ -508,6 +509,31 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_field_accessible_via_instance_only(self):
+        """
+        Fields that raise AttributeError when accessed on the model class
+        but are valid model fields should not raise admin.E108.
+        This mimics the behavior of django-positions PositionField.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'order')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModelWithDescriptorField)
+
+    def test_many_to_many_field_not_in_meta(self):
+        """
+        Test that ManyToManyFields are properly detected even when hasattr
+        on the model class returns False (e.g., due to getattr raising AttributeError).
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('users',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, ValidationTestModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

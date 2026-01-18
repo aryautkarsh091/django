@@ -52,3 +52,38 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+# A descriptor that mimics the behavior of django-positions PositionField
+# It raises an exception when accessed on the model class (not instance)
+class DescriptorReturnsNone:
+    """
+    A descriptor that raises an AttributeError when accessed on the model class,
+    similar to django-positions PositionField behavior.
+    """
+    def __get__(self, instance, owner):
+        if instance is None:
+            # Accessing on the model class raises AttributeError
+            raise AttributeError("This field is only accessible via model instances")
+        return getattr(instance, self.field_name, None)
+
+    def __set__(self, instance, value):
+        setattr(instance, self.field_name, value)
+
+
+class DescriptorReturnsNoneField(models.IntegerField):
+    """
+    A custom field that uses the DescriptorReturnsNone descriptor.
+    """
+    def contribute_to_class(self, cls, name):
+        super().contribute_to_class(cls, name)
+        setattr(cls, name, DescriptorReturnsNone())
+
+
+class ValidationTestModelWithDescriptorField(models.Model):
+    """
+    Model for testing fields that raise exceptions when accessed on the model class.
+    """
+    name = models.CharField(max_length=100)
+    # This field mimics the behavior of django-positions PositionField
+    order = DescriptorReturnsNoneField()
