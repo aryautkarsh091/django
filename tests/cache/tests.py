@@ -1040,6 +1040,34 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_table(self):
+        """
+        Culling shouldn't raise an error when the cache table is nearly empty
+        after deleting expired entries. Regression test for #31469.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from django.utils import timezone
+
+        # Create a cache instance with low max entries
+        test_cache = DatabaseCache('test cache table', {
+            'MAX_ENTRIES': 5,
+            'CULL_FREQUENCY': 2,
+        })
+
+        # Add some entries
+        for i in range(10):
+            test_cache.set('key%d' % i, 'value%d' % i, timeout=1)
+
+        # Wait for entries to expire
+        time.sleep(1.1)
+
+        # Now add a new entry which will trigger culling
+        # This should not raise "NoneType object is not subscriptable"
+        test_cache.set('new_key', 'new_value', timeout=1000)
+
+        # Verify the new entry was added successfully
+        self.assertEqual(test_cache.get('new_key'), 'new_value')
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
