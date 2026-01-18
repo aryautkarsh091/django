@@ -71,6 +71,10 @@ class Collector:
         # fetching the objects into memory.
         self.fast_deletes = []
 
+        # Group fast deletes by table for combining queries with OR
+        # {model: [querysets]}
+        self.fast_deletes_by_model = {}
+
         # Tracks deletion-order dependency for databases without transactions
         # or ability to defer constraint checks. Only concrete model classes
         # should be included, as the dependencies exist only between actual
@@ -192,6 +196,8 @@ class Collector:
         """
         if self.can_fast_delete(objs):
             self.fast_deletes.append(objs)
+            model = objs.model if hasattr(objs, 'model') else type(objs)
+            self.fast_deletes_by_model.setdefault(model, []).append(objs)
             return
         new_objs = self.add(objs, source, nullable,
                             reverse_dependency=reverse_dependency)
@@ -226,6 +232,8 @@ class Collector:
                     sub_objs = self.related_objects(related, batch)
                     if self.can_fast_delete(sub_objs, from_field=field):
                         self.fast_deletes.append(sub_objs)
+                        model = sub_objs.model
+                        self.fast_deletes_by_model.setdefault(model, []).append(sub_objs)
                     else:
                         related_model = related.related_model
                         # Non-referenced fields can be deferred if no signal
@@ -256,6 +264,53 @@ class Collector:
         return related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
         )
+
+    def _combine_fast_deletes(self, querysets):
+        """
+        Combine multiple querysets for the same model into a single queryset
+        with OR conditions to reduce database roundtrips.
+
+        This optimization is particularly beneficial for:
+        1. Self-referential many-to-many relationships where deleting an object
+           requires deleting from both sides of the relationship.
+        2. Models with multiple foreign keys to the same table.
+
+        For example, given:
+            class Person(models.Model):
+                friends = models.ManyToManyField('self')
+
+        Deleting a person traditionally requires two DELETE queries:
+            DELETE FROM person_friends WHERE from_person_id = :id
+            DELETE FROM person_friends WHERE to_person_id = :id
+
+        With this optimization, they are combined into:
+            DELETE FROM person_friends WHERE from_person_id = :id OR to_person_id = :id
+        """
+        if not querysets:
+            return None
+        if len(querysets) == 1:
+            return querysets[0]
+
+        # Start with the first queryset and clone it
+        combined_qs = querysets[0]._chain()
+        model = combined_qs.model
+
+        # Create a new WHERE clause that combines all conditions with OR
+        from django.db.models.sql.where import WhereNode, OR
+
+        # Create a new WhereNode with OR connector
+        or_where = WhereNode(connector=OR)
+
+        # Add each queryset's WHERE conditions to the OR node
+        for qs in querysets:
+            if hasattr(qs, 'query') and qs.query.where:
+                # Clone the where node to avoid modifying the original
+                or_where.add(qs.query.where, OR)
+
+        # Set the combined WHERE clause on the new queryset
+        combined_qs.query.where = or_where
+
+        return combined_qs
 
     def instances_with_model(self):
         for model, instances in self.data.items():
@@ -309,10 +364,27 @@ class Collector:
                         sender=model, instance=obj, using=self.using
                     )
 
-            # fast deletes
+            # fast deletes - combine queries by model to reduce roundtrips
+            processed_models = set()
             for qs in self.fast_deletes:
-                count = qs._raw_delete(using=self.using)
-                deleted_counter[qs.model._meta.label] += count
+                model = qs.model
+                if model in processed_models:
+                    # Already processed as part of combining queries
+                    continue
+
+                # Check if we can combine multiple queries for this model
+                querysets_for_model = self.fast_deletes_by_model.get(model, [])
+                if len(querysets_for_model) > 1:
+                    # Combine multiple DELETE queries into one using OR
+                    combined_qs = self._combine_fast_deletes(querysets_for_model)
+                    count = combined_qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                    processed_models.add(model)
+                else:
+                    # Single query, execute as-is
+                    count = qs._raw_delete(using=self.using)
+                    deleted_counter[model._meta.label] += count
+                    processed_models.add(model)
 
             # update fields
             for model, instances_for_fieldvalues in self.field_updates.items():

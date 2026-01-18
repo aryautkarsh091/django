@@ -335,11 +335,13 @@ class DeletionTests(TestCase):
         batch_size = connection.ops.bulk_batch_size(['pk'], objs)
         # The related fetches are done in batches.
         batches = ceil(len(objs) / batch_size)
-        # One query for Avatar.objects.all() and then one related fast delete for
-        # each batch.
+        # One query for Avatar.objects.all() and then one combined fast delete
+        # for related User objects (all batches combined with OR).
         fetches_to_mem = 1 + batches
         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
-        queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
+        # Fast deletes for the same model are combined, so instead of `batches` queries,
+        # we have 1 combined query for User.
+        queries = fetches_to_mem - batches + 1 + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
         self.assertNumQueries(queries, Avatar.objects.all().delete)
         self.assertFalse(Avatar.objects.exists())
 
@@ -355,8 +357,13 @@ class DeletionTests(TestCase):
         # + 1 (select related `U` instances)
         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
         # + 1 (delete `s`)
-        expected_num_queries = ceil(TEST_SIZE / batch_size)
+        # With query combining optimization, multiple batches for U are combined into 1 query
+        batches_for_select = ceil(TEST_SIZE / batch_size)
+        batches_for_u = ceil(TEST_SIZE / batch_size)
+        expected_num_queries = batches_for_select
         expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
+        # Subtract the number of U batches that would have been separate queries, add 1 for combined
+        expected_num_queries = expected_num_queries - batches_for_u + 1
 
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
