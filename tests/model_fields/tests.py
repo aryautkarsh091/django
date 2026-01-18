@@ -186,6 +186,32 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
 
+    def test_override_get_FIELD_display(self):
+        """
+        Model methods that override get_FIELD_display() should be respected.
+        """
+        from .models import CustomGetFieldDisplay
+        obj = CustomGetFieldDisplay(foo_bar=1)
+        # The custom method should return "custom_display", not "foo"
+        self.assertEqual(obj.get_foo_bar_display(), "custom_display")
+
+        obj = CustomGetFieldDisplay(foo_bar=2)
+        # The custom method should return "custom_display", not "bar"
+        self.assertEqual(obj.get_foo_bar_display(), "custom_display")
+
+    def test_inherited_override_get_FIELD_display(self):
+        """
+        Inherited custom get_FIELD_display() methods should be respected.
+        """
+        from .models import InheritedCustomGetFieldDisplay
+        obj = InheritedCustomGetFieldDisplay(foo_bar=1)
+        # The inherited custom method should return "custom_display", not "foo"
+        self.assertEqual(obj.get_foo_bar_display(), "custom_display")
+
+        obj = InheritedCustomGetFieldDisplay(foo_bar=2)
+        # The inherited custom method should return "custom_display", not "bar"
+        self.assertEqual(obj.get_foo_bar_display(), "custom_display")
+
 
 class GetChoicesTests(SimpleTestCase):
 

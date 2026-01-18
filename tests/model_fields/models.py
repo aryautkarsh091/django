@@ -76,6 +76,23 @@ class Choiceful(models.Model):
     empty_choices_text = models.TextField(choices=())
 
 
+class CustomGetFieldDisplay(models.Model):
+    """
+    Model to test that custom get_FIELD_display() methods can be overridden.
+    """
+    foo_bar = models.IntegerField(choices=[(1, 'foo'), (2, 'bar')])
+
+    def get_foo_bar_display(self):
+        return "custom_display"
+
+
+class InheritedCustomGetFieldDisplay(CustomGetFieldDisplay):
+    """
+    Model to test that inherited custom get_FIELD_display() methods are respected.
+    """
+    pass
+
+
 class BigD(models.Model):
     d = models.DecimalField(max_digits=32, decimal_places=30)
 
