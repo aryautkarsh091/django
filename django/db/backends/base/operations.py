@@ -580,6 +580,12 @@ class BaseDatabaseOperations:
 
     def convert_durationfield_value(self, value, expression, connection):
         if value is not None:
+            # Oracle and PostgreSQL store intervals natively. When other
+            # databases use interval arithmetic, they may return a string
+            # representation instead of microseconds.
+            if isinstance(value, str):
+                from django.utils.dateparse import parse_duration
+                return parse_duration(value)
             return datetime.timedelta(0, 0, value)
 
     def check_expression_support(self, expression):
