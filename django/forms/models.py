@@ -43,12 +43,20 @@ def construct_instance(form, instance, fields=None, exclude=None):
                 or f.name not in cleaned_data:
             continue
         if fields is not None and f.name not in fields:
-            continue
+            # Field is not in the form's declared fields list.
+            # However, if the field is not in form.fields (meaning it was
+            # excluded or not declared), allow it to be set if it's in
+            # cleaned_data (e.g., set by the custom clean() method).
+            if f.name in form.fields:
+                # Field is in form.fields, so it should have been in the
+                # fields list. Skip it as it doesn't match the filter.
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
         if (f.has_default() and
+                f.name in form.fields and
                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
             continue
         # Defer saving file-type fields until after the other fields, so a

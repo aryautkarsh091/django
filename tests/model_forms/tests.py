@@ -2916,3 +2916,60 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverridesDefaultTests(TestCase):
+    """Tests for allowing cleaned_data to override model field defaults."""
+
+    def test_cleaned_data_overrides_default_on_excluded_field(self):
+        """
+        Test that cleaned_data can overwrite a field's default value even when
+        the field is not in the form data. This is useful when a field value
+        is derived from other fields in the clean() method.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title', 'date_published')  # 'mode' is excluded
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Derive mode based on business logic (e.g., from other fields)
+                cleaned_data['mode'] = 'de'  # Override default 'di'
+                return cleaned_data
+
+        form = PubForm({
+            'title': 'Test Article',
+            'date_published': '2024-01-01',
+        })
+        self.assertTrue(form.is_valid())
+        # Check that cleaned_data has the overridden value
+        self.assertEqual(form.cleaned_data['mode'], 'de')
+
+        # Save the form and check that the instance uses cleaned_data
+        instance = form.save(commit=False)
+        self.assertEqual(instance.mode, 'de',
+                        'cleaned_data should override the default value')
+
+    def test_cleaned_data_overrides_default_with_callable(self):
+        """
+        Test that cleaned_data can override a field default that is a callable.
+        """
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ('title',)  # 'category' is excluded
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override the default category (default is 3 from default_category())
+                cleaned_data['category'] = 1  # Games instead of Novel
+                return cleaned_data
+
+        form = PubForm({'title': 'Test Article'})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['category'], 1)
+
+        instance = form.save(commit=False)
+        self.assertEqual(instance.category, 1,
+                        'cleaned_data should override the callable default value')
