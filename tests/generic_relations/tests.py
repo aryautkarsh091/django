@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from .models import (
     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    ProxyRelatedModel, Rock, TaggedItem, UUIDPKModel, UUIDTaggedItem,
+    ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,57 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class TestUUIDPrimaryKeySupport(TestCase):
+    """Test that prefetch_related works with models using UUID primary keys."""
+
+    def test_prefetch_related_with_uuid_pk(self):
+        """
+        Test that prefetch_related correctly handles GenericForeignKey when
+        the related model uses a UUID primary key.
+        """
+        # Create a model instance with UUID primary key
+        obj = UUIDPKModel.objects.create(name="Test Object")
+
+        # Create a tagged item pointing to the UUID model
+        tag = UUIDTaggedItem.objects.create(
+            tag="test-tag",
+            content_object=obj
+        )
+
+        # Prefetch the content_object - this should work correctly
+        # Force evaluation of the queryset
+        tags = list(UUIDTaggedItem.objects.prefetch_related('content_object'))
+
+        # Access the prefetched content_object
+        # Before the fix, this would return None
+        with self.assertNumQueries(0):
+            retrieved_obj = tags[0].content_object
+            self.assertIsNotNone(retrieved_obj)
+            self.assertEqual(retrieved_obj.id, obj.id)
+            self.assertEqual(retrieved_obj.name, "Test Object")
+
+    def test_prefetch_related_multiple_uuid_objects(self):
+        """
+        Test that prefetch_related correctly handles multiple objects with
+        UUID primary keys.
+        """
+        # Create multiple model instances with UUID primary keys
+        obj1 = UUIDPKModel.objects.create(name="Object 1")
+        obj2 = UUIDPKModel.objects.create(name="Object 2")
+        obj3 = UUIDPKModel.objects.create(name="Object 3")
+
+        # Create tagged items for each
+        tag1 = UUIDTaggedItem.objects.create(tag="tag1", content_object=obj1)
+        tag2 = UUIDTaggedItem.objects.create(tag="tag2", content_object=obj2)
+        tag3 = UUIDTaggedItem.objects.create(tag="tag3", content_object=obj3)
+
+        # Prefetch all content objects
+        tags = list(UUIDTaggedItem.objects.prefetch_related('content_object'))
+
+        # Verify all content objects are correctly prefetched
+        with self.assertNumQueries(0):
+            self.assertEqual(tags[0].content_object.name, "Object 1")
+            self.assertEqual(tags[1].content_object.name, "Object 2")
+            self.assertEqual(tags[2].content_object.name, "Object 3")
