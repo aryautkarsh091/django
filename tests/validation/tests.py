@@ -5,8 +5,8 @@ from django.utils.functional import lazy
 
 from . import ValidationAssertions
 from .models import (
-    Article, Author, GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest,
-    ModelToValidate,
+    Article, ArticleWithArchive, Author, FavoriteArticle,
+    GenericIPAddressTestModel, GenericIPAddrUnpackUniqueTest, ModelToValidate,
 )
 
 
@@ -74,6 +74,28 @@ class BaseModelValidationTests(ValidationAssertions, TestCase):
         self.assertFailsValidation(mtv.full_clean, ['name'], exclude=exclude)
         self.assertEqual(len(exclude), 1)
         self.assertEqual(exclude[0], 'number')
+
+    def test_foreignkey_validation_with_custom_manager(self):
+        """
+        ForeignKey validation should use the base manager instead of the
+        default manager. This ensures validation succeeds even when the
+        default manager filters out some objects.
+        """
+        # Create an archived article that is filtered out by the default manager
+        archived_article = ArticleWithArchive.objects.create(
+            title='Archived Article',
+            archived=True
+        )
+
+        # Verify the default manager filters it out
+        self.assertEqual(ArticleWithArchive.objects.count(), 0)
+        # But the base manager includes it
+        self.assertEqual(ArticleWithArchive._base_manager.count(), 1)
+
+        # ForeignKey validation should succeed because it uses _base_manager
+        fav = FavoriteArticle(article=archived_article)
+        # This should not raise a ValidationError
+        self.assertIsNone(fav.full_clean())
 
 
 class ArticleForm(forms.ModelForm):
