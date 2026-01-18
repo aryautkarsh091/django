@@ -126,3 +126,14 @@ class Base(models.Model):
 
 class RelToBase(models.Model):
     base = models.ForeignKey(Base, models.DO_NOTHING)
+
+
+class Origin(models.Model):
+    pass
+
+
+class TextRef(models.Model):
+    origin = models.ForeignKey(Origin, models.CASCADE)
+    # This large text field is used to test that deletion doesn't fetch
+    # fields that aren't needed (optimization for #29137)
+    large_text = models.TextField()

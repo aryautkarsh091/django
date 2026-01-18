@@ -220,8 +220,27 @@ class Collector:
                     sub_objs = self.related_objects(related, batch)
                     if self.can_fast_delete(sub_objs, from_field=field):
                         self.fast_deletes.append(sub_objs)
-                    elif sub_objs:
-                        field.remote_field.on_delete(self, field, sub_objs, self.using)
+                    else:
+                        # Determine if the queryset has any objects without fetching
+                        # all fields. This is important for avoiding issues with
+                        # potentially corrupted data in fields that aren't needed
+                        # for deletion (e.g. large TextFields with invalid encoding).
+                        model = related.related_model
+                        # Build a list of only the fields needed for deletion:
+                        # - Primary key (for identification)
+                        # - Foreign keys (for cascading and setting operations)
+                        # - Parent pointers (for model inheritance)
+                        field_names = {model._meta.pk.name}
+                        for ptr in model._meta.parents.values():
+                            if ptr:
+                                field_names.add(ptr.name)
+                        for f in model._meta.fields:
+                            if f.is_relation and f.related_model:
+                                field_names.add(f.attname)
+                        # Only fetch the required fields
+                        sub_objs = sub_objs.only(*field_names)
+                        if sub_objs:
+                            field.remote_field.on_delete(self, field, sub_objs, self.using)
             for field in model._meta.private_fields:
                 if hasattr(field, 'bulk_related_objects'):
                     # It's something like generic foreign key.

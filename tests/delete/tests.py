@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 
 from .models import (
     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
+    M2MTo, MRNull, Origin, Parent, R, RChild, S, T, TextRef, User, create_a,
+    get_default_r,
 )
 
 
@@ -531,3 +532,48 @@ class FastDeleteTests(TestCase):
                 User.objects.filter(avatar__desc='missing').delete(),
                 (0, {'delete.User': 0})
             )
+
+    def test_only_referenced_fields_selected(self):
+        """
+        #29137 - Deletion should only SELECT fields that are referenced by
+        the deletion logic (e.g. primary keys, foreign keys, parent pointers),
+        not all fields. This prevents issues with large text fields that might
+        contain corrupt data.
+        """
+        o = Origin.objects.create()
+        # Create related object with a large text field
+        t = TextRef.objects.create(origin=o, large_text='x' * 1000)
+
+        # Add a pre_delete signal handler to prevent fast delete
+        # This ensures the SELECT query is executed
+        deletion_handler_called = []
+
+        def on_delete(sender, instance, **kwargs):
+            deletion_handler_called.append(instance.pk)
+
+        models.signals.pre_delete.connect(on_delete, sender=TextRef)
+
+        try:
+            # Capture the SQL queries to verify only necessary fields are selected
+            with self.assertNumQueries(3) as ctx:
+                # Expected queries:
+                # 1. SELECT textref.id, textref.origin_id (only required fields, not large_text)
+                # 2. DELETE FROM textref WHERE id IN (...)
+                # 3. DELETE FROM origin WHERE id IN (...)
+                o.delete()
+
+            # Verify the SELECT query for TextRef doesn't include 'large_text' field
+            queries = [q['sql'] for q in ctx.captured_queries]
+            textref_select = [q for q in queries if 'SELECT' in q and 'textref' in q.lower()]
+
+            self.assertTrue(textref_select, "Should have a SELECT query for TextRef")
+            # The query should select id and origin_id but not large_text
+            query = textref_select[0]
+            # Check that we're not selecting all fields (indicated by *)
+            # or specifically the large_text field
+            self.assertNotIn('*', query)
+            self.assertNotIn('large_text', query.lower())
+            # Verify we do select the necessary fields
+            self.assertIn('textref', query.lower())
+        finally:
+            models.signals.pre_delete.disconnect(on_delete, sender=TextRef)
