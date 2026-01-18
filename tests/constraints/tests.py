@@ -79,6 +79,101 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_with_or_and_sql_generation(self):
+        """
+        Test that CheckConstraint with OR and AND operators generates
+        SQL without fully qualified table names (for SQLite/Oracle compatibility).
+        """
+        # Create a test model class dynamically
+        class TestConstraintModel(models.Model):
+            field_1 = models.IntegerField(blank=True, null=True)
+            flag = models.BooleanField(blank=False, null=False)
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=models.Q(flag__exact=True, field_1__isnull=False) |
+                              models.Q(flag__exact=False),
+                        name='field_1_has_value_if_flag_set'
+                    ),
+                ]
+
+        # Get the constraint
+        constraint = TestConstraintModel._meta.constraints[0]
+
+        # Generate SQL for the constraint
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        # Create a schema editor without using the context manager
+        schema_editor = DatabaseSchemaEditor(connection)
+        check_sql = constraint._get_check_sql(TestConstraintModel, schema_editor)
+
+        # The generated SQL should NOT contain fully qualified table names
+        # It should not contain patterns like "table_name"."field_name"
+        # Check for both quoted and unquoted versions
+        table_name = TestConstraintModel._meta.db_table
+        self.assertNotIn(f'"{table_name}"."field_1"', check_sql)
+        self.assertNotIn(f'"{table_name}"."flag"', check_sql)
+        # On SQLite, simple column references should be used
+        self.assertIn('"field_1"', check_sql)
+        self.assertIn('"flag"', check_sql)
+
+    def test_check_constraint_nested_q_objects(self):
+        """
+        Test that CheckConstraint with nested Q objects (AND inside OR, OR inside AND)
+        generates SQL without fully qualified table names.
+        """
+        # Test case 1: AND inside OR - Q(A, B) | Q(C)
+        class TestModel1(models.Model):
+            field_a = models.IntegerField(null=True)
+            field_b = models.IntegerField(null=True)
+            field_c = models.IntegerField(null=True)
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=models.Q(field_a__isnull=False, field_b__gt=5) |
+                              models.Q(field_c__lt=10),
+                        name='nested_and_in_or'
+                    ),
+                ]
+
+        constraint1 = TestModel1._meta.constraints[0]
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+        schema_editor = DatabaseSchemaEditor(connection)
+        check_sql1 = constraint1._get_check_sql(TestModel1, schema_editor)
+
+        # Should not have fully qualified table names
+        table_name1 = TestModel1._meta.db_table
+        self.assertNotIn(f'"{table_name1}".', check_sql1)
+
+        # Test case 2: OR inside AND - (Q(A) | Q(B)) & Q(C)
+        class TestModel2(models.Model):
+            field_a = models.IntegerField(null=True)
+            field_b = models.IntegerField(null=True)
+            field_c = models.IntegerField(null=True)
+
+            class Meta:
+                app_label = 'constraints'
+                constraints = [
+                    models.CheckConstraint(
+                        check=(models.Q(field_a__gt=0) | models.Q(field_b__gt=0)) &
+                              models.Q(field_c__isnull=False),
+                        name='nested_or_in_and'
+                    ),
+                ]
+
+        constraint2 = TestModel2._meta.constraints[0]
+        check_sql2 = constraint2._get_check_sql(TestModel2, schema_editor)
+
+        # Should not have fully qualified table names
+        table_name2 = TestModel2._meta.db_table
+        self.assertNotIn(f'"{table_name2}".', check_sql2)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
