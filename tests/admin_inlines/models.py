@@ -268,3 +268,13 @@ class Profile(models.Model):
     collection = models.ForeignKey(ProfileCollection, models.SET_NULL, blank=True, null=True)
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
+
+
+# Models for testing ManyToMany inline permissions
+class Photo(models.Model):
+    name = models.CharField(max_length=100)
+
+
+class Report(models.Model):
+    name = models.CharField(max_length=100)
+    photos = models.ManyToManyField(Photo)

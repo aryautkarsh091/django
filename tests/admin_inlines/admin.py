@@ -7,9 +7,10 @@ from .models import (
     Consigliere, EditablePKBook, ExtraTerrestrial, Fashionista, Holder,
     Holder2, Holder3, Holder4, Inner, Inner2, Inner3, Inner4Stacked,
     Inner4Tabular, NonAutoPKBook, NonAutoPKBookChild, Novel,
-    NovelReadonlyChapter, ParentModelWithCustomPk, Poll, Profile,
-    ProfileCollection, Question, ReadOnlyInline, ShoppingWeakness, Sighting,
-    SomeChildModel, SomeParentModel, SottoCapo, Title, TitleCollection,
+    NovelReadonlyChapter, ParentModelWithCustomPk, Photo, Poll, Profile,
+    ProfileCollection, Question, ReadOnlyInline, Report, ShoppingWeakness,
+    Sighting, SomeChildModel, SomeParentModel, SottoCapo, Title,
+    TitleCollection,
 )
 
 site = admin.AdminSite(name="admin")
@@ -257,3 +258,17 @@ site.register(BinaryTree, inlines=[BinaryTreeAdmin])
 site.register(ExtraTerrestrial, inlines=[SightingInline])
 site.register(SomeParentModel, inlines=[SomeChildModelInline])
 site.register([Question, Inner4Stacked, Inner4Tabular])
+
+
+# Models for testing ManyToMany inline permissions
+class ReportPhotoInline(admin.TabularInline):
+    model = Report.photos.through
+    show_change_link = True
+
+
+class ReportAdmin(admin.ModelAdmin):
+    inlines = [ReportPhotoInline]
+
+
+site.register(Report, ReportAdmin)
+site.register(Photo)

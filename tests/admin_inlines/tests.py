@@ -6,13 +6,13 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from .admin import InnerInline, site as admin_site
+from .admin import InnerInline, ReportPhotoInline, site as admin_site
 from .models import (
     Author, BinaryTree, Book, Chapter, Child, ChildModel1, ChildModel2,
     Fashionista, FootNote, Holder, Holder2, Holder3, Holder4, Inner, Inner2,
     Inner3, Inner4Stacked, Inner4Tabular, Novel, OutfitItem, Parent,
-    ParentModelWithCustomPk, Person, Poll, Profile, ProfileCollection,
-    Question, Sighting, SomeChildModel, SomeParentModel, Teacher,
+    ParentModelWithCustomPk, Person, Photo, Poll, Profile, ProfileCollection,
+    Question, Report, Sighting, SomeChildModel, SomeParentModel, Teacher,
 )
 
 INLINE_CHANGELINK_HTML = 'class="inlinechangelink">Change</a>'
@@ -977,3 +977,147 @@ class SeleniumTests(AdminSeleniumTestCase):
             self.wait_until_visible(field_name)
             hide_links[hide_index].click()
             self.wait_until_invisible(field_name)
+
+
+@override_settings(ROOT_URLCONF='admin_inlines.urls')
+class TestManyToManyInlinePermissions(TestCase):
+    """
+    Test for bug: Admin inlines for auto-created ManyToManyFields are editable
+    if the user only has the view permission.
+
+    References: https://code.djangoproject.com/ticket/8060
+    """
+    factory = RequestFactory()
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            username='super', email='super@example.com', password='secret'
+        )
+        # Create a user with only view permission on Photo
+        cls.view_only_user = User.objects.create_user(
+            username='viewonly', email='view@example.com', password='secret',
+            is_staff=True  # Must be staff to access admin
+        )
+        # Grant view and change permission on Report (so they can access the change form)
+        content_type_report = ContentType.objects.get_for_model(Report)
+        permission_view_report = Permission.objects.get(
+            content_type=content_type_report, codename='view_report'
+        )
+        permission_change_report = Permission.objects.get(
+            content_type=content_type_report, codename='change_report'
+        )
+        cls.view_only_user.user_permissions.add(permission_view_report, permission_change_report)
+
+        # Grant only view permission on Photo (not add/change/delete)
+        content_type_photo = ContentType.objects.get_for_model(Photo)
+        permission_view_photo = Permission.objects.get(
+            content_type=content_type_photo, codename='view_photo'
+        )
+        cls.view_only_user.user_permissions.add(permission_view_photo)
+
+        # Create test data
+        cls.photo1 = Photo.objects.create(name='Photo 1')
+        cls.photo2 = Photo.objects.create(name='Photo 2')
+        cls.report = Report.objects.create(name='Test Report')
+        cls.report.photos.add(cls.photo1)
+
+    def test_auto_created_many_to_many_inline_permission_checks(self):
+        """
+        Test that InlineModelAdmin.has_add/change/delete_permission correctly
+        returns False for auto-created ManyToMany through models when the user
+        only has view permission on the target model.
+        """
+        request = self.factory.get('/')
+        request.user = self.view_only_user
+
+        # Get the inline instance
+        inline = ReportPhotoInline(Report, admin_site)
+
+        # The inline model should be auto-created
+        self.assertTrue(inline.opts.auto_created)
+
+        # User should have view permission
+        self.assertTrue(inline.has_view_permission(request, self.report))
+
+        # But should NOT have add, change, or delete permissions
+        # since they only have view permission on Photo
+        self.assertFalse(inline.has_add_permission(request, self.report))
+        self.assertFalse(inline.has_change_permission(request, self.report))
+        self.assertFalse(inline.has_delete_permission(request, self.report))
+
+    def test_view_only_user_cannot_edit_many_to_many_inline(self):
+        """
+        Test that a user with only view permission on the related model
+        cannot add or remove items in the ManyToMany inline.
+        """
+        self.client.force_login(self.view_only_user)
+
+        # Access the change form
+        url = reverse('admin:admin_inlines_report_change', args=(self.report.pk,))
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset has max_num=0 (no new forms allowed)
+        inline_formset = response.context['inline_admin_formsets'][0]
+        self.assertFalse(inline_formset.has_add_permission)
+        self.assertFalse(inline_formset.has_change_permission)
+        self.assertFalse(inline_formset.has_delete_permission)
+
+        # Verify the formset doesn't allow adding new items
+        self.assertEqual(inline_formset.formset.max_num, 0)
+
+    def test_user_with_change_permission_can_edit_many_to_many_inline(self):
+        """
+        Test that a user with change permission on the related model
+        CAN add, change, and remove items in the ManyToMany inline.
+        """
+        # Create a user with change permission on Photo
+        change_user = User.objects.create_user(
+            username='changeuser', email='change@example.com', password='secret',
+            is_staff=True
+        )
+        content_type_report = ContentType.objects.get_for_model(Report)
+        permission_view_report = Permission.objects.get(
+            content_type=content_type_report, codename='view_report'
+        )
+        permission_change_report = Permission.objects.get(
+            content_type=content_type_report, codename='change_report'
+        )
+        change_user.user_permissions.add(permission_view_report, permission_change_report)
+
+        # Grant change permission on Photo
+        content_type_photo = ContentType.objects.get_for_model(Photo)
+        permission_change_photo = Permission.objects.get(
+            content_type=content_type_photo, codename='change_photo'
+        )
+        change_user.user_permissions.add(permission_change_photo)
+
+        # Test with request
+        request = self.factory.get('/')
+        request.user = change_user
+
+        inline = ReportPhotoInline(Report, admin_site)
+
+        # User should have all permissions
+        self.assertTrue(inline.has_view_permission(request, self.report))
+        self.assertTrue(inline.has_add_permission(request, self.report))
+        self.assertTrue(inline.has_change_permission(request, self.report))
+        self.assertTrue(inline.has_delete_permission(request, self.report))
+
+        # Test via the actual change form
+        self.client.force_login(change_user)
+        url = reverse('admin:admin_inlines_report_change', args=(self.report.pk,))
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+
+        # Check that the inline formset allows editing
+        inline_formset = response.context['inline_admin_formsets'][0]
+        self.assertTrue(inline_formset.has_add_permission)
+        self.assertTrue(inline_formset.has_change_permission)
+        self.assertTrue(inline_formset.has_delete_permission)
+
+        # Verify the formset allows adding new items (max_num should not be 0)
+        self.assertNotEqual(inline_formset.formset.max_num, 0)
