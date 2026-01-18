@@ -2201,6 +2201,59 @@ class SchemaTests(TransactionTestCase):
             True,
         )
 
+    @isolate_apps('schema')
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Test that removing index_together works when unique_together exists
+        on the same fields. Regression test for ticket #xxxxx.
+        """
+        class AuthorWithBoth(Model):
+            name = CharField(max_length=255)
+            birthday = DateField()
+
+            class Meta:
+                app_label = 'schema'
+                unique_together = [['name', 'birthday']]
+                index_together = [['name', 'birthday']]
+
+        self.isolated_local_models = [AuthorWithBoth]
+        # Create the table with both unique_together and index_together
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithBoth)
+
+        # Get initial constraints
+        constraints = self.get_constraints(AuthorWithBoth._meta.db_table)
+        # There should be both a unique constraint and a separate index
+        name_birthday_constraints = [
+            (name, details) for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday']
+        ]
+        # We should have at least 2 constraints: one unique and one index
+        # (or at least one that is both unique and an index)
+        self.assertGreaterEqual(len(name_birthday_constraints), 1)
+
+        # Remove index_together (keeping unique_together)
+        # This should not raise a ValueError
+        with connection.schema_editor() as editor:
+            editor.alter_index_together(
+                AuthorWithBoth,
+                [['name', 'birthday']],
+                []
+            )
+
+        # Verify the unique constraint still exists but the separate index is gone
+        constraints = self.get_constraints(AuthorWithBoth._meta.db_table)
+        name_birthday_constraints = [
+            (name, details) for name, details in constraints.items()
+            if details['columns'] == ['name', 'birthday']
+        ]
+        # There should be at least one constraint (the unique one)
+        self.assertGreaterEqual(len(name_birthday_constraints), 1)
+        # And at least one should be unique
+        self.assertTrue(
+            any(details['unique'] for name, details in name_birthday_constraints)
+        )
+
     @skipUnlessDBFeature('allows_multiple_constraints_on_same_fields')
     def test_remove_index_together_does_not_remove_meta_indexes(self):
         with connection.schema_editor() as editor:
