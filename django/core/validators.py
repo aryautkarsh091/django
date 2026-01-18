@@ -92,9 +92,17 @@ class URLValidator(RegexValidator):
     )
     host_re = '(' + hostname_re + domain_re + tld_re + '|localhost)'
 
+    # User and password patterns for URLs
+    # According to RFC 1738, the characters ':', '@', and '/' must be percent-encoded
+    # in the user and password fields.
+    # Allowed characters: unreserved (ALPHA / DIGIT / "-" / "." / "_" / "~")
+    # and percent-encoded sequences (%XX)
+    user_re = r'[a-z' + ul + r'0-9\-\._~%!$&\'()*+,;=]+'
+    password_re = r'[a-z' + ul + r'0-9\-\._~%!$&\'()*+,;=:]*'
+
     regex = _lazy_re_compile(
         r'^(?:[a-z0-9\.\-\+]*)://'  # scheme is validated separately
-        r'(?:\S+(?::\S*)?@)?'  # user:pass authentication
+        r'(?:' + user_re + r'(?::' + password_re + r')?@)?'  # user:pass authentication
         r'(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')'
         r'(?::\d{2,5})?'  # port
         r'(?:[/?#][^\s]*)?'  # resource path
