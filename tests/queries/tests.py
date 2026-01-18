@@ -23,11 +23,12 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
-    Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
-    Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
-    ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
+    ModelB, ModelC, ModelD, ModelWithBooleanField, MyObject, NamedCategory,
+    Node, Note, NullableName, Number, ObjectA, ObjectB, ObjectC,
+    OneToOneCategory, Order, OrderItem, Page, Paragraph, Person, Plaything,
+    PointerA, Program, ProxyCategory, ProxyObjectA, ProxyObjectB, Ranking,
+    Related, RelatedIndividual, RelatedModelWithFilterableField, RelatedObject,
+    Report, ReportComment, ReservedName, Responsibility, School,
     SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
     StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
     Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
@@ -3974,3 +3975,75 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class FilterableAttributeTests(TestCase):
+    """
+    Test that filtering with a model instance that has a 'filterable' attribute
+    doesn't raise NotSupportedError. Regression test for ticket #31753.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.model_with_field = ModelWithBooleanField.objects.create(
+            filterable=False, name="test"
+        )
+        cls.related_obj = RelatedModelWithFilterableField.objects.create(
+            model_ref=cls.model_with_field, value="test_value"
+        )
+
+    def test_filter_with_filterable_false_attribute(self):
+        """
+        Filtering with a model instance that has a filterable=False field
+        should work correctly.
+        """
+        # This should not raise NotSupportedError
+        qs = RelatedModelWithFilterableField.objects.filter(
+            model_ref=self.model_with_field
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related_obj)
+
+    def test_filter_with_filterable_true_attribute(self):
+        """
+        Filtering with a model instance that has a filterable=True field
+        should also work correctly.
+        """
+        model_with_true = ModelWithBooleanField.objects.create(
+            filterable=True, name="test_true"
+        )
+        related_obj2 = RelatedModelWithFilterableField.objects.create(
+            model_ref=model_with_true, value="test_value2"
+        )
+
+        # This should not raise NotSupportedError
+        qs = RelatedModelWithFilterableField.objects.filter(model_ref=model_with_true)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), related_obj2)
+
+    def test_filter_by_value_and_model_instance(self):
+        """
+        Combining value filtering with model instance filtering should work.
+        """
+        # This should not raise NotSupportedError
+        qs = RelatedModelWithFilterableField.objects.filter(
+            value="test_value", model_ref=self.model_with_field
+        )
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs.first(), self.related_obj)
+
+    def test_window_expression_still_raises_error(self):
+        """
+        Window expressions should still raise NotSupportedError
+        when used in the filter clause.
+        """
+        from django.db import NotSupportedError
+        from django.db.models import F, Window
+        from django.db.models.functions import RowNumber
+
+        with self.assertRaises(NotSupportedError):
+            list(
+                RelatedModelWithFilterableField.objects.filter(
+                    value=Window(expression=RowNumber())
+                )
+            )
