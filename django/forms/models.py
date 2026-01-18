@@ -44,7 +44,7 @@ def construct_instance(form, instance, fields=None, exclude=None):
             continue
         if fields is not None and f.name not in fields:
             continue
-        if exclude and f.name in exclude:
+        if exclude is not None and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
@@ -83,9 +83,9 @@ def model_to_dict(instance, fields=None, exclude=None):
     for f in chain(opts.concrete_fields, opts.private_fields, opts.many_to_many):
         if not getattr(f, 'editable', False):
             continue
-        if fields and f.name not in fields:
+        if fields is not None and f.name not in fields:
             continue
-        if exclude and f.name in exclude:
+        if exclude is not None and f.name in exclude:
             continue
         data[f.name] = f.value_from_object(instance)
     return data
@@ -150,7 +150,7 @@ def fields_for_model(model, fields=None, exclude=None, widgets=None,
             continue
         if fields is not None and f.name not in fields:
             continue
-        if exclude and f.name in exclude:
+        if exclude is not None and f.name in exclude:
             continue
 
         kwargs = {}
@@ -431,9 +431,9 @@ class BaseModelForm(BaseForm):
         for f in chain(opts.many_to_many, opts.private_fields):
             if not hasattr(f, 'save_form_data'):
                 continue
-            if fields and f.name not in fields:
+            if fields is not None and f.name not in fields:
                 continue
-            if exclude and f.name in exclude:
+            if exclude is not None and f.name in exclude:
                 continue
             if f.name in cleaned_data:
                 f.save_form_data(self.instance, cleaned_data[f.name])
