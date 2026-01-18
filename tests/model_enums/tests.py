@@ -4,6 +4,7 @@ import ipaddress
 import uuid
 
 from django.db import models
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
@@ -257,3 +258,99 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class ChoicesTemplateTests(SimpleTestCase):
+    """Tests for using Choices in Django templates."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine()
+        super().setUpClass()
+
+    def test_textchoices_in_template(self):
+        """Test that TextChoices can be used in template comparisons."""
+        context = Context({
+            'YearInSchool': YearInSchool,
+            'year': YearInSchool.FRESHMAN,
+        })
+
+        # Test direct comparison with enum member
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.FRESHMAN %}freshman{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'freshman')
+
+        # Test comparison that should fail
+        template = self.engine.from_string(
+            '{% if year == YearInSchool.SENIOR %}senior{% else %}not senior{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'not senior')
+
+    def test_integerchoices_in_template(self):
+        """Test that IntegerChoices can be used in template comparisons."""
+        context = Context({
+            'Suit': Suit,
+            'suit': Suit.DIAMOND,
+        })
+
+        # Test direct comparison with enum member
+        template = self.engine.from_string(
+            '{% if suit == Suit.DIAMOND %}diamond{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'diamond')
+
+        # Test accessing enum members
+        template = self.engine.from_string(
+            '{{ Suit.HEART.value }}'
+        )
+        self.assertEqual(template.render(context), '3')
+
+    def test_choices_not_called(self):
+        """Test that Choices classes are not called in templates."""
+        context = Context({
+            'YearInSchool': YearInSchool,
+        })
+
+        # Accessing the class itself should not try to call it
+        template = self.engine.from_string(
+            '{{ YearInSchool.FRESHMAN.value }}'
+        )
+        self.assertEqual(template.render(context), 'FR')
+
+        # Test accessing label
+        template = self.engine.from_string(
+            '{{ YearInSchool.SOPHOMORE.label }}'
+        )
+        self.assertEqual(template.render(context), 'Sophomore')
+
+    def test_choices_attribute_access(self):
+        """Test that we can access Choices class attributes in templates."""
+        context = Context({
+            'Suit': Suit,
+        })
+
+        # Test accessing choices property
+        template = self.engine.from_string(
+            '{% for value, label in Suit.choices %}{{ label }}{% if not forloop.last %},{% endif %}{% endfor %}'
+        )
+        self.assertEqual(template.render(context), 'Diamond,Spade,Heart,Club')
+
+        # Test accessing values property
+        template = self.engine.from_string(
+            '{% for val in Suit.values %}{{ val }}{% endfor %}'
+        )
+        self.assertEqual(template.render(context), '1234')
+
+    def test_custom_choices_in_template(self):
+        """Test that custom Choices subclasses work in templates."""
+        context = Context({
+            'Constants': Constants,
+            'pi': Constants.PI,
+        })
+
+        # Test comparison
+        template = self.engine.from_string(
+            '{% if pi == Constants.PI %}pi{% endif %}'
+        )
+        self.assertEqual(template.render(context), 'pi')
