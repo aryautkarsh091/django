@@ -190,11 +190,19 @@ class LoaderTests(TestCase):
             )
 
     def test_load_empty_dir(self):
-        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
+        """
+        An app with migrations in a namespace package (directory without
+        __init__.py) is still considered migrated if it has valid migrations.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_namespace_package"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
+                "App with migration in namespace package should be migrated."
+            )
+            self.assertIn(
+                ("migrations", "0001_initial"), loader.disk_migrations,
+                "Migration in namespace package should be loaded."
             )
 
     @override_settings(
