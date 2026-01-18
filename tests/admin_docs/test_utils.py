@@ -44,6 +44,33 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_with_first_line_content(self):
+        """Test that docstrings with text on first line are trimmed correctly."""
+        # Standard Python docstring format with text on first line
+        docstring = """test tests something.
+
+        More details here.
+        """
+        expected = "test tests something.\n\nMore details here."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+        # Single line docstring
+        single_line = """Single line docstring."""
+        self.assertEqual(trim_docstring(single_line), "Single line docstring.")
+
+        # Docstring with first line and indented content
+        multi_line = """First line summary.
+
+        Second paragraph with details.
+        And more details.
+        """
+        expected_multi = (
+            "First line summary.\n\n"
+            "Second paragraph with details.\n"
+            "And more details."
+        )
+        self.assertEqual(trim_docstring(multi_line), expected_multi)
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
