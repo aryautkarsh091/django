@@ -688,6 +688,53 @@ class ModelAdminTests(TestCase):
         finally:
             self.site.unregister(Band)
 
+    def test_formfield_overrides_widget_for_manytomany(self):
+        """
+        The widget parameter in formfield_for_manytomany() should override
+        any default widget selection based on autocomplete_fields, raw_id_fields,
+        or filter_vertical/filter_horizontal.
+        """
+        from django.forms.widgets import CheckboxSelectMultiple, SelectMultiple
+
+        class NameAdmin(ModelAdmin):
+            search_fields = ['name']
+
+        class SongAdmin(ModelAdmin):
+            autocomplete_fields = ['featuring']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == 'featuring':
+                    kwargs['widget'] = CheckboxSelectMultiple
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        self.site.register(Band, NameAdmin)
+        try:
+            model_admin = SongAdmin(Song, self.site)
+            form = model_admin.get_form(request)()
+            # The custom widget should be used instead of AutocompleteSelectMultiple
+            # The widget is wrapped in RelatedFieldWidgetWrapper, so we need to check .widget
+            self.assertIsInstance(form.fields['featuring'].widget.widget, CheckboxSelectMultiple)
+        finally:
+            self.site.unregister(Band)
+
+    def test_formfield_overrides_widget_for_foreignkey(self):
+        """
+        The widget parameter in formfield_for_foreignkey() should override
+        any default widget selection.
+        """
+        from django.forms.widgets import RadioSelect
+
+        class SongAdmin(ModelAdmin):
+            def formfield_for_foreignkey(self, db_field, request, **kwargs):
+                if db_field.name == 'band':
+                    kwargs['widget'] = RadioSelect
+                return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+        model_admin = SongAdmin(Song, self.site)
+        form = model_admin.get_form(request)()
+        # The custom widget should be used
+        self.assertIsInstance(form.fields['band'].widget.widget, RadioSelect)
+
     def test_get_deleted_objects(self):
         mock_request = MockRequest()
         mock_request.user = User.objects.create_superuser(username='bob', email='bob@test.com', password='test')
