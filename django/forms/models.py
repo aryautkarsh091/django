@@ -1185,7 +1185,16 @@ class ModelChoiceField(ChoiceField):
                  required=True, widget=None, label=None, initial=None,
                  help_text='', to_field_name=None, limit_choices_to=None,
                  **kwargs):
-        if required and (initial is not None):
+        # Check if the widget is RadioSelect or CheckboxSelectMultiple
+        from django.forms.widgets import RadioSelect, CheckboxSelectMultiple
+        if widget is not None:
+            # widget could be a class or an instance
+            widget_class = widget if isinstance(widget, type) else type(widget)
+            is_radio_or_checkbox = issubclass(widget_class, (RadioSelect, CheckboxSelectMultiple))
+        else:
+            is_radio_or_checkbox = False
+
+        if required and (initial is not None or is_radio_or_checkbox):
             self.empty_label = None
         else:
             self.empty_label = empty_label

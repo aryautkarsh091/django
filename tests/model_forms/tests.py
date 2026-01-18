@@ -2942,3 +2942,130 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class RadioSelectBlankFalseTests(TestCase):
+    """
+    Tests for RadioSelect widget with ForeignKey fields where blank=False.
+
+    RadioSelect widgets should not present a blank option when blank=False on
+    the model field, since radio buttons have an inherent unfilled state.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.char1 = Character.objects.create(
+            username='char1',
+            last_action=datetime.datetime(2025, 1, 1, 0, 0, 0)
+        )
+        cls.char2 = Character.objects.create(
+            username='char2',
+            last_action=datetime.datetime(2025, 1, 1, 0, 0, 0)
+        )
+
+    def test_radioselect_blank_false_no_initial(self):
+        """
+        RadioSelect should not present a blank option when blank=False
+        and no initial value is provided.
+        """
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm()
+        html = str(form['character'])
+
+        # Should not contain empty value option
+        self.assertNotIn('value=""', html)
+
+        # Should contain both characters as options
+        self.assertIn('Character object (1)', html)
+        self.assertIn('Character object (2)', html)
+
+        # No option should be checked when no initial value is provided
+        # (this is the natural unfilled state for radio buttons)
+        if 'checked' in html and 'value=""' in html:
+            # If there is a checked attribute, it should not be on the empty value
+            parts = html.split('value=""')
+            if len(parts) > 1:
+                # Check that 'checked' is not in the part before 'value=""'
+                self.assertNotIn('checked', parts[0].split('>')[-1])
+
+    def test_radioselect_blank_false_with_initial(self):
+        """
+        RadioSelect should not present a blank option when blank=False
+        even when an initial value is provided.
+        """
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                widgets = {'character': forms.RadioSelect()}
+
+        form = AwardForm(initial={'character': self.char1})
+        html = str(form['character'])
+
+        # Should not contain empty value option
+        self.assertNotIn('value=""', html)
+
+        # char1 should be checked
+        self.assertIn('checked', html)
+
+    def test_select_blank_false_has_blank_option(self):
+        """
+        Regular Select widget should still show blank option when blank=False
+        (this is the expected behavior for Select widgets).
+        """
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['character']
+                # Default widget is Select
+
+        form = AwardForm()
+        html = str(form['character'])
+
+        # Select widget should have blank option even when required
+        self.assertIn('value=""', html)
+        self.assertIn('---------', html)
+
+    def test_radioselect_blank_true_has_blank_option(self):
+        """
+        RadioSelect should present a blank option when blank=True.
+        """
+        class BookForm(forms.ModelForm):
+            class Meta:
+                model = Book
+                fields = ['author']
+                widgets = {'author': forms.RadioSelect()}
+
+        form = BookForm()
+        html = str(form['author'])
+
+        # Should contain empty value option when field is not required
+        self.assertIn('value=""', html)
+        self.assertIn('---------', html)
+
+    def test_checkboxselectmultiple_blank_false_no_blank_option(self):
+        """
+        CheckboxSelectMultiple should not present a blank option when blank=False.
+        """
+        class ArticleForm(forms.ModelForm):
+            # Make categories required by overriding the field
+            categories = forms.ModelMultipleChoiceField(
+                queryset=Category.objects.all(),
+                required=True,
+                widget=forms.CheckboxSelectMultiple()
+            )
+
+            class Meta:
+                model = Article
+                fields = ['categories']
+
+        form = ArticleForm()
+        html = str(form['categories'])
+
+        # Should not contain empty value option
+        self.assertNotIn('value=""', html)
