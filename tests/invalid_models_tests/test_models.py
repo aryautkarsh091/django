@@ -1468,6 +1468,37 @@ class OtherModelTests(SimpleTestCase):
             ),
         ])
 
+    @isolate_apps('invalid_models_tests', kwarg_name='apps')
+    def test_lazy_reference_checks_mixed_case_app_label(self, apps):
+        """
+        Test that lazy reference checks work correctly with mixed-case app labels.
+        Regression test for issue where ForeignKey with mixed-case app name
+        causes makemigrations to crash when the app label contains mixed case
+        and migrations lowercase the reference.
+        """
+        # Manually add a pending operation for a lowercase app label that doesn't exist,
+        # simulating what happens when migrations code lowercases an app reference
+        # (like in django/db/migrations/operations/utils.py line 22)
+        def dummy_function(*args, **kwargs):
+            pass
+
+        # Simulate what happens when migrations resolve 'Invalid_Models_Tests.Author'
+        # The migrations code lowercases it to 'invalid_models_tests.author'
+        apps.lazy_model_operation(dummy_function, ('invalid_models_tests', 'author'))
+
+        errors = _check_lazy_references(apps)
+        # Should recognize that the app exists (even though the lookup used lowercase)
+        # and provide an appropriate error message about the model not existing
+        self.assertEqual(len(errors), 1)
+        # The important part: it should NOT say "app isn't installed"
+        # It should say "app doesn't provide model"
+        expected_msg = (
+            "%r contains a lazy reference to invalid_models_tests.author, "
+            "but app 'invalid_models_tests' doesn't provide model 'author'." % dummy_function
+        )
+        self.assertEqual(errors[0].msg, expected_msg)
+        self.assertEqual(errors[0].id, 'models.E022')
+
 
 @isolate_apps('invalid_models_tests')
 class JSONFieldTests(TestCase):

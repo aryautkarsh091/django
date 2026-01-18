@@ -131,7 +131,17 @@ def _check_lazy_references(apps, ignore=None):
             apps.get_app_config(model_key[0])
             model_error = "app '%s' doesn't provide model '%s'" % model_key
         except LookupError:
-            model_error = "app '%s' isn't installed" % model_key[0]
+            # The model_key[0] might be lowercased, so we need to do a
+            # case-insensitive lookup to check if the app exists with a
+            # different case.
+            for app_config in apps.get_app_configs():
+                if app_config.label.lower() == model_key[0].lower():
+                    model_error = "app '%s' doesn't provide model '%s'" % (
+                        app_config.label, model_key[1]
+                    )
+                    break
+            else:
+                model_error = "app '%s' isn't installed" % model_key[0]
         return model_error
 
     # Here are several functions which return CheckMessage instances for the

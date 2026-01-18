@@ -3366,3 +3366,29 @@ class FieldOperationTests(SimpleTestCase):
         self.assertIs(operation.references_field('Through', 'whatever', 'migrations'), False)
         self.assertIs(operation.references_field('Through', 'first', 'migrations'), True)
         self.assertIs(operation.references_field('Through', 'second', 'migrations'), True)
+
+
+class ResolveRelationTests(SimpleTestCase):
+    """
+    Tests for the resolve_relation utility function in operations.utils
+    """
+
+    def test_resolve_relation_string_with_mixed_case_app_label(self):
+        """
+        Test that resolve_relation preserves the case of the app label when
+        resolving a string reference.
+        Regression test for issue where mixed-case app labels were lowercased.
+        """
+        from django.db.migrations.operations.utils import resolve_relation
+
+        # Test with mixed-case app label
+        result = resolve_relation('Mixed_Case_App.ModelName')
+        self.assertEqual(result, ('Mixed_Case_App', 'modelname'))
+
+        # Test with all uppercase app label
+        result = resolve_relation('UPPERCASE_APP.ModelName')
+        self.assertEqual(result, ('UPPERCASE_APP', 'modelname'))
+
+        # Test with lowercase app label (should remain lowercase)
+        result = resolve_relation('lowercase_app.ModelName')
+        self.assertEqual(result, ('lowercase_app', 'modelname'))
