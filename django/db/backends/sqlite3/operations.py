@@ -269,6 +269,8 @@ class DatabaseOperations(BaseDatabaseOperations):
             converters.append(self.convert_datefield_value)
         elif internal_type == 'TimeField':
             converters.append(self.convert_timefield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type == 'DecimalField':
             converters.append(self.get_decimalfield_converter(expression))
         elif internal_type == 'UUIDField':
@@ -296,6 +298,22 @@ class DatabaseOperations(BaseDatabaseOperations):
             if not isinstance(value, datetime.time):
                 value = parse_time(value)
         return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # SQLite returns duration values as either:
+            # 1. An integer representing microseconds (for stored values)
+            # 2. A string representing a duration (for computed/annotated values)
+            # 3. A datetime.timedelta object (already converted)
+            if isinstance(value, datetime.timedelta):
+                return value
+            elif isinstance(value, int):
+                return datetime.timedelta(microseconds=value)
+            else:
+                # Parse duration string returned by django_format_dtdelta
+                # The format is like "1 day, 0:00:00" or "0:00:00"
+                from django.utils.dateparse import parse_duration
+                return parse_duration(value)
 
     def get_decimalfield_converter(self, expression):
         # SQLite stores only 15 significant digits. Digits coming from

@@ -1,3 +1,4 @@
+import datetime
 import uuid
 
 from django.conf import settings
@@ -296,6 +297,8 @@ class DatabaseOperations(BaseDatabaseOperations):
         elif internal_type == 'DateTimeField':
             if settings.USE_TZ:
                 converters.append(self.convert_datetimefield_value)
+        elif internal_type == 'DurationField':
+            converters.append(self.convert_durationfield_value)
         elif internal_type == 'UUIDField':
             converters.append(self.convert_uuidfield_value)
         return converters
@@ -308,6 +311,21 @@ class DatabaseOperations(BaseDatabaseOperations):
     def convert_datetimefield_value(self, value, expression, connection):
         if value is not None:
             value = timezone.make_aware(value, self.connection.timezone)
+        return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if value is not None:
+            # MySQL returns duration values from arithmetic operations as
+            # either integers (microseconds) or datetime.timedelta objects
+            if isinstance(value, int):
+                return datetime.timedelta(microseconds=value)
+            # If already a timedelta, return as-is
+            # MySQL might also return Decimal for some operations
+            elif not isinstance(value, datetime.timedelta):
+                # Handle Decimal or other numeric types
+                import decimal
+                if isinstance(value, decimal.Decimal):
+                    return datetime.timedelta(microseconds=int(value))
         return value
 
     def convert_uuidfield_value(self, value, expression, connection):

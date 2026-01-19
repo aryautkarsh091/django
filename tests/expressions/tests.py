@@ -1468,6 +1468,25 @@ class FTimeDeltaTests(TestCase):
         ))
         self.assertIsNone(queryset.first().shifted)
 
+    def test_duration_with_expression_annotation(self):
+        """
+        Test that duration-only expressions (DurationField + timedelta) work correctly.
+        This is a regression test for #XXXXX where SQLite and MySQL failed to convert
+        the result of duration arithmetic operations properly.
+        """
+        delta = datetime.timedelta(days=1)
+        # Annotate with a duration-only expression (DurationField + timedelta)
+        queryset = Experiment.objects.annotate(
+            extended_time=F('estimated_time') + delta
+        )
+        results = list(queryset)
+        # Verify the annotation worked and we got timedelta objects
+        for exp in results:
+            self.assertIsInstance(exp.extended_time, datetime.timedelta)
+            # The extended_time should be estimated_time + 1 day
+            expected = exp.estimated_time + delta
+            self.assertEqual(exp.extended_time, expected)
+
     @skipUnlessDBFeature('supports_temporal_subtraction')
     def test_date_subtraction(self):
         queryset = Experiment.objects.annotate(
