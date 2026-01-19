@@ -186,6 +186,27 @@ class GetFieldDisplayTests(SimpleTestCase):
         self.assertIsNone(WhizIterEmpty(c=None).c)         # Blank value
         self.assertEqual(WhizIterEmpty(c='').c, '')        # Empty value
 
+    def test_overridden_get_FIELD_display(self):
+        """
+        Custom get_FIELD_display() methods should not be overridden by field
+        contribution.
+        """
+        from .models import WhizWithOverriddenDisplay
+        obj = WhizWithOverriddenDisplay(c=1)
+        # Should return the custom implementation, not the default field display
+        self.assertEqual(obj.get_c_display(), "Custom display")
+
+    def test_overridden_get_next_previous_by_FIELD(self):
+        """
+        Custom get_next_by_FIELD() and get_previous_by_FIELD() methods should
+        not be overridden by field contribution.
+        """
+        from .models import DateFieldWithOverriddenMethods
+        obj = DateFieldWithOverriddenMethods()
+        # Should return the custom implementations, not the default field methods
+        self.assertEqual(obj.get_next_by_published(), "Custom next")
+        self.assertEqual(obj.get_previous_by_published(), "Custom previous")
+
 
 class GetChoicesTests(SimpleTestCase):
 

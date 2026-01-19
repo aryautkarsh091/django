@@ -68,6 +68,28 @@ class WhizIterEmpty(models.Model):
     c = models.CharField(choices=iter(()), blank=True, max_length=1)
 
 
+class WhizWithOverriddenDisplay(models.Model):
+    """Test model with overridden get_FIELD_display method."""
+    c = models.IntegerField(choices=Whiz.CHOICES, null=True)
+
+    def get_c_display(self):
+        # Custom implementation that should not be overridden
+        return "Custom display"
+
+
+class DateFieldWithOverriddenMethods(models.Model):
+    """Test model with overridden get_next/previous_by_FIELD methods."""
+    published = models.DateField()
+
+    def get_next_by_published(self, **kwargs):
+        # Custom implementation that should not be overridden
+        return "Custom next"
+
+    def get_previous_by_published(self, **kwargs):
+        # Custom implementation that should not be overridden
+        return "Custom previous"
+
+
 class Choiceful(models.Model):
     no_choices = models.IntegerField(null=True)
     empty_choices = models.IntegerField(choices=(), null=True)
