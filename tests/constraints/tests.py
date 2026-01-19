@@ -3,7 +3,7 @@ from django.db import IntegrityError, connection, models
 from django.db.models.constraints import BaseConstraint
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
 
-from .models import Product
+from .models import ChildModel, Product
 
 
 def get_constraints(table):
@@ -78,6 +78,66 @@ class CheckConstraintTests(TestCase):
         constraints = get_constraints(Product._meta.db_table)
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
+
+    @skipUnlessDBFeature('supports_table_check_constraints')
+    def test_database_constraint_with_or_and_expressions(self):
+        """
+        Test that CheckConstraints with OR and AND operators generate correct SQL
+        without table-qualified field names.
+        """
+        # Valid: flag is True and field_1 is not null
+        ChildModel.objects.create(flag=True, field_1=10)
+        # Valid: flag is False
+        ChildModel.objects.create(flag=False, field_1=None)
+        ChildModel.objects.create(flag=False, field_1=20)
+        # Invalid: flag is True but field_1 is null
+        with self.assertRaises(IntegrityError):
+            ChildModel.objects.create(flag=True, field_1=None)
+
+    def test_check_constraint_sql_with_or_and_expressions(self):
+        """
+        Test that the generated SQL for CheckConstraints with OR and AND operators
+        doesn't include table-qualified field names.
+        """
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        constraint = ChildModel._meta.constraints[0]
+        # Create a schema editor without entering a transaction
+        editor = DatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(ChildModel, editor)
+        # The SQL should not contain table-qualified names like "table_name"."field_name"
+        # It should only contain unqualified field names
+        self.assertNotIn(ChildModel._meta.db_table, sql)
+        # Should contain the field names without table prefix
+        self.assertIn('"flag"', sql)
+        self.assertIn('"field_1"', sql)
+
+    def test_check_constraint_sql_deeply_nested_q(self):
+        """
+        Test that deeply nested Q objects don't produce table-qualified names.
+        """
+        from django.db import connection
+        from django.db.backends.sqlite3.schema import DatabaseSchemaEditor
+
+        # Create a more complex constraint with deeply nested Q objects
+        complex_check = models.Q(
+            models.Q(flag__exact=True, field_1__isnull=False) |
+            models.Q(
+                models.Q(flag__exact=False, field_1__gte=0) |
+                models.Q(flag__exact=False, field_1__isnull=True)
+            )
+        )
+        constraint = models.CheckConstraint(check=complex_check, name='complex_check')
+
+        editor = DatabaseSchemaEditor(connection)
+        sql = constraint._get_check_sql(ChildModel, editor)
+
+        # Verify no table-qualified names
+        self.assertNotIn(ChildModel._meta.db_table, sql)
+        # Verify fields are present without table prefix
+        self.assertIn('"flag"', sql)
+        self.assertIn('"field_1"', sql)
 
 
 class UniqueConstraintTests(TestCase):
