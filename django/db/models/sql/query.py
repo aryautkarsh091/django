@@ -1666,6 +1666,12 @@ class Query(BaseExpression):
             filter_expr = (filter_lhs, OuterRef(filter_rhs.name))
         # Generate the inner query.
         query = Query(self.model)
+        # Copy the filtered relations, but reset their paths since this is a
+        # new query with different aliases.
+        for key, filtered_relation in self._filtered_relations.items():
+            cloned_filtered_relation = filtered_relation.clone()
+            cloned_filtered_relation.path = []
+            query._filtered_relations[key] = cloned_filtered_relation
         query.add_filter(filter_expr)
         query.clear_ordering(True)
         # Try to have as simple as possible subquery -> trim leading joins from
@@ -2160,7 +2166,18 @@ class Query(BaseExpression):
         # But the first entry in the query's FROM clause must not be a JOIN.
         for table in self.alias_map:
             if self.alias_refcount[table] > 0:
-                self.alias_map[table] = BaseTable(self.alias_map[table].table_name, table)
+                # Don't convert a Join to a BaseTable if it has a filtered_relation.
+                # The filtered_relation contains the filter condition that must be
+                # preserved in the JOIN's ON clause.
+                if getattr(self.alias_map[table], 'filtered_relation', None):
+                    # If the first table is a FilteredRelation join, we need to ensure
+                    # its parent table is also in the query as a BaseTable.
+                    parent_alias = self.alias_map[table].parent_alias
+                    if parent_alias and parent_alias not in [t for t in self.alias_map if self.alias_refcount.get(t, 0) > 0]:
+                        # Add reference to the parent table
+                        self.ref_alias(parent_alias)
+                else:
+                    self.alias_map[table] = BaseTable(self.alias_map[table].table_name, table)
                 break
         self.set_select([f.get_col(select_alias) for f in select_fields])
         return trimmed_prefix, contains_louter
