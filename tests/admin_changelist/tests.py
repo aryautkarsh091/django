@@ -819,6 +819,59 @@ class ChangeListTests(TestCase):
         pks = m._get_edited_object_pks(request, prefix='form')
         self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk), str(c.pk)]))
 
+    def test_get_edited_object_pks_with_regex_special_chars_in_prefix(self):
+        """
+        Regression test for data loss when using regex special characters in
+        formset prefix. The prefix should be escaped to prevent regex
+        interpretation of special characters like '.', '+', '*', etc.
+        """
+        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
+        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
+        c = Swallow.objects.create(origin='Swallow C', load=5, speed=5)
+        m = SwallowAdmin(Swallow, custom_site)
+        changelist_url = reverse('admin:admin_changelist_swallow_changelist')
+
+        # Test various regex special characters in prefix
+        test_prefixes = [
+            'form.test',  # dot (matches any character without escaping)
+            'form+test',  # plus (one or more without escaping)
+            'form*test',  # asterisk (zero or more without escaping)
+            'form?test',  # question mark (zero or one without escaping)
+            'form[test',  # square bracket (character class without escaping)
+            'form(test',  # parenthesis (group without escaping)
+            'form{test',  # curly brace (quantifier without escaping)
+            'form|test',  # pipe (alternation without escaping)
+            'form^test',  # caret (start anchor without escaping)
+            'form$test',  # dollar (end anchor without escaping)
+            'form\\test',  # backslash (escape character without escaping)
+        ]
+
+        for prefix in test_prefixes:
+            with self.subTest(prefix=prefix):
+                data = {
+                    f'{prefix}-TOTAL_FORMS': '3',
+                    f'{prefix}-INITIAL_FORMS': '3',
+                    f'{prefix}-MIN_NUM_FORMS': '0',
+                    f'{prefix}-MAX_NUM_FORMS': '1000',
+                    f'{prefix}-0-uuid': str(a.pk),
+                    f'{prefix}-1-uuid': str(b.pk),
+                    f'{prefix}-2-uuid': str(c.pk),
+                    f'{prefix}-0-load': '9.0',
+                    f'{prefix}-0-speed': '9.0',
+                    f'{prefix}-1-load': '5.0',
+                    f'{prefix}-1-speed': '5.0',
+                    f'{prefix}-2-load': '5.0',
+                    f'{prefix}-2-speed': '4.0',
+                    '_save': 'Save',
+                }
+                request = self.factory.post(changelist_url, data=data)
+                pks = m._get_edited_object_pks(request, prefix=prefix)
+                self.assertEqual(
+                    sorted(pks),
+                    sorted([str(a.pk), str(b.pk), str(c.pk)]),
+                    f'Failed to extract PKs with prefix containing special character: {prefix}'
+                )
+
     def test_get_list_editable_queryset(self):
         a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
         Swallow.objects.create(origin='Swallow B', load=2, speed=2)
