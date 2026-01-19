@@ -118,3 +118,32 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test trim_docstring with standard Python docstring format.
+        The first line should not affect the indentation calculation.
+        """
+        # Standard Python docstring with text on first line
+        docstring = '''test tests something.
+
+        More details here.
+        '''
+        result = trim_docstring(docstring)
+        expected = 'test tests something.\n\nMore details here.'
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_parse_rst_first_line_not_empty(self):
+        """
+        Test that parse_rst works correctly with docstrings that have
+        text on the first line.
+        """
+        docstring = '''test tests something.
+
+        More details about `test`.
+        '''
+        trimmed = trim_docstring(docstring)
+        # This should not raise a docutils error
+        output = parse_rst(trimmed, 'view')
+        self.assertIn('test tests something', output)
+        self.assertIn('More details about', output)
