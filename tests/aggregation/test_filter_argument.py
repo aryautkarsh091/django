@@ -87,3 +87,32 @@ class FilteredAggregateTests(TestCase):
             older_friends_count__gte=2,
         )
         self.assertEqual(qs.get(pk__in=qs.values('pk')), self.a1)
+
+    def test_distinct_count_with_case(self):
+        """
+        Test that Count with distinct=True and a Case expression produces
+        valid SQL with proper spacing between DISTINCT and CASE keywords.
+        """
+        # This test should not raise a database error
+        agg = Count(
+            Case(When(age__gte=40, then='pk')),
+            distinct=True,
+        )
+        result = Author.objects.aggregate(count=agg)
+        # Should count distinct primary keys where age >= 40
+        self.assertEqual(result['count'], 3)  # a1(40), a2(60), a3(100)
+
+    def test_distinct_count_with_case_in_annotate(self):
+        """
+        Test that Count with distinct=True and Case works in annotate() as well.
+        """
+        qs = Author.objects.annotate(
+            high_age_friends=Count(
+                Case(When(friends__age__gte=60, then='friends__id')),
+                distinct=True,
+            )
+        ).order_by('pk')
+        # a1 has friends a2(60) and a3(100), so 2 friends with age >= 60
+        # a2 has friends a1(40) and a7(25), so 0 friends with age >= 60
+        # a3 has no friends, so 0 friends with age >= 60
+        self.assertEqual(list(qs.values_list('high_age_friends', flat=True)), [2, 0, 0])
