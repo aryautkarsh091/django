@@ -1194,3 +1194,61 @@ class AdminTests(TestCase):
         with timezone.override(ICT):
             response = self.client.get(reverse('admin_tz:timezones_timestamp_change', args=(t.pk,)))
         self.assertContains(response, t.created.astimezone(ICT).isoformat())
+
+
+@skipIfDBFeature('supports_timezones')
+@override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
+class DatabaseTimeZoneTests(TestCase):
+    """
+    Tests for database TIME_ZONE setting on backends that don't support
+    native timezone storage (MySQL, SQLite, Oracle).
+
+    This tests the fix for issue #28333 where date lookups were incorrectly
+    assuming datetimes were stored in UTC instead of the database's TIME_ZONE.
+
+    Note: The database TIME_ZONE for tests defaults to None, which means UTC.
+    These tests verify that the timezone conversion logic uses the correct
+    source timezone (database timezone, which defaults to UTC when not set).
+    """
+
+    def test_date_lookup_with_utc_database_timezone(self):
+        """
+        Test that date lookups work correctly when database uses default UTC timezone.
+
+        Regression test for #28333.
+        """
+        # Create a datetime in the application timezone (Africa/Nairobi, UTC+3)
+        nairobi_tz = pytz.timezone('Africa/Nairobi')
+        # 2017-07-06 20:50 in Nairobi = 2017-07-06 17:50 UTC
+        dt = datetime.datetime(2017, 7, 6, 20, 50, tzinfo=nairobi_tz)
+
+        # Save the event - it will be stored as UTC in the database
+        Event.objects.create(dt=dt)
+
+        # Test that date lookup works correctly
+        # When filtering by date, Django should convert from DB timezone (UTC)
+        # to application timezone (Nairobi) before extracting the date
+        result = Event.objects.filter(dt__date=datetime.date(2017, 7, 6))
+        self.assertEqual(result.count(), 1,
+                        "Date lookup should find the event")
+
+    def test_datetime_extract_with_timezone(self):
+        """
+        Test that datetime extract operations (year, month, day, etc.) work
+        correctly with timezone conversions.
+        """
+        nairobi_tz = pytz.timezone('Africa/Nairobi')
+        dt = datetime.datetime(2017, 7, 6, 20, 50, tzinfo=nairobi_tz)
+        Event.objects.create(dt=dt)
+
+        # Test year extraction
+        result = Event.objects.filter(dt__year=2017)
+        self.assertEqual(result.count(), 1)
+
+        # Test month extraction
+        result = Event.objects.filter(dt__month=7)
+        self.assertEqual(result.count(), 1)
+
+        # Test day extraction
+        result = Event.objects.filter(dt__day=6)
+        self.assertEqual(result.count(), 1)

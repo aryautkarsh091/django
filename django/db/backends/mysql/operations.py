@@ -70,7 +70,11 @@ class DatabaseOperations(BaseDatabaseOperations):
 
     def _convert_field_to_tz(self, field_name, tzname):
         if settings.USE_TZ:
-            field_name = "CONVERT_TZ(%s, 'UTC', '%s')" % (field_name, tzname)
+            # When USE_TZ is True, datetimes are stored in the database timezone
+            # (connection.timezone), not necessarily UTC. Convert from the database
+            # timezone to the target timezone for lookups.
+            from_tz = self.connection.timezone_name
+            field_name = "CONVERT_TZ(%s, '%s', '%s')" % (field_name, from_tz, tzname)
         return field_name
 
     def datetime_cast_date_sql(self, field_name, tzname):
