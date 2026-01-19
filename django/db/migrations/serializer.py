@@ -120,9 +120,22 @@ class EnumSerializer(BaseSerializer):
     def serialize(self):
         enum_class = self.value.__class__
         module = enum_class.__module__
-        v_string, v_imports = serializer_factory(self.value.value).serialize()
-        imports = {'import %s' % module, *v_imports}
-        return "%s.%s(%s)" % (module, enum_class.__name__, v_string), imports
+        # For Flag/IntFlag, use value-based serialization (e.g., Flag(1)) to support
+        # composite flags where multiple values are combined (e.g., Flag.A | Flag.B).
+        # Composite flags have names like "A|B" which cannot be accessed via bracket
+        # notation.
+        #
+        # For regular Enum (including IntEnum), use name-based serialization
+        # (e.g., Enum['NAME']) to support mutable values. This is essential for enums
+        # with translatable values using gettext_lazy(), where the value may change
+        # based on the active language, but the name remains constant.
+        if isinstance(self.value, enum.Flag):
+            v_string, v_imports = serializer_factory(self.value.value).serialize()
+            imports = {'import %s' % module, *v_imports}
+            return "%s.%s(%s)" % (module, enum_class.__name__, v_string), imports
+        else:
+            imports = {'import %s' % module}
+            return "%s.%s[%r]" % (module, enum_class.__name__, self.value.name), imports
 
 
 class FloatSerializer(BaseSimpleSerializer):
