@@ -399,6 +399,9 @@ class ModelState:
     # on the actual save.
     adding = True
     fields_cache = ModelStateFieldsCacheDescriptor()
+    # If true, the pk field value was explicitly provided by the user
+    # (via args or kwargs) rather than being generated from a default.
+    pk_explicitly_set = False
 
 
 class Model(metaclass=ModelBase):
@@ -433,6 +436,9 @@ class Model(metaclass=ModelBase):
                 if val is _DEFERRED:
                     continue
                 _setattr(self, field.attname, val)
+                # Track if pk was explicitly set
+                if field.primary_key:
+                    self._state.pk_explicitly_set = True
         else:
             # Slower, kwargs-ready version.
             fields_iter = iter(opts.fields)
@@ -441,6 +447,9 @@ class Model(metaclass=ModelBase):
                     continue
                 _setattr(self, field.attname, val)
                 kwargs.pop(field.name, None)
+                # Track if pk was explicitly set
+                if field.primary_key:
+                    self._state.pk_explicitly_set = True
 
         # Now we're left with the unprocessed fields that *must* come from
         # keywords, or default.
@@ -450,6 +459,8 @@ class Model(metaclass=ModelBase):
             # Virtual field
             if field.attname not in kwargs and field.column is None:
                 continue
+            # Track whether the value came from kwargs (explicit) or default
+            from_default = False
             if kwargs:
                 if isinstance(field.remote_field, ForeignObjectRel):
                     try:
@@ -462,6 +473,7 @@ class Model(metaclass=ModelBase):
                             val = kwargs.pop(field.attname)
                         except KeyError:
                             val = field.get_default()
+                            from_default = True
                 else:
                     try:
                         val = kwargs.pop(field.attname)
@@ -471,8 +483,14 @@ class Model(metaclass=ModelBase):
                         # get_default() to be evaluated, and then not used.
                         # Refs #12057.
                         val = field.get_default()
+                        from_default = True
             else:
                 val = field.get_default()
+                from_default = True
+
+            # Track if pk was explicitly set (not from default)
+            if field.primary_key and not from_default:
+                self._state.pk_explicitly_set = True
 
             if is_related_object:
                 # If we are passed a related instance, set it using the
@@ -850,6 +868,7 @@ class Model(metaclass=ModelBase):
         # Skip an UPDATE when adding an instance and primary key has a default.
         if (
             not force_insert and
+            not self._state.pk_explicitly_set and
             self._state.adding and
             self._meta.pk.default and
             self._meta.pk.default is not NOT_PROVIDED
