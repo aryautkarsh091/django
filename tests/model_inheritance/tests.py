@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -203,6 +203,118 @@ class ModelInheritanceTests(TestCase):
             attr = ClassAttr()
 
         self.assertEqual(A.attr.called, (A, 'attr'))
+
+    def test_reset_pk_for_child_model(self):
+        """
+        Test that resetting primary key to None in a child model creates a new
+        object rather than overwriting the existing one.
+
+        When a child model in multi-table inheritance has its primary key set
+        to None and is saved, it should create a new object, not update the
+        existing object.
+
+        Regression test for issue where setting child pk to None would still
+        update the parent table instead of inserting a new row.
+        """
+        # Create the first Derived object with name='original'
+        derived1 = Derived.objects.create(name='original')
+        original_pk = derived1.pk
+
+        # Reset pk to None and change name to 'new'
+        derived1.pk = None
+        derived1.name = 'new'
+        derived1.save()
+
+        # derived1 should now have a new pk
+        self.assertIsNotNone(derived1.pk)
+        self.assertNotEqual(derived1.pk, original_pk)
+
+        # The original object should still exist with name='original'
+        original_item = Item.objects.get(pk=original_pk)
+        self.assertEqual(original_item.name, 'original')
+
+        # The new object should exist with name='new'
+        new_item = Item.objects.get(pk=derived1.pk)
+        self.assertEqual(new_item.name, 'new')
+
+        # There should be 2 Item objects total
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_pk_from_parent_class(self):
+        """
+        Test that resetting primary key to None in a child model works correctly
+        when accessed through the parent class.
+
+        This is the exact scenario from the bug report: create a Derived object,
+        fetch it as Item, downcast to Derived, reset pk, and save.
+        """
+        # Create the first Derived object
+        derived = Derived.objects.create(name='first')
+        original_pk = derived.pk
+
+        # Access through parent class and downcast
+        item = Item.objects.get(pk=original_pk)
+        obj = item.derived
+
+        # Reset and save
+        obj.pk = None
+        obj.name = 'second'
+        obj.save()
+
+        # The new object should have a different pk
+        self.assertIsNotNone(obj.pk)
+        self.assertNotEqual(obj.pk, original_pk)
+
+        # The original object should still exist
+        first_item = Item.objects.get(pk=original_pk)
+        self.assertEqual(first_item.name, 'first')
+
+        # The new object should exist
+        second_item = Item.objects.get(pk=obj.pk)
+        self.assertEqual(second_item.name, 'second')
+
+        # There should be 2 objects total
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+    def test_reset_parent_pk_field_directly(self):
+        """
+        Test that resetting the parent's pk field directly (not the child's pk)
+        also creates a new object in multi-table inheritance.
+
+        In multi-table inheritance, a child model's pk is actually a OneToOneField
+        to the parent. Users might incorrectly try to reset the parent's pk field
+        directly (e.g., derived.uid = None) instead of the child's pk (derived.pk = None).
+        This should still create a new object rather than updating the existing one.
+        """
+        # Create the first Derived object
+        derived = Derived.objects.create(name='first')
+        original_pk = derived.pk
+
+        # Get the parent's pk field name
+        parent_pk_field = Item._meta.pk.attname  # 'uid'
+
+        # Reset the parent's pk field directly (not derived.pk)
+        setattr(derived, parent_pk_field, None)
+        derived.name = 'second'
+        derived.save()
+
+        # The new object should have a different pk
+        self.assertIsNotNone(derived.pk)
+        self.assertNotEqual(derived.pk, original_pk)
+
+        # The original object should still exist with name='first'
+        first_item = Item.objects.get(pk=original_pk)
+        self.assertEqual(first_item.name, 'first')
+
+        # The new object should exist with name='second'
+        second_item = Item.objects.get(pk=derived.pk)
+        self.assertEqual(second_item.name, 'second')
+
+        # There should be 2 objects total
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
 
 
 class ModelInheritanceDataTests(TestCase):
