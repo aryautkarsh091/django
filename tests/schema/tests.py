@@ -3145,3 +3145,52 @@ class SchemaTests(TransactionTestCase):
         with connection.schema_editor(atomic=True) as editor:
             editor.alter_db_table(Foo, Foo._meta.db_table, 'renamed_table')
         Foo._meta.db_table = 'renamed_table'
+
+    def test_remove_index_together_with_unique_together(self):
+        """
+        Tests that removing index_together works when unique_together exists
+        on the same fields. Unique constraints implicitly create indexes in
+        most databases, so there can be two indexes on the same fields.
+        """
+        # Use a model from models.py to avoid issues with @isolate_apps
+        # Create a modified version of AuthorWithUniqueNameAndBirthday
+        with connection.schema_editor() as editor:
+            editor.create_model(AuthorWithUniqueNameAndBirthday)
+        try:
+            # Add index_together to the existing unique_together
+            with connection.schema_editor() as editor:
+                editor.alter_index_together(AuthorWithUniqueNameAndBirthday, [], [['name', 'birthday']])
+
+            # Verify both constraints exist
+            constraints = self.get_constraints(AuthorWithUniqueNameAndBirthday._meta.db_table)
+            constraints_on_fields = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday']
+            ]
+            # We should have both unique constraint and index
+            if connection.features.allows_multiple_constraints_on_same_fields:
+                self.assertGreaterEqual(len(constraints_on_fields), 2)
+
+            # Remove index_together while keeping unique_together
+            # This should not raise ValueError
+            with connection.schema_editor() as editor:
+                editor.alter_index_together(AuthorWithUniqueNameAndBirthday, [['name', 'birthday']], [])
+
+            # Verify that the unique constraint is still there
+            constraints = self.get_constraints(AuthorWithUniqueNameAndBirthday._meta.db_table)
+            unique_constraints = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and details['unique']
+            ]
+            self.assertEqual(len(unique_constraints), 1)
+
+            # Verify the non-unique index is gone
+            non_unique_indexes = [
+                name for name, details in constraints.items()
+                if details['columns'] == ['name', 'birthday'] and not details['unique'] and details['index']
+            ]
+            self.assertEqual(len(non_unique_indexes), 0)
+        finally:
+            # Clean up
+            with connection.schema_editor() as editor:
+                editor.delete_model(AuthorWithUniqueNameAndBirthday)
