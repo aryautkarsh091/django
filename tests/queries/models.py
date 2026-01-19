@@ -745,3 +745,15 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Regression test for #31717
+class ReservedNameModel(models.Model):
+    name = models.CharField(max_length=255)
+    # Field name that collides with Expression API
+    filterable = models.BooleanField(default=False)
+
+
+class RelatedReservedNameModel(models.Model):
+    name = models.CharField(max_length=255)
+    reserved_name = models.ForeignKey(ReservedNameModel, on_delete=models.CASCADE)

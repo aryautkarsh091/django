@@ -27,11 +27,11 @@ from .models import (
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
     ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
-    RelatedObject, Report, ReportComment, ReservedName, Responsibility, School,
-    SharedConnection, SimpleCategory, SingleObject, SpecialCategory, Staff,
-    StaffUser, Student, Tag, Task, Teacher, Ticket21203Child,
-    Ticket21203Parent, Ticket23605A, Ticket23605B, Ticket23605C, TvChef, Valid,
-    X,
+    RelatedObject, RelatedReservedNameModel, Report, ReportComment,
+    ReservedName, ReservedNameModel, Responsibility, School, SharedConnection,
+    SimpleCategory, SingleObject, SpecialCategory, Staff, StaffUser, Student,
+    Tag, Task, Teacher, Ticket21203Child, Ticket21203Parent, Ticket23605A,
+    Ticket23605B, Ticket23605C, TvChef, Valid, X,
 )
 
 
@@ -3974,3 +3974,42 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+
+class ReservedNameModelTests(TestCase):
+    """
+    Regression test for #31717.
+    Model instances with a 'filterable' field should be usable as RHS in
+    querysets without triggering NotSupportedError.
+    """
+
+    def test_model_with_filterable_field_as_rhs(self):
+        """
+        A model with a field named 'filterable' can be used as a RHS in a
+        filter() call.
+        """
+        reserved = ReservedNameModel.objects.create(name='foo', filterable=True)
+        related = RelatedReservedNameModel.objects.create(
+            name='bar',
+            reserved_name=reserved,
+        )
+        # This should not raise NotSupportedError
+        qs = RelatedReservedNameModel.objects.filter(reserved_name=reserved)
+        self.assertSequenceEqual(qs, [related])
+
+    def test_model_with_filterable_field_as_rhs_lookup(self):
+        """
+        A model with a field named 'filterable' can be used in related lookups.
+        """
+        reserved1 = ReservedNameModel.objects.create(name='foo', filterable=True)
+        reserved2 = ReservedNameModel.objects.create(name='bar', filterable=False)
+        RelatedReservedNameModel.objects.create(name='related1', reserved_name=reserved1)
+        related2 = RelatedReservedNameModel.objects.create(
+            name='related2',
+            reserved_name=reserved2,
+        )
+        # This should not raise NotSupportedError
+        qs = RelatedReservedNameModel.objects.filter(
+            reserved_name__filterable=False
+        )
+        self.assertSequenceEqual(qs, [related2])
