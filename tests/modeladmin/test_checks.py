@@ -9,7 +9,7 @@ from django.forms.models import BaseModelFormSet
 from django.test import SimpleTestCase
 
 from .models import (
-    Band, Song, User, ValidationTestInlineModel, ValidationTestModel,
+    Band, DescriptorModel, Song, User, ValidationTestInlineModel, ValidationTestModel,
 )
 
 
@@ -508,6 +508,57 @@ class ListDisplayTests(CheckTestCase):
             list_display = ('name', 'decade_published_in', 'a_method', a_callable)
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
+    def test_instance_only_field(self):
+        """
+        Test that fields accessible only via instance (not via class) work in list_display.
+        This tests the fix for the bug where hasattr(model, field) returning False
+        would prevent get_field() from being tried, causing a false positive E108 error.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('normal_field', 'instance_only_field')
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
+
+    def test_missing_field_with_instance_only_descriptor(self):
+        """
+        Test that truly missing fields still raise E108 error even when
+        other fields use instance-only descriptors.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('non_existent_field',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, DescriptorModel,
+            "The value of 'list_display[0]' refers to 'non_existent_field', "
+            "which is not a callable, an attribute of 'TestModelAdmin', "
+            "or an attribute or method on 'modeladmin.DescriptorModel'.",
+            'admin.E108'
+        )
+
+    def test_many_to_many_field_detection(self):
+        """
+        Test that ManyToManyField is still properly detected and raises E109,
+        even when get_field() is called first (not hasattr).
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('m2m_field',)
+
+        self.assertIsInvalid(
+            TestModelAdmin, DescriptorModel,
+            "The value of 'list_display[0]' must not be a ManyToManyField.",
+            'admin.E109'
+        )
+
+    def test_none_returning_descriptor(self):
+        """
+        Test that descriptors returning None when accessed on class work correctly.
+        This is the scenario from bug #28490 that should not raise E108.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('normal_field', 'none_returning_field')
+
+        self.assertIsValid(TestModelAdmin, DescriptorModel)
 
 
 class ListDisplayLinksCheckTests(CheckTestCase):

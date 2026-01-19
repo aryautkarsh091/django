@@ -52,3 +52,66 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+# Descriptor that raises AttributeError when accessed on the class
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that can only be accessed via an instance, not the class.
+    This simulates the behavior of fields like django-positions' PositionField.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError("This field is only accessible via an instance")
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class NoneReturningDescriptor:
+    """
+    A descriptor that returns None when accessed on the class.
+    This is mentioned in bug #28490.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return None
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class FieldWithInstanceOnlyDescriptor(models.IntegerField):
+    """
+    A field that uses an instance-only descriptor, similar to django-positions.
+    """
+    def contribute_to_class(self, cls, name):
+        super().contribute_to_class(cls, name)
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
+class FieldWithNoneReturningDescriptor(models.IntegerField):
+    """
+    A field that uses a descriptor that returns None for class access.
+    """
+    def contribute_to_class(self, cls, name):
+        super().contribute_to_class(cls, name)
+        setattr(cls, name, NoneReturningDescriptor(self))
+
+
+class DescriptorModel(models.Model):
+    """
+    Model with a field that uses an instance-only descriptor.
+    """
+    normal_field = models.IntegerField(default=0)
+    instance_only_field = FieldWithInstanceOnlyDescriptor(default=0)
+    none_returning_field = FieldWithNoneReturningDescriptor(default=0)
+    m2m_field = models.ManyToManyField(User)

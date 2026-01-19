@@ -64,3 +64,38 @@ class Influence(models.Model):
     content_type = models.ForeignKey(ContentType, models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
+
+
+# Descriptor that raises AttributeError when accessed on the class
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that can only be accessed via an instance, not the class.
+    This simulates the behavior of fields like django-positions' PositionField.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            raise AttributeError("This field is only accessible via an instance")
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class FieldWithInstanceOnlyDescriptor(models.IntegerField):
+    """
+    A field that uses an instance-only descriptor, similar to django-positions.
+    """
+    def contribute_to_class(self, cls, name):
+        super().contribute_to_class(cls, name)
+        setattr(cls, name, InstanceOnlyDescriptor(self))
+
+
+class ModelWithInstanceOnlyDescriptorField(models.Model):
+    """
+    Model with a field that uses an instance-only descriptor.
+    """
+    normal_field = models.IntegerField(default=0)
+    instance_only_field = FieldWithInstanceOnlyDescriptor(default=0)

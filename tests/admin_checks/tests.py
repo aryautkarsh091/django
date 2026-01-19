@@ -745,6 +745,19 @@ class SystemChecksTestCase(SimpleTestCase):
             )
         ])
 
+    def test_readonly_instance_only_field(self):
+        """
+        Test that fields accessible only via instance (not via class) work in readonly_fields.
+        This tests the fix for the bug where hasattr(model, field) returning False
+        would prevent get_field() from being tried.
+        """
+        from .models import ModelWithInstanceOnlyDescriptorField
+
+        class TestAdmin(admin.ModelAdmin):
+            readonly_fields = ('normal_field', 'instance_only_field')
+
+        self.assertEqual(TestAdmin(ModelWithInstanceOnlyDescriptorField, AdminSite()).check(), [])
+
     def test_extra(self):
         class SongAdmin(admin.ModelAdmin):
             def awesome_song(self, instance):
