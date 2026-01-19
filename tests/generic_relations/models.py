@@ -8,6 +8,7 @@ object, be it animal, vegetable, or mineral.
 The canonical example is tags (although this example implementation is *far*
 from complete).
 """
+import uuid
 
 from django.contrib.contenttypes.fields import (
     GenericForeignKey, GenericRelation,
@@ -146,3 +147,49 @@ class AllowsNullGFK(models.Model):
     content_type = models.ForeignKey(ContentType, models.SET_NULL, null=True)
     object_id = models.PositiveIntegerField(null=True)
     content_object = GenericForeignKey()
+
+
+# To test fix for prefetch_related with UUID primary keys
+class UUIDObject(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.name
+
+
+class UUIDTaggedItem(models.Model):
+    """A tag on an item with UUID as PK."""
+    tag = models.SlugField()
+    content_type = models.ForeignKey(ContentType, models.CASCADE)
+    object_id = models.CharField(max_length=255)  # Store UUID as string
+    content_object = GenericForeignKey()
+
+    class Meta:
+        ordering = ["tag"]
+
+    def __str__(self):
+        return self.tag
+
+
+# To test other non-integer PK types
+class CharPKObject(models.Model):
+    id = models.CharField(primary_key=True, max_length=100)
+    name = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.name
+
+
+class CharPKTaggedItem(models.Model):
+    """A tag on an item with CharField as PK."""
+    tag = models.SlugField()
+    content_type = models.ForeignKey(ContentType, models.CASCADE)
+    object_id = models.CharField(max_length=255)
+    content_object = GenericForeignKey()
+
+    class Meta:
+        ordering = ["tag"]
+
+    def __str__(self):
+        return self.tag

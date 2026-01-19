@@ -5,10 +5,10 @@ from django.db.models import Q
 from django.test import SimpleTestCase, TestCase
 
 from .models import (
-    AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
-    ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
-    Vegetable,
+    AllowsNullGFK, Animal, Carrot, CharPKObject, CharPKTaggedItem, Comparison,
+    ConcreteRelatedModel, ForConcreteModelModel, ForProxyModelModel, Gecko,
+    ManualPK, Mineral, ProxyRelatedModel, Rock, TaggedItem, UUIDObject,
+    UUIDTaggedItem, ValuableRock, ValuableTaggedItem, Vegetable,
 )
 
 
@@ -627,3 +627,82 @@ class TestInitWithNoneArgument(SimpleTestCase):
         # TaggedItem requires a content_type but initializing with None should
         # be allowed.
         TaggedItem(content_object=None)
+
+
+class UUIDPrimaryKeyTests(TestCase):
+    """Tests for prefetch_related with UUID primary keys."""
+
+    def test_prefetch_related_with_uuid_pk(self):
+        """
+        Test that prefetch_related works correctly when the related model
+        has a UUID primary key field.
+        """
+        # Create UUIDObject instances
+        obj1 = UUIDObject.objects.create(name="Object 1")
+        obj2 = UUIDObject.objects.create(name="Object 2")
+
+        # Create UUIDTaggedItem instances pointing to UUID objects
+        tag1 = UUIDTaggedItem.objects.create(content_object=obj1, tag="tag1")
+        tag2 = UUIDTaggedItem.objects.create(content_object=obj1, tag="tag2")
+        tag3 = UUIDTaggedItem.objects.create(content_object=obj2, tag="tag3")
+
+        # Fetch with prefetch_related
+        tags = list(UUIDTaggedItem.objects.all().prefetch_related('content_object'))
+
+        # Verify that content_object is not None
+        self.assertEqual(tags[0].content_object, obj1)
+        self.assertEqual(tags[1].content_object, obj1)
+        self.assertEqual(tags[2].content_object, obj2)
+
+    def test_access_uuid_pk_object_via_gfk(self):
+        """
+        Test that accessing a UUID-PK object via GenericForeignKey
+        works correctly.
+        """
+        obj = UUIDObject.objects.create(name="Test Object")
+        tag = UUIDTaggedItem.objects.create(content_object=obj, tag="test")
+
+        # Refetch from database
+        tag_from_db = UUIDTaggedItem.objects.get(pk=tag.pk)
+
+        # This should work and not return None
+        self.assertIsNotNone(tag_from_db.content_object)
+        self.assertEqual(tag_from_db.content_object, obj)
+        self.assertEqual(tag_from_db.content_object.name, "Test Object")
+
+    def test_prefetch_related_multiple_content_types(self):
+        """
+        Test prefetch_related with mixed content types including UUID PKs.
+        """
+        # Create objects with different PK types
+        uuid_obj = UUIDObject.objects.create(name="UUID Object")
+        animal = Animal.objects.create(common_name="Cat", latin_name="Felis catus")
+
+        # Create tags pointing to both types
+        uuid_tag = UUIDTaggedItem.objects.create(content_object=uuid_obj, tag="uuid-tag")
+        animal_tag = TaggedItem.objects.create(content_object=animal, tag="animal-tag")
+
+        # Fetch UUID tags with prefetch_related
+        uuid_tags = list(UUIDTaggedItem.objects.all().prefetch_related('content_object'))
+        self.assertEqual(len(uuid_tags), 1)
+        self.assertEqual(uuid_tags[0].content_object, uuid_obj)
+        self.assertEqual(uuid_tags[0].content_object.name, "UUID Object")
+
+    def test_prefetch_related_char_pk(self):
+        """
+        Test that prefetch_related works with CharField primary keys.
+        """
+        # Create CharPKObject instances
+        obj1 = CharPKObject.objects.create(id="obj-1", name="Object 1")
+        obj2 = CharPKObject.objects.create(id="obj-2", name="Object 2")
+
+        # Create CharPKTaggedItem instances pointing to CharPK objects
+        tag1 = CharPKTaggedItem.objects.create(content_object=obj1, tag="tag1")
+        tag2 = CharPKTaggedItem.objects.create(content_object=obj2, tag="tag2")
+
+        # Fetch with prefetch_related
+        tags = list(CharPKTaggedItem.objects.all().prefetch_related('content_object'))
+
+        # Verify that content_object is not None
+        self.assertEqual(tags[0].content_object, obj1)
+        self.assertEqual(tags[1].content_object, obj2)
