@@ -1302,3 +1302,62 @@ class LookaheadTests(SimpleTestCase):
             with self.subTest(name=name, kwargs=kwargs):
                 with self.assertRaises(NoReverseMatch):
                     reverse(name, kwargs=kwargs)
+
+
+@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
+class GetResolverCachingTests(SimpleTestCase):
+    """
+    Tests for the get_resolver() optimization that ensures a single
+    URLResolver instance is used regardless of whether get_resolver()
+    is called with None or settings.ROOT_URLCONF.
+    """
+
+    def test_get_resolver_with_none_and_root_urlconf_returns_same_instance(self):
+        """
+        get_resolver(None) and get_resolver(settings.ROOT_URLCONF) should
+        return the same cached instance to avoid duplicate expensive _populate()
+        calls.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.resolvers import _get_resolver_cached
+
+        # Clear the cache to start fresh
+        clear_url_caches()
+
+        # Get resolver with None (simulates call before set_urlconf)
+        resolver_none = get_resolver(None)
+
+        # Get resolver with settings.ROOT_URLCONF (simulates call after set_urlconf)
+        resolver_with_urlconf = get_resolver(settings.ROOT_URLCONF)
+
+        # They should be the same instance
+        self.assertIs(resolver_none, resolver_with_urlconf)
+
+        # Verify the cache info shows only one miss (one URLResolver created)
+        cache_info = _get_resolver_cached.cache_info()
+        self.assertEqual(cache_info.misses, 1,
+                        "Only one URLResolver should be created")
+
+    def test_get_resolver_caching_with_different_urlconf(self):
+        """
+        get_resolver() should create different instances for different urlconfs.
+        """
+        from django.urls import clear_url_caches
+        from django.urls.resolvers import _get_resolver_cached
+
+        # Clear the cache to start fresh
+        clear_url_caches()
+
+        # Get resolver with default ROOT_URLCONF
+        resolver_default = get_resolver(settings.ROOT_URLCONF)
+
+        # Get resolver with a different urlconf
+        resolver_different = get_resolver('urlpatterns_reverse.extra_urls')
+
+        # They should be different instances
+        self.assertIsNot(resolver_default, resolver_different)
+
+        # Verify the cache info shows two misses (two URLResolvers created)
+        cache_info = _get_resolver_cached.cache_info()
+        self.assertEqual(cache_info.misses, 2,
+                        "Two different URLResolvers should be created for different urlconfs")
