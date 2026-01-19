@@ -1040,6 +1040,37 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
     def test_zero_cull(self):
         self._perform_cull_test('zero_cull', 50, 18)
 
+    def test_cull_with_empty_cache_key_result(self):
+        """
+        Test that _cull doesn't crash when cache_key_culling_sql returns no results.
+        This can happen in race conditions where entries are deleted between queries.
+        """
+        from django.core.cache.backends.db import DatabaseCache
+        from unittest.mock import patch, MagicMock
+
+        # Create a mock cursor that returns None for fetchone() on the culling query
+        mock_cursor = MagicMock()
+        # First call returns tuple with count (100), second call returns None (empty result)
+        mock_cursor.fetchone.side_effect = [(100,), None]
+
+        # Create a cache instance
+        test_cache = DatabaseCache('test cache table', {
+            'OPTIONS': {'MAX_ENTRIES': 10, 'CULL_FREQUENCY': 3}
+        })
+
+        # Call _cull with the mock cursor - should not raise an exception
+        from django.utils import timezone
+        now = timezone.now()
+        db = 'default'
+
+        # This should not raise 'NoneType' object is not subscriptable
+        try:
+            test_cache._cull(db, mock_cursor, now)
+        except TypeError as e:
+            if "'NoneType' object is not subscriptable" in str(e):
+                self.fail("_cull raised TypeError when fetchone() returned None")
+            raise
+
     def test_second_call_doesnt_crash(self):
         out = io.StringIO()
         management.call_command('createcachetable', stdout=out)
