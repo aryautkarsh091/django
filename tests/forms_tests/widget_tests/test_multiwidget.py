@@ -2,9 +2,9 @@ import copy
 from datetime import datetime
 
 from django.forms import (
-    CharField, FileInput, MultipleChoiceField, MultiValueField, MultiWidget,
-    RadioSelect, SelectMultiple, SplitDateTimeField, SplitDateTimeWidget,
-    TextInput,
+    CharField, CheckboxInput, FileInput, MultipleChoiceField, MultiValueField,
+    MultiWidget, RadioSelect, SelectMultiple, SplitDateTimeField,
+    SplitDateTimeWidget, TextInput,
 )
 
 from .base import WidgetTest
@@ -183,3 +183,19 @@ class MultiWidgetTest(WidgetTest):
         # w2 ought to be independent of w1, since MultiWidget ought
         # to make a copy of its sub-widgets when it is copied.
         self.assertEqual(w1.choices, [1, 2, 3])
+
+    def test_checkbox_does_not_leak_checked_attribute(self):
+        """
+        Test that CheckboxInput widgets in a MultiWidget don't leak the
+        'checked' attribute from one widget to another.
+        """
+        widget = MultiWidget(widgets=[CheckboxInput() for _ in range(5)])
+        context = widget.get_context('field', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Verify that the 'checked' attribute is correctly set/unset for each widget
+        self.assertIn('checked', subwidgets[0]['attrs'])  # True
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # False
+        self.assertIn('checked', subwidgets[2]['attrs'])  # True
+        self.assertNotIn('checked', subwidgets[3]['attrs'])  # False
+        self.assertNotIn('checked', subwidgets[4]['attrs'])  # False

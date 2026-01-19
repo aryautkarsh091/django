@@ -1130,3 +1130,20 @@ class TestSplitFormWidget(PostgreSQLWidgetTestCase):
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_1': 'value'}, {}, 'field'), False)
         self.assertIs(widget.value_omitted_from_data({'field_0': 'value', 'field_1': 'value'}, {}, 'field'), False)
+
+    def test_checkbox_input_with_initial_data(self):
+        """
+        Test that SplitArrayWidget with CheckboxInput correctly renders
+        checked state for each widget based on the value, not leaking the
+        'checked' attribute from one widget to another.
+        """
+        widget = SplitArrayWidget(forms.CheckboxInput(), size=5)
+        context = widget.get_context('field', [True, False, True, False, False], {})
+        subwidgets = context['widget']['subwidgets']
+
+        # Check that the 'checked' attribute is correctly set/unset for each widget
+        self.assertIn('checked', subwidgets[0]['attrs'])  # True
+        self.assertNotIn('checked', subwidgets[1]['attrs'])  # False
+        self.assertIn('checked', subwidgets[2]['attrs'])  # True
+        self.assertNotIn('checked', subwidgets[3]['attrs'])  # False
+        self.assertNotIn('checked', subwidgets[4]['attrs'])  # False
