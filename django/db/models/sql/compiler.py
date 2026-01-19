@@ -431,6 +431,19 @@ class SQLCompiler:
                         *self.query.values_select,
                         *self.query.annotation_select,
                     ))
+                elif (compiler.query.values_select and self.query.values_select and
+                      compiler.query.model == self.query.model):
+                    # If values_select is already set, check if it needs updating.
+                    # This handles the case where the same queryset is used multiple
+                    # times with different values() calls. Only update if the models
+                    # match, otherwise keep the original values for different models.
+                    current_values = (
+                        *self.query.extra_select,
+                        *self.query.values_select,
+                        *self.query.annotation_select,
+                    )
+                    if tuple(compiler.query.values_select) != current_values:
+                        compiler.query.set_values(current_values)
                 part_sql, part_args = compiler.as_sql()
                 if compiler.query.combinator:
                     # Wrap in a subquery if wrapping in parentheses isn't
