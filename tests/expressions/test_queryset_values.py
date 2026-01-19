@@ -1,4 +1,4 @@
-from django.db.models import F, Sum
+from django.db.models import ExpressionWrapper, F, IntegerField, Sum, Value
 from django.test import TestCase
 
 from .models import Company, Employee
@@ -59,3 +59,35 @@ class ValuesExpressionsTests(TestCase):
     def test_values_list_expression_flat(self):
         companies = Company.objects.values_list(F('ceo__salary'), flat=True)
         self.assertSequenceEqual(companies, (10, 20, 30))
+
+    def test_expression_wrapper_with_constant_value_in_group_by(self):
+        """
+        ExpressionWrapper wrapping a constant Value should not be included
+        in the GROUP BY clause, just like unwrapped Value objects.
+        Regression test for #XXXXX.
+        """
+        # This should work - Value without ExpressionWrapper
+        result_unwrapped = Company.objects.annotate(
+            expr_res=Value(3, output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(sum_employees=Sum('num_employees'))
+
+        # This should also work - Value with ExpressionWrapper
+        wrapped_expr = ExpressionWrapper(
+            Value(3, output_field=IntegerField()),
+            output_field=IntegerField()
+        )
+        result_wrapped = Company.objects.annotate(
+            expr_res=wrapped_expr
+        ).values('expr_res', 'name').annotate(sum_employees=Sum('num_employees'))
+
+        # Both should produce the same results
+        unwrapped_list = list(result_unwrapped.order_by('name'))
+        wrapped_list = list(result_wrapped.order_by('name'))
+
+        self.assertEqual(len(unwrapped_list), 3)
+        self.assertEqual(len(wrapped_list), 3)
+        self.assertEqual(unwrapped_list, wrapped_list)
+
+        # Verify the constant value is present in results
+        for result in wrapped_list:
+            self.assertEqual(result['expr_res'], 3)
