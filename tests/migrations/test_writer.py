@@ -731,7 +731,10 @@ class WriterTests(SimpleTestCase):
                 return ('DeconstructibleInstances', [], {})
 
         string = MigrationWriter.serialize(models.CharField(default=DeconstructibleInstances))[0]
-        self.assertEqual(string, "models.CharField(default=migrations.test_writer.DeconstructibleInstances)")
+        self.assertEqual(
+            string,
+            "models.CharField(default=migrations.test_writer.WriterTests.test_deconstruct_class_arguments.<locals>.DeconstructibleInstances)"
+        )
 
     def test_register_serializer(self):
         class ComplexSerializer(BaseSerializer):
@@ -747,3 +750,38 @@ class WriterTests(SimpleTestCase):
     def test_register_non_serializer(self):
         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
             MigrationWriter.register_serializer(complex, TestModel1)
+
+    def test_serialize_nested_class(self):
+        """
+        Tests serialization of nested class for field types.
+        Regression test for ticket where TypeSerializer didn't use __qualname__.
+        """
+        class OuterClass:
+            class InnerClass:
+                pass
+
+        # Test serialization of a nested class type
+        self.assertSerializedResultEqual(
+            OuterClass.InnerClass,
+            (
+                "migrations.test_writer.WriterTests.test_serialize_nested_class.<locals>.OuterClass.InnerClass",
+                {'import migrations.test_writer'}
+            )
+        )
+
+    def test_serialize_inner_model_field(self):
+        """
+        Test serialization of a Field subclass defined as an inner class.
+        Regression test for bug where makemigrations created incorrect paths
+        for inner classes (e.g., test1.models.Inner instead of test1.models.Outer.Inner).
+        """
+        class Outer:
+            class InnerField(models.CharField):
+                pass
+
+        # Serialize the inner field type - this would be used when serializing
+        # field kwargs like enum= in EnumField(enum=InnerClass)
+        string, imports = MigrationWriter.serialize(Outer.InnerField)
+        self.assertIn('InnerField', string)
+        # Verify it includes the full qualified name with outer class
+        self.assertIn('Outer.InnerField', string)
