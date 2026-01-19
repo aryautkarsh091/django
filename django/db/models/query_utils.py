@@ -138,6 +138,22 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value for this field.
+        For values that support to_python conversion without validation errors,
+        convert them. Otherwise, store as-is for later validation.
+        """
+        try:
+            # Attempt to convert the value using to_python().
+            # This is safe for most types and will extract enum values.
+            converted_value = self.field.to_python(value)
+        except Exception:
+            # If conversion fails, store the value as-is.
+            # Validation will happen later during clean() or save().
+            converted_value = value
+        instance.__dict__[self.field.attname] = converted_value
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already
