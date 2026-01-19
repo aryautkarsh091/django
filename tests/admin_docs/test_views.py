@@ -358,3 +358,26 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
         for pattern, output in tests:
             with self.subTest(pattern=pattern):
                 self.assertEqual(simplify_regex(pattern), output)
+
+    def test_simplify_regex_trailing_group(self):
+        """
+        Test that named groups at the end of a pattern without trailing
+        characters are correctly replaced.
+
+        Regression test for issue where patterns like
+        r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)'
+        would not replace the final named group.
+        """
+        tests = (
+            # Named group at the end without trailing characters
+            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
+            # Single named group at the end
+            (r'(?P<name>\w+)', '/<name>'),
+            # Multiple groups without trailing characters
+            (r'^(?P<a>\w+)/b/(?P<c>\w+)', '/<a>/b/<c>'),
+            # Nested parentheses without trailing characters
+            (r'^(?P<a>(x|y))/b/(?P<c>\w+)', '/<a>/b/<c>'),
+        )
+        for pattern, output in tests:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(simplify_regex(pattern), output)
