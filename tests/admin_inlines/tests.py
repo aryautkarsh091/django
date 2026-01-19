@@ -804,6 +804,46 @@ class TestInlinePermissions(TestCase):
             html=True,
         )
 
+    def test_inline_change_m2m_view_only_perm(self):
+        # Regression test for #8060
+        # User with view-only permission on Books should not be able to
+        # add/change/delete Author-Book relationships (auto-created m2m)
+        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.author_change_url)
+        # View permission only - inline appears
+        self.assertContains(response, '<h2>Author-book relationships</h2>')
+        # Check that inline admin formset has correct permissions
+        inline_formsets = response.context['inline_admin_formsets']
+        self.assertEqual(len(inline_formsets), 1)
+        inline_formset = inline_formsets[0]
+        # User should NOT have add, change, or delete permission on the M2M inline
+        self.assertFalse(inline_formset.has_add_permission)
+        self.assertFalse(inline_formset.has_change_permission)
+        self.assertFalse(inline_formset.has_delete_permission)
+        # But should have view permission
+        self.assertTrue(inline_formset.has_view_permission)
+
+    def test_inline_change_fk_view_only_perm(self):
+        # Regression test for #8060 with FK inlines
+        # User with view-only permission should be able to see inlines but not edit them
+        permission = Permission.objects.get(codename='view_inner2', content_type=self.inner_ct)
+        self.user.user_permissions.add(permission)
+        response = self.client.get(self.holder_change_url)
+        # View permission - inline appears
+        self.assertContains(response, '<h2>Inner2s</h2>')
+        # Check that inline admin formsets have correct permissions
+        # Holder2 has 2 inlines (stacked and tabular)
+        inline_formsets = response.context['inline_admin_formsets']
+        self.assertEqual(len(inline_formsets), 2)
+        for inline_formset in inline_formsets:
+            # User should NOT have add, change, or delete permission
+            self.assertFalse(inline_formset.has_add_permission)
+            self.assertFalse(inline_formset.has_change_permission)
+            self.assertFalse(inline_formset.has_delete_permission)
+            # But should have view permission
+            self.assertTrue(inline_formset.has_view_permission)
+
 
 @override_settings(ROOT_URLCONF='admin_inlines.urls')
 class SeleniumTests(AdminSeleniumTestCase):
