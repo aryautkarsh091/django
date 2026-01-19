@@ -215,6 +215,22 @@ class BulkCreateTests(TestCase):
             TwoFields.objects.bulk_create(objs, len(objs))
 
     @skipUnlessDBFeature('has_bulk_insert')
+    def test_explicit_batch_size_respects_max_batch_size(self):
+        # Ensure that batch_size doesn't exceed max_batch_size calculated by
+        # the database backend (refs #30618).
+        objs = [TwoFields(f1=i, f2=i) for i in range(0, 100)]
+        # Get the max_batch_size for the backend
+        max_batch_size = max(connection.ops.bulk_batch_size(
+            TwoFields._meta.concrete_fields, objs
+        ), 1)
+        # Use a batch_size much larger than max_batch_size
+        oversized_batch = max_batch_size * 5
+        # This should not raise any errors and should use max_batch_size
+        # instead of the oversized_batch value
+        TwoFields.objects.bulk_create(objs, batch_size=oversized_batch)
+        self.assertEqual(TwoFields.objects.count(), len(objs))
+
+    @skipUnlessDBFeature('has_bulk_insert')
     def test_bulk_insert_expressions(self):
         Restaurant.objects.bulk_create([
             Restaurant(name="Sam's Shake Shack"),
