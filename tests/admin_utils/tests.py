@@ -387,3 +387,60 @@ class UtilsTests(SimpleTestCase):
 
     def test_quote(self):
         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
+
+    def test_json_display_for_field(self):
+        """
+        JSONField values are properly formatted as JSON for readonly display.
+        """
+        json_field = models.JSONField()
+
+        # Test with a dict - should be valid JSON with double quotes
+        display_value = display_for_field({"foo": "bar"}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"foo": "bar"}')
+
+        # Test with a list
+        display_value = display_for_field([1, 2, 3], json_field, self.empty_value)
+        self.assertEqual(display_value, '[1, 2, 3]')
+
+        # Test with nested structures
+        display_value = display_for_field(
+            {"name": "test", "items": [1, 2, 3], "nested": {"key": "value"}},
+            json_field,
+            self.empty_value
+        )
+        self.assertEqual(display_value, '{"name": "test", "items": [1, 2, 3], "nested": {"key": "value"}}')
+
+        # Test with None value
+        display_value = display_for_field(None, json_field, self.empty_value)
+        self.assertEqual(display_value, self.empty_value)
+
+        # Test with strings, numbers, and booleans
+        display_value = display_for_field("test", json_field, self.empty_value)
+        self.assertEqual(display_value, '"test"')
+
+        display_value = display_for_field(42, json_field, self.empty_value)
+        self.assertEqual(display_value, '42')
+
+        display_value = display_for_field(True, json_field, self.empty_value)
+        self.assertEqual(display_value, 'true')
+
+        display_value = display_for_field(False, json_field, self.empty_value)
+        self.assertEqual(display_value, 'false')
+
+    def test_json_display_for_field_custom_encoder(self):
+        """
+        JSONField with a custom encoder is properly handled.
+        """
+        import json
+
+        class CustomEncoder(json.JSONEncoder):
+            def default(self, obj):
+                if isinstance(obj, Decimal):
+                    return str(obj)
+                return super().default(obj)
+
+        json_field = models.JSONField(encoder=CustomEncoder)
+
+        # Test with a Decimal that requires custom encoder
+        display_value = display_for_field({"price": Decimal('19.99')}, json_field, self.empty_value)
+        self.assertEqual(display_value, '{"price": "19.99"}')
