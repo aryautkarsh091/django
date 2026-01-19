@@ -190,11 +190,39 @@ class LoaderTests(TestCase):
             )
 
     def test_load_empty_dir(self):
-        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
+        """
+        Migration directories without an __init__.py file are allowed.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_namespace_package"}):
             loader = MigrationLoader(connection)
             self.assertIn(
-                "migrations", loader.unmigrated_apps,
-                "App missing __init__.py in migrations module not in unmigrated apps."
+                "migrations", loader.migrated_apps,
+                "App missing __init__.py in migrations module should still be in migrated apps."
+            )
+            # Ensure migrations are loaded from the namespace package
+            self.assertIn(
+                ('migrations', '0001_initial'),
+                loader.disk_migrations,
+                "Migration from namespace package should be loaded."
+            )
+
+    def test_load_empty_namespace_package(self):
+        """
+        Empty namespace packages (no __init__.py, no migration files) are
+        treated as migrated apps but with no migrations loaded.
+        """
+        with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
+            loader = MigrationLoader(connection)
+            # The app should be recognized as having a migrations module
+            self.assertIn(
+                "migrations", loader.migrated_apps,
+                "App with empty namespace package should be in migrated apps."
+            )
+            # But it should have no migrations loaded
+            migration_count = len([key for key in loader.disk_migrations if key[0] == 'migrations'])
+            self.assertEqual(
+                migration_count, 0,
+                "Empty namespace package should have no migrations loaded."
             )
 
     @override_settings(
