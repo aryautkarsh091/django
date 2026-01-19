@@ -228,3 +228,59 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_ordered_with_derived_queryset(self):
+        """
+        Test that creating a derived queryset (using order_by().values_list())
+        from a union queryset with ordering doesn't break the original queryset.
+        Regression test for #29411.
+        """
+        qs1 = Number.objects.filter(num__in=[1, 2])
+        qs2 = Number.objects.filter(num__in=[8, 9])
+
+        # Create union with ordering
+        qs = qs1.union(qs2).order_by('num')
+
+        # This creates a derived queryset - clears ordering and adds values_list
+        # This should not mutate the combined_queries in the original queryset
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        list(derived_qs)  # Evaluate the derived queryset
+
+        # The original queryset should still work
+        # Before the fix, this would fail because the combined queries were
+        # sharing references and modifications to one affected the other
+        original_result = list(qs)
+        self.assertEqual(len(original_result), 4)
+        self.assertNumbersEqual(qs, [1, 2, 8, 9])
+
+    @skipUnlessDBFeature('supports_select_intersection')
+    def test_intersection_with_derived_queryset(self):
+        """
+        Ensure that intersection queries also don't mutate when derived
+        querysets are created.
+        """
+        qs1 = Number.objects.filter(num__lte=5)
+        qs2 = Number.objects.filter(num__gte=3)
+        qs = qs1.intersection(qs2).order_by('num')
+
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        list(derived_qs)
+
+        # Original should still work
+        self.assertNumbersEqual(qs, [3, 4, 5])
+
+    @skipUnlessDBFeature('supports_select_difference')
+    def test_difference_with_derived_queryset(self):
+        """
+        Ensure that difference queries also don't mutate when derived
+        querysets are created.
+        """
+        qs1 = Number.objects.filter(num__lte=5)
+        qs2 = Number.objects.filter(num__lte=2)
+        qs = qs1.difference(qs2).order_by('num')
+
+        derived_qs = qs.order_by().values_list('num', flat=True)
+        list(derived_qs)
+
+        # Original should still work
+        self.assertNumbersEqual(qs, [3, 4, 5])
