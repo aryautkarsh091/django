@@ -18,6 +18,7 @@ class ContentTypeOperationsTests(TransactionTestCase):
         'contenttypes_tests',
         'django.contrib.contenttypes',
     ]
+    databases = {'default', 'other'}
 
     def setUp(self):
         app_config = apps.get_app_config('contenttypes_tests')
@@ -64,3 +65,21 @@ class ContentTypeOperationsTests(TransactionTestCase):
         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
+
+    def test_existing_content_type_rename_other_database(self):
+        """
+        RenameContentType updates ContentType on the correct database when
+        using a non-default database (refs #27761).
+        """
+        ContentType.objects.using('other').create(app_label='contenttypes_tests', model='foo')
+        call_command('migrate', 'contenttypes_tests', database='other', interactive=False, verbosity=0)
+        self.assertFalse(ContentType.objects.using('other').filter(
+            app_label='contenttypes_tests', model='foo'
+        ).exists())
+        self.assertTrue(ContentType.objects.using('other').filter(
+            app_label='contenttypes_tests', model='renamedfoo'
+        ).exists())
+        # Ensure the default database wasn't touched
+        self.assertFalse(ContentType.objects.using('default').filter(
+            app_label='contenttypes_tests', model='renamedfoo'
+        ).exists())
