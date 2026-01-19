@@ -8,7 +8,10 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ChildArticle, OneModel, OrderedByFArticle, Reference,
+    TwoModel,
+)
 
 
 class OrderingTests(TestCase):
@@ -480,3 +483,72 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_self_referencing_foreign_key_order_by_related_id(self):
+        """
+        Test that ordering by a self-referencing foreign key's _id field
+        uses the correct join and sort order.
+        """
+        # Create test data
+        root1 = OneModel.objects.create(oneval=1)
+        root2 = OneModel.objects.create(oneval=2)
+        child1 = OneModel.objects.create(root=root1, oneval=1)
+        child2 = OneModel.objects.create(root=root2, oneval=2)
+
+        two1 = TwoModel.objects.create(record=child1, twoval=10)
+        two2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        # Test ordering by record__root_id - should not add unnecessary joins
+        # and should respect the explicit order_by, not the default model ordering
+        qs = TwoModel.objects.filter(record__oneval__in=[1, 2]).order_by("record__root_id")
+        query_str = str(qs.query)
+
+        # Check that it doesn't create an extra join (no T3 alias)
+        self.assertNotIn('T3', query_str)
+
+        # Check that it orders ASC, not DESC (not following OneModel's default ordering)
+        self.assertIn('ORDER BY', query_str)
+        # The ORDER BY should be on the root_id column directly, ASC
+        self.assertRegex(
+            query_str,
+            r'ORDER BY.*"ordering_onemodel"\."root_id" ASC'
+        )
+
+        # Verify the results are in ascending order
+        results = list(qs)
+        self.assertEqual(results[0], two1)  # root1.id < root2.id
+        self.assertEqual(results[1], two2)
+
+    def test_self_referencing_foreign_key_order_by_negated_related_id(self):
+        """
+        Test that ordering by a negated self-referencing foreign key's _id field
+        uses the correct sort order.
+        """
+        # Create test data
+        root1 = OneModel.objects.create(oneval=1)
+        root2 = OneModel.objects.create(oneval=2)
+        child1 = OneModel.objects.create(root=root1, oneval=1)
+        child2 = OneModel.objects.create(root=root2, oneval=2)
+
+        two1 = TwoModel.objects.create(record=child1, twoval=10)
+        two2 = TwoModel.objects.create(record=child2, twoval=20)
+
+        # Test ordering by -record__root_id
+        qs = TwoModel.objects.filter(record__oneval__in=[1, 2]).order_by("-record__root_id")
+        query_str = str(qs.query)
+
+        # Check that it doesn't create an extra join (no T3 alias)
+        self.assertNotIn('T3', query_str)
+
+        # Check that it orders DESC properly
+        self.assertIn('ORDER BY', query_str)
+        # The ORDER BY should be on the root_id column directly, DESC
+        self.assertRegex(
+            query_str,
+            r'ORDER BY.*"ordering_onemodel"\."root_id" DESC'
+        )
+
+        # Verify the results are in descending order
+        results = list(qs)
+        self.assertEqual(results[0], two2)  # root2.id > root1.id
+        self.assertEqual(results[1], two1)
