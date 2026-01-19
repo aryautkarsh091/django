@@ -129,6 +129,14 @@ def call_command(command_name, *args, **options):
             else:
                 yield opt
 
+    def get_mutually_exclusive_groups(parser):
+        # Get mutually exclusive groups from parser and any subparsers.
+        yield from parser._mutually_exclusive_groups
+        for opt in parser._actions:
+            if isinstance(opt, _SubParsersAction):
+                for sub_opt in opt.choices.values():
+                    yield from get_mutually_exclusive_groups(sub_opt)
+
     parser_actions = list(get_actions(parser))
     # Any required arguments which are passed in via **options must be passed
     # to parse_args().
@@ -136,6 +144,25 @@ def call_command(command_name, *args, **options):
         '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
         for opt in parser_actions if opt.required and opt.dest in options
     ]
+    # Handle mutually exclusive groups (both required and optional).
+    # For each mutually exclusive group, add any of its arguments that are
+    # provided in options to parse_args so argparse can validate them.
+    for group in get_mutually_exclusive_groups(parser):
+        group_actions = [
+            action for action in group._group_actions
+            if action.dest in options and action.option_strings
+        ]
+        # Only add to parse_args if the group is required or multiple conflicting
+        # options are provided.
+        if group.required or len(group_actions) > 0:
+            for action in group_actions:
+                option_string = min(action.option_strings)
+                # Actions like store_true, store_false, store_const, etc. don't
+                # take a value, so just add the option string.
+                if action.nargs == 0:
+                    parse_args.append(option_string)
+                else:
+                    parse_args.append('{}={}'.format(option_string, arg_options[action.dest]))
     defaults = parser.parse_args(args=parse_args)
     defaults = dict(defaults._get_kwargs(), **arg_options)
     # Raise an error if any unknown options were passed.
