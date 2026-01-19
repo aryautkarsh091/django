@@ -259,3 +259,37 @@ class UsernameValidatorsTests(SimpleTestCase):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(ValidationError):
                     v(invalid)
+
+    def test_unicode_validator_rejects_newlines(self):
+        """
+        Usernames with trailing or leading newlines should be rejected.
+        """
+        v = validators.UnicodeUsernameValidator()
+        invalid_usernames = [
+            'username\n',  # trailing newline
+            '\nusername',  # leading newline
+            'user\nname',  # embedded newline
+            'username\r',  # trailing carriage return
+            'username\r\n',  # trailing CRLF
+        ]
+        for invalid in invalid_usernames:
+            with self.subTest(invalid=repr(invalid)):
+                with self.assertRaises(ValidationError):
+                    v(invalid)
+
+    def test_ascii_validator_rejects_newlines(self):
+        """
+        Usernames with trailing or leading newlines should be rejected.
+        """
+        v = validators.ASCIIUsernameValidator()
+        invalid_usernames = [
+            'username\n',  # trailing newline
+            '\nusername',  # leading newline
+            'user\nname',  # embedded newline
+            'username\r',  # trailing carriage return
+            'username\r\n',  # trailing CRLF
+        ]
+        for invalid in invalid_usernames:
+            with self.subTest(invalid=repr(invalid)):
+                with self.assertRaises(ValidationError):
+                    v(invalid)
