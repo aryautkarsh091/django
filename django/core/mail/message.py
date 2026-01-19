@@ -257,7 +257,14 @@ class EmailMessage:
             msg['Date'] = formatdate(localtime=settings.EMAIL_USE_LOCALTIME)
         if 'message-id' not in header_names:
             # Use cached DNS_NAME for performance
-            msg['Message-ID'] = make_msgid(domain=DNS_NAME)
+            # Convert DNS_NAME to ASCII (punycode for internationalized domains)
+            # to ensure compatibility with email encoding
+            domain = str(DNS_NAME)
+            try:
+                domain.encode('ascii')
+            except UnicodeEncodeError:
+                domain = domain.encode('idna').decode('ascii')
+            msg['Message-ID'] = make_msgid(domain=domain)
         for name, value in self.extra_headers.items():
             if name.lower() != 'from':  # From is already handled
                 msg[name] = value
