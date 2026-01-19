@@ -21,7 +21,7 @@ from django.utils.dateparse import (
     parse_date, parse_datetime, parse_duration, parse_time,
 )
 from django.utils.duration import duration_microseconds, duration_string
-from django.utils.functional import Promise, cached_property
+from django.utils.functional import LazyObject, Promise, cached_property
 from django.utils.ipv6 import clean_ipv6_address
 from django.utils.itercompat import is_iterable
 from django.utils.text import capfirst
@@ -804,6 +804,15 @@ class Field(RegisterLookupMixin):
         """Perform preliminary non-db specific value checks and conversions."""
         if isinstance(value, Promise):
             value = value._proxy____cast()
+        elif isinstance(value, LazyObject):
+            # SimpleLazyObject and other LazyObject subclasses need to be
+            # resolved to their wrapped value. Force evaluation by calling
+            # _setup() if needed, then get the wrapped object.
+            # We check _wrapped via __dict__ to avoid triggering __getattr__.
+            from django.utils.functional import empty
+            if value.__dict__.get('_wrapped', empty) is empty:
+                value._setup()
+            value = value._wrapped
         return value
 
     def get_db_prep_value(self, value, connection, prepared=False):
@@ -1681,6 +1690,9 @@ class FloatField(Field):
         value = super().get_prep_value(value)
         if value is None:
             return None
+        # If value is a model instance, use its pk value
+        if hasattr(value, '_meta'):
+            value = value.pk
         try:
             return float(value)
         except (TypeError, ValueError) as e:
@@ -1768,6 +1780,9 @@ class IntegerField(Field):
         value = super().get_prep_value(value)
         if value is None:
             return None
+        # If value is a model instance, use its pk value
+        if hasattr(value, '_meta'):
+            value = value.pk
         try:
             return int(value)
         except (TypeError, ValueError) as e:
