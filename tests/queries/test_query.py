@@ -113,3 +113,52 @@ class TestQuery(SimpleTestCase):
         clone = query.clone()
         clone.add_select_related(['note', 'creator__extra'])
         self.assertEqual(query.select_related, {'creator': {}})
+
+    def test_resolve_lookup_value_preserves_list_type(self):
+        """
+        Test that resolve_lookup_value preserves list type instead of
+        coercing it to tuple. This is important for fields like PickledField
+        that depend on exact type matching.
+        """
+        query = Query(Author)
+        # Test with list input
+        list_value = [1, 2, 3]
+        resolved = query.resolve_lookup_value(list_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [1, 2, 3])
+
+        # Test with tuple input - should remain tuple
+        tuple_value = (1, 2, 3)
+        resolved = query.resolve_lookup_value(tuple_value, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, (1, 2, 3))
+
+        # Test with list containing F expressions
+        list_with_f = [F('num'), 2, 3]
+        resolved = query.resolve_lookup_value(list_with_f, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(len(resolved), 3)
+
+        # Test with tuple containing F expressions
+        tuple_with_f = (F('num'), 2, 3)
+        resolved = query.resolve_lookup_value(tuple_with_f, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(len(resolved), 3)
+
+        # Test that nested structures preserve types
+        nested_list = [[1, 2], [3, 4]]
+        resolved = query.resolve_lookup_value(nested_list, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [[1, 2], [3, 4]])
+
+        # Test empty list preserves type
+        empty_list = []
+        resolved = query.resolve_lookup_value(empty_list, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, list)
+        self.assertEqual(resolved, [])
+
+        # Test empty tuple preserves type
+        empty_tuple = ()
+        resolved = query.resolve_lookup_value(empty_tuple, can_reuse=None, allow_joins=True, simple_col=False)
+        self.assertIsInstance(resolved, tuple)
+        self.assertEqual(resolved, ())
