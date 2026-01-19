@@ -11,7 +11,8 @@ from django.test import TestCase, skipUnlessDBFeature
 from django.utils.deprecation import RemovedInDjango40Warning
 
 from .models import (
-    Article, Author, Freebie, Game, IsNullWithNoneAsRHS, Player, Season, Tag,
+    Article, ArticleWithUniqueConstraint, Author, Freebie, Game,
+    IsNullWithNoneAsRHS, Player, Season, Tag,
 )
 
 
@@ -193,6 +194,32 @@ class LookupTests(TestCase):
         msg = "in_bulk()'s field_name must be a unique field but 'author' isn't."
         with self.assertRaisesMessage(ValueError, msg):
             Article.objects.in_bulk([self.au1], field_name='author')
+
+    def test_in_bulk_with_unique_constraint(self):
+        """Test in_bulk() with a field that has a UniqueConstraint."""
+        # Create test objects
+        obj1 = ArticleWithUniqueConstraint.objects.create(slug='test-1')
+        obj2 = ArticleWithUniqueConstraint.objects.create(slug='test-2')
+        obj3 = ArticleWithUniqueConstraint.objects.create(slug='test-3')
+
+        # Test in_bulk with slug field that has UniqueConstraint
+        result = ArticleWithUniqueConstraint.objects.in_bulk(
+            [obj1.slug, obj2.slug, obj3.slug],
+            field_name='slug'
+        )
+        self.assertEqual(result, {
+            obj1.slug: obj1,
+            obj2.slug: obj2,
+            obj3.slug: obj3,
+        })
+
+        # Test in_bulk with no id_list
+        result = ArticleWithUniqueConstraint.objects.in_bulk(field_name='slug')
+        self.assertEqual(result, {
+            obj1.slug: obj1,
+            obj2.slug: obj2,
+            obj3.slug: obj3,
+        })
 
     def test_values(self):
         # values() returns a list of dictionaries instead of object instances --

@@ -108,3 +108,13 @@ class Freebie(models.Model):
         to_fields=['id', 'product'],
         on_delete=models.CASCADE,
     )
+
+
+class ArticleWithUniqueConstraint(models.Model):
+    """Model with a UniqueConstraint instead of unique=True for testing."""
+    slug = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['slug'], name='lookup_article_slug_unq'),
+        ]

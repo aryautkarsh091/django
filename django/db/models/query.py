@@ -689,7 +689,7 @@ class QuerySet:
         """
         assert not self.query.is_sliced, \
             "Cannot use 'limit' or 'offset' with in_bulk"
-        if field_name != 'pk' and not self.model._meta.get_field(field_name).unique:
+        if field_name != 'pk' and not self._is_unique_field(field_name):
             raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
         if id_list is not None:
             if not id_list:
@@ -1349,6 +1349,21 @@ class QuerySet:
         example, qs[1:]._has_filters() -> False.
         """
         return self.query.has_filters()
+
+    def _is_unique_field(self, field_name):
+        """
+        Check if a field is unique, either via field.unique=True or via a
+        single-field UniqueConstraint without conditions.
+        """
+        field = self.model._meta.get_field(field_name)
+        if field.unique:
+            return True
+        # Check if there's a single-field UniqueConstraint for this field
+        from django.db.models.constraints import UniqueConstraint
+        for constraint in self.model._meta.total_unique_constraints:
+            if len(constraint.fields) == 1 and constraint.fields[0] == field_name:
+                return True
+        return False
 
     @staticmethod
     def _validate_values_are_expressions(values, method_name):
