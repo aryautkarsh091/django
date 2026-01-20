@@ -422,6 +422,40 @@ class AggregationTests(TestCase):
             325
         )
 
+    def test_count_distinct_with_case(self):
+        """
+        Count aggregate with Case and distinct=True should generate valid SQL
+        with proper spacing between DISTINCT and CASE keywords.
+        Regression test for bug where COUNT(DISTINCTCASE ...) was generated
+        instead of COUNT(DISTINCT CASE ...).
+        """
+        # Test that the query executes without SQL syntax errors
+        result = Author.objects.aggregate(
+            count=Count(
+                Case(
+                    When(age__gte=30, then='id'),
+                    output_field=IntegerField()
+                ),
+                distinct=True
+            )
+        )
+        # Verify it returns a valid count (all test authors have ages, so we expect some result)
+        self.assertIsNotNone(result['count'])
+        self.assertIsInstance(result['count'], int)
+
+        # Also test in an annotate context
+        qs = Author.objects.annotate(
+            conditional_count=Count(
+                Case(
+                    When(age__gte=30, then='id'),
+                    output_field=IntegerField()
+                ),
+                distinct=True
+            )
+        )
+        # Ensure the queryset can be evaluated without errors
+        list(qs)
+
     def test_decimal_aggregate_annotation_filter(self):
         """
         Filtering on an aggregate annotation with Decimal values should work.
