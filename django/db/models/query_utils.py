@@ -138,6 +138,31 @@ class DeferredAttribute:
             data[field_name] = val
         return data[field_name]
 
+    def __set__(self, instance, value):
+        """
+        Set the value on the instance. If the value is an enum.Enum instance,
+        extract its value to ensure consistency between freshly created and
+        retrieved model instances.
+        """
+        # If the value is an enum.Enum, extract its value
+        if hasattr(value, '__class__') and hasattr(value.__class__, '__mro__'):
+            import enum
+            # Check if value is an enum instance (but not the enum class itself)
+            if isinstance(value, enum.Enum):
+                value = value.value
+        instance.__dict__[self.field.attname] = value
+
+    def __delete__(self, instance):
+        """
+        Delete the field value from the instance.
+        """
+        try:
+            del instance.__dict__[self.field.attname]
+        except KeyError:
+            raise AttributeError(
+                "%s has no attribute %r" % (instance.__class__.__name__, self.field.attname)
+            )
+
     def _check_parent_chain(self, instance):
         """
         Check if the field value can be fetched from a parent field already

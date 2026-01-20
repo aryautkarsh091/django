@@ -251,3 +251,58 @@ class CustomChoicesTests(SimpleTestCase):
         with self.assertRaisesMessage(TypeError, msg):
             class Identifier(uuid.UUID, models.Choices):
                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
+
+
+class FieldInstanceTests(SimpleTestCase):
+    """Test that enum values are properly converted when assigned to model fields."""
+
+    def test_textchoices_assigned_value_is_str(self):
+        """Test that TextChoices values are stored as strings in model instances."""
+        from django.db import models
+
+        class StatusChoices(models.TextChoices):
+            DRAFT = 'draft', 'Draft'
+            PUBLISHED = 'published', 'Published'
+
+        class Article(models.Model):
+            status = models.CharField(max_length=20, choices=StatusChoices.choices)
+
+            class Meta:
+                app_label = 'model_enums'
+
+        # Test with enum instance
+        article = Article(status=StatusChoices.DRAFT)
+        self.assertIsInstance(article.status, str)
+        self.assertEqual(article.status, 'draft')
+        self.assertEqual(str(article.status), 'draft')
+
+        # Test with plain string
+        article2 = Article(status='published')
+        self.assertIsInstance(article2.status, str)
+        self.assertEqual(article2.status, 'published')
+
+    def test_integerchoices_assigned_value_is_int(self):
+        """Test that IntegerChoices values are stored as ints in model instances."""
+        from django.db import models
+
+        class Priority(models.IntegerChoices):
+            LOW = 1, 'Low'
+            MEDIUM = 2, 'Medium'
+            HIGH = 3, 'High'
+
+        class Task(models.Model):
+            priority = models.IntegerField(choices=Priority.choices)
+
+            class Meta:
+                app_label = 'model_enums'
+
+        # Test with enum instance
+        task = Task(priority=Priority.HIGH)
+        self.assertIsInstance(task.priority, int)
+        self.assertEqual(task.priority, 3)
+        self.assertEqual(int(task.priority), 3)
+
+        # Test with plain int
+        task2 = Task(priority=1)
+        self.assertIsInstance(task2.priority, int)
+        self.assertEqual(task2.priority, 1)
