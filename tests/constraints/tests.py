@@ -79,6 +79,23 @@ class CheckConstraintTests(TestCase):
         expected_name = 'price_gt_discounted_price'
         self.assertIn(expected_name, constraints)
 
+    def test_check_constraint_sql_with_q_object_nested(self):
+        """
+        Test CheckConstraint generates correct SQL without table names
+        when using OR and AND combinations. Regression test for #31327.
+        """
+        check = models.Q(price__gt=0, discounted_price__isnull=False) | models.Q(price__isnull=True)
+        constraint = models.CheckConstraint(check=check, name='check_with_q_object_nested')
+        # Introspect the generated SQL to ensure it doesn't contain table names
+        from django.db import connection
+        schema_editor = connection.schema_editor()
+        sql = constraint._get_check_sql(Product, schema_editor)
+        # The SQL should not contain the table name
+        self.assertNotIn(Product._meta.db_table, sql)
+        # The SQL should contain the column names without table qualification
+        self.assertIn('"price"', sql)
+        self.assertIn('"discounted_price"', sql)
+
 
 class UniqueConstraintTests(TestCase):
     @classmethod
