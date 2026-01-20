@@ -118,3 +118,39 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_trim_docstring_first_line_not_empty(self):
+        """
+        Test that trim_docstring works correctly when the first line
+        of the docstring is not empty (standard Python docstring format).
+        """
+        # This is the standard Python docstring format where text starts
+        # on the first line
+        docstring = '''test tests something.
+
+        This is the body of the docstring.
+        It has multiple lines.
+        '''
+        result = trim_docstring(docstring)
+        expected = 'test tests something.\n\nThis is the body of the docstring.\nIt has multiple lines.'
+        self.assertEqual(result, expected)
+
+    def test_trim_docstring_single_line(self):
+        """Test that single-line docstrings are handled correctly."""
+        docstring = 'This is a single line docstring.'
+        result = trim_docstring(docstring)
+        self.assertEqual(result, 'This is a single line docstring.')
+
+    def test_trim_docstring_first_line_not_empty_with_indented_content(self):
+        """
+        Test docstring with first line not empty and indented content.
+        """
+        docstring = '''Brief description on first line.
+
+        Detailed description with:
+            - Indented list item 1
+            - Indented list item 2
+        '''
+        result = trim_docstring(docstring)
+        expected = 'Brief description on first line.\n\nDetailed description with:\n    - Indented list item 1\n    - Indented list item 2'
+        self.assertEqual(result, expected)
