@@ -1071,6 +1071,24 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         )
         self.assertEqual(out.getvalue(), "Cache table 'test cache table' created.\n")
 
+    def test_cull_with_empty_cache(self):
+        """
+        Regression test for bug where _cull() would fail with 'NoneType'
+        object is not subscriptable when cache_key_culling_sql() returns
+        no results (e.g., when the cache is empty after deleting expired entries).
+        """
+        # Use the 'cull' cache which has MAX_ENTRIES configured
+        cull_cache = caches['cull']
+        # Set entries that will expire immediately
+        for i in range(35):
+            cull_cache.set('expire%d' % i, 'value', 0.001)
+        # Wait for expiration
+        time.sleep(0.01)
+        # This should trigger _cull but won't crash even though
+        # all entries have been deleted due to expiration
+        # and cache_key_culling_sql() will return no rows
+        cull_cache.set('newkey', 'value', 1000)
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
