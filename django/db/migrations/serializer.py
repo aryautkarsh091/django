@@ -269,7 +269,24 @@ class TypeSerializer(BaseSerializer):
             if module == builtins.__name__:
                 return self.value.__name__, set()
             else:
-                return "%s.%s" % (module, self.value.__name__), {"import %s" % module}
+                # Use __qualname__ to get the full path including outer classes,
+                # but handle <locals> which can't be imported
+                qualname = self.value.__qualname__
+                if '<locals>' in qualname:
+                    # For local classes, strip out the local scope part to make it
+                    # importable. This is a limitation, but such classes shouldn't
+                    # be used in migrations anyway.
+                    # Example: 'TestClass.test_method.<locals>.LocalClass' -> 'LocalClass'
+                    # Example: 'Outer.<locals>.Inner' -> 'Inner'
+                    parts = qualname.split('.')
+                    # Find the index of '<locals>' and take everything after it
+                    try:
+                        locals_index = parts.index('<locals>')
+                        qualname = '.'.join(parts[locals_index + 1:])
+                    except ValueError:
+                        # Shouldn't happen since we checked '<locals>' in qualname
+                        pass
+                return "%s.%s" % (module, qualname), {"import %s" % module}
 
 
 class UUIDSerializer(BaseSerializer):

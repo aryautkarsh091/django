@@ -188,6 +188,10 @@ class WriterTests(SimpleTestCase):
         A = 1
         B = 2
 
+    class OuterClass:
+        class InnerClass:
+            pass
+
     def safe_exec(self, string, value=None):
         d = {}
         try:
@@ -592,6 +596,32 @@ class WriterTests(SimpleTestCase):
 
     def test_serialize_type_none(self):
         self.assertSerializedEqual(type(None))
+
+    def test_serialize_nested_class(self):
+        """
+        Tests serialization of nested classes (inner classes).
+        This is important for cases like enum fields where the enum class
+        is defined as an inner class of a model, e.g.:
+            class Thing(models.Model):
+                class State(Enum):
+                    ON = 'on'
+                    OFF = 'off'
+                state = EnumField(enum=State)
+        """
+        # Test serializing the nested class as a type
+        self.assertSerializedResultEqual(
+            self.OuterClass.InnerClass,
+            ('migrations.test_writer.WriterTests.OuterClass.InnerClass', {'import migrations.test_writer'})
+        )
+
+        # Test that it can be used as a field parameter (e.g. EnumField(enum=State))
+        # This simulates the real use case from the bug report
+        field = models.CharField(default='test', max_length=20)
+        # Add a custom attribute to simulate how EnumField stores the enum class
+        field.enum_class = self.OuterClass.InnerClass
+        string, imports = MigrationWriter.serialize(field.enum_class)
+        self.assertEqual(string, 'migrations.test_writer.WriterTests.OuterClass.InnerClass')
+        self.assertEqual(imports, {'import migrations.test_writer'})
 
     def test_simple_migration(self):
         """
