@@ -17,7 +17,7 @@ from django.forms.widgets import Select
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import isolate_apps
 
-from .models import Band, Concert, Song
+from .models import Band, Concert, Song, ValidationTestModel
 
 
 class MockRequest:
@@ -718,6 +718,69 @@ class ModelAdminTests(TestCase):
         self.assertEqual(model_count, {'bands': 1})
         self.assertEqual(perms_needed, {'band'})
         self.assertEqual(protected, [])
+
+    def test_formfield_for_manytomany_widget_override(self):
+        """
+        The widget can be overridden by passing a widget in the kwargs
+        to formfield_for_manytomany.
+        """
+        class SongAdmin(ModelAdmin):
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "featuring":
+                    kwargs['widget'] = Select()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        field = ma.formfield_for_manytomany(Song._meta.get_field('featuring'), request)
+        self.assertIsInstance(field.widget, Select)
+
+    def test_formfield_for_manytomany_widget_override_with_raw_id(self):
+        """
+        The raw_id_fields widget can be overridden by passing a widget in the kwargs.
+        """
+        class SongAdmin(ModelAdmin):
+            raw_id_fields = ['featuring']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "featuring":
+                    kwargs['widget'] = Select()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        field = ma.formfield_for_manytomany(Song._meta.get_field('featuring'), request)
+        self.assertIsInstance(field.widget, Select)
+
+    def test_formfield_for_manytomany_widget_override_with_filter_vertical(self):
+        """
+        The filter_vertical widget can be overridden by passing a widget in the kwargs.
+        """
+        class ValidationTestModelAdmin(ModelAdmin):
+            filter_vertical = ['users']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "users":
+                    kwargs['widget'] = Select()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = ValidationTestModelAdmin(ValidationTestModel, self.site)
+        field = ma.formfield_for_manytomany(ValidationTestModel._meta.get_field('users'), request)
+        self.assertIsInstance(field.widget, Select)
+
+    def test_formfield_for_manytomany_widget_override_with_autocomplete(self):
+        """
+        The autocomplete_fields widget can be overridden by passing a widget in the kwargs.
+        """
+        class SongAdmin(ModelAdmin):
+            autocomplete_fields = ['featuring']
+
+            def formfield_for_manytomany(self, db_field, request, **kwargs):
+                if db_field.name == "featuring":
+                    kwargs['widget'] = Select()
+                return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+        ma = SongAdmin(Song, self.site)
+        field = ma.formfield_for_manytomany(Song._meta.get_field('featuring'), request)
+        self.assertIsInstance(field.widget, Select)
 
 
 class ModelAdminPermissionTests(SimpleTestCase):
