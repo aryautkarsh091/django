@@ -773,6 +773,43 @@ class MailTests(HeadersCheckMixin, SimpleTestCase):
                 with self.assertRaises(ValueError):
                     sanitize_address(email_address, encoding='utf-8')
 
+    def test_non_ascii_dns_non_unicode_email(self):
+        """
+        Regression test for non-ASCII domain names in Message-ID header
+        when email encoding is non-unicode (e.g., iso-8859-1).
+        Non-ASCII DNS names should be converted to Punycode.
+        """
+        from unittest.mock import patch
+        from django.core.mail.utils import CachedDnsName
+
+        # Test with various non-ASCII domain names
+        for hostname, expected_punycode in [
+            ('漢字', 'xn--p8s937b'),
+            ('正宗', 'xn--jbt908a'),
+            ('münchen.de', 'xn--mnchen-3ya.de'),
+        ]:
+            with self.subTest(hostname=hostname):
+                # Create a new CachedDnsName instance and mock socket.getfqdn
+                dns_name = CachedDnsName()
+                with patch('socket.getfqdn', return_value=hostname):
+                    # Clear cache to force re-evaluation
+                    if hasattr(dns_name, '_fqdn'):
+                        delattr(dns_name, '_fqdn')
+                    # Get the encoded domain
+                    encoded_domain = dns_name.get_fqdn()
+                    # Verify it's converted to Punycode
+                    self.assertEqual(encoded_domain, expected_punycode)
+
+                # Test that EmailMessage works with non-unicode encoding
+                with patch('django.core.mail.message.DNS_NAME', dns_name):
+                    email = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])
+                    email.encoding = 'iso-8859-1'
+                    message = email.message()
+                    # Verify Message-ID contains the Punycode version
+                    self.assertIn(expected_punycode, message['Message-ID'])
+                    # Verify Message-ID is ASCII-safe
+                    message['Message-ID'].encode('ascii')
+
 
 @requires_tz_support
 class MailTimeZoneTests(SimpleTestCase):
