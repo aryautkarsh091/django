@@ -836,6 +836,57 @@ class OtherModelTests(SimpleTestCase):
 
         self.assertFalse(Child.check())
 
+    def test_ordering_pointing_to_related_field_pk(self):
+        """Test that ordering by related__pk should be valid."""
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__pk',)
+
+        # This should not raise any errors since pk is a valid field alias
+        self.assertFalse(Child.check())
+
+    def test_ordering_pointing_to_nested_related_field_pk(self):
+        """Test that ordering by nested related__related__pk should be valid."""
+        class GrandParent(models.Model):
+            pass
+
+        class Parent(models.Model):
+            grandparent = models.ForeignKey(GrandParent, models.CASCADE)
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('parent__grandparent__pk',)
+
+        # This should not raise any errors since pk is a valid field alias
+        self.assertFalse(Child.check())
+
+    def test_ordering_pointing_to_invalid_field_with_pk(self):
+        """Test that invalid fields before pk are still caught."""
+        class Parent(models.Model):
+            pass
+
+        class Child(models.Model):
+            parent = models.ForeignKey(Parent, models.CASCADE)
+
+            class Meta:
+                ordering = ('invalid_field__pk',)
+
+        self.assertEqual(Child.check(), [
+            Error(
+                "'ordering' refers to the nonexistent field, related field, "
+                "or lookup 'invalid_field__pk'.",
+                obj=Child,
+                id='models.E015',
+            )
+        ])
+
     def test_name_beginning_with_underscore(self):
         class _Model(models.Model):
             pass

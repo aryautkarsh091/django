@@ -63,3 +63,10 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class OrderedByAuthorPk(Article):
+    """Test ordering by related field pk."""
+    class Meta:
+        proxy = True
+        ordering = ('author__pk',)

@@ -8,7 +8,7 @@ from django.db.models import (
 from django.db.models.functions import Upper
 from django.test import TestCase
 
-from .models import Article, Author, ChildArticle, OrderedByFArticle, Reference
+from .models import Article, Author, ChildArticle, OrderedByAuthorPk, OrderedByFArticle, Reference
 
 
 class OrderingTests(TestCase):
@@ -480,3 +480,33 @@ class OrderingTests(TestCase):
         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
         articles = ChildArticle.objects.order_by('article_ptr')
         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
+
+    def test_default_ordering_by_related_field_pk(self):
+        """Test that ordering by related__pk works correctly."""
+        # Create authors with specific pks
+        author1 = Author.objects.create(name="Author 1")
+        author2 = Author.objects.create(name="Author 2")
+        author3 = Author.objects.create(name="Author 3")
+
+        # Create articles with those authors
+        a1 = OrderedByAuthorPk.objects.create(
+            headline='Article A',
+            pub_date=datetime(2005, 7, 27),
+            author=author3
+        )
+        a2 = OrderedByAuthorPk.objects.create(
+            headline='Article B',
+            pub_date=datetime(2005, 7, 27),
+            author=author1
+        )
+        a3 = OrderedByAuthorPk.objects.create(
+            headline='Article C',
+            pub_date=datetime(2005, 7, 27),
+            author=author2
+        )
+
+        # Should be ordered by author__pk
+        articles = list(OrderedByAuthorPk.objects.filter(
+            headline__in=['Article A', 'Article B', 'Article C']
+        ))
+        self.assertEqual(articles, [a2, a3, a1])
