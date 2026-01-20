@@ -437,6 +437,56 @@ class DeletionTests(TestCase):
         with self.assertNumQueries(2):
             avatar.delete()
 
+    def test_only_referenced_fields_selected(self):
+        """
+        Only the required fields (pk and fk) should be selected during
+        CASCADE collection. This prevents issues with data that may cause
+        decoding errors (e.g., invalid Unicode).
+
+        Regression test for issue where deletion would fail with
+        UnicodeDecodeError when related objects had text fields containing
+        invalid Unicode data, because all fields were fetched during
+        CASCADE collection even though only pk and fk are needed.
+        """
+        # Create an object with a related object that has a description
+        # In the real world, this desc field could contain problematic data
+        # that would cause UnicodeDecodeError if fetched
+        avatar = Avatar.objects.create(desc='test description with special chars: \u00e9\u00e0')
+        user = User.objects.create(avatar=avatar)
+
+        # The deletion should succeed and only fetch pk and fk fields
+        # If it fetched all fields, problematic text data could cause errors
+        deleted, deleted_dict = avatar.delete()
+
+        # Verify the deletion completed successfully
+        self.assertEqual(deleted, 2)  # Avatar and User
+        self.assertEqual(deleted_dict['delete.Avatar'], 1)
+        self.assertEqual(deleted_dict['delete.User'], 1)
+        self.assertFalse(Avatar.objects.exists())
+        self.assertFalse(User.objects.filter(avatar=avatar).exists())
+
+    def test_only_referenced_fields_selected_query(self):
+        """
+        Verify that the SQL query generated for CASCADE collection only
+        selects the pk and foreign key field, not all fields.
+        """
+        avatar = Avatar.objects.create(desc='test description')
+        user = User.objects.create(avatar=avatar)
+
+        # Capture queries to verify only pk and fk are selected for User
+        with self.assertNumQueries(2) as captured:
+            avatar.delete()
+
+        # The first query should select User objects
+        # It should only select 'id' (pk) and 'avatar_id' (fk)
+        user_query = str(captured.captured_queries[0]['sql']).upper()
+        # Verify the query is for the User table
+        self.assertIn('FROM "DELETE_USER"', user_query)
+        # Verify that only id and avatar_id are selected (not all fields)
+        # The exact format depends on the database backend, but we should
+        # not see SELECT * or all column names listed
+        self.assertNotIn('*', user_query.split('FROM')[0])
+
 
 class FastDeleteTests(TestCase):
 

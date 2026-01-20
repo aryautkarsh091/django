@@ -231,10 +231,14 @@ class Collector:
     def related_objects(self, related, objs):
         """
         Get a QuerySet of objects related to `objs` via the relation `related`.
+
+        Use only() to fetch just the pk and the foreign key field. This
+        optimization prevents fetching unnecessary data (e.g., large text
+        fields) which can cause decoding errors and performance issues.
         """
         return related.related_model._base_manager.using(self.using).filter(
             **{"%s__in" % related.field.name: objs}
-        )
+        ).only('pk', related.field.name)
 
     def instances_with_model(self):
         for model, instances in self.data.items():
