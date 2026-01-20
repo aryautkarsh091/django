@@ -892,12 +892,43 @@ class FileStoragePermissions(unittest.TestCase):
         actual_mode = os.stat(self.storage.path(name))[0] & 0o777
         self.assertEqual(actual_mode, 0o654)
 
-    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
     def test_file_upload_default_permissions(self):
         self.storage = FileSystemStorage(self.storage_dir)
         fname = self.storage.save("some_file", ContentFile("data"))
         mode = os.stat(self.storage.path(fname))[0] & 0o777
+        self.assertEqual(mode, 0o644)
+
+    @override_settings(FILE_UPLOAD_PERMISSIONS=None)
+    def test_file_upload_permissions_with_none(self):
+        self.storage = FileSystemStorage(self.storage_dir)
+        fname = self.storage.save("some_file", ContentFile("data"))
+        mode = os.stat(self.storage.path(fname))[0] & 0o777
         self.assertEqual(mode, 0o666 & ~self.umask)
+
+    def test_file_upload_temp_and_memory_permissions_consistent(self):
+        """
+        Ensure TemporaryUploadedFile and MemoryUploadedFile result in
+        the same file permissions when saved (default 0o644).
+        """
+        self.storage = FileSystemStorage(self.storage_dir)
+
+        # Test with a MemoryUploadedFile (in-memory upload)
+        memory_file = ContentFile("data")
+        memory_name = self.storage.save("memory_file", memory_file)
+        memory_mode = os.stat(self.storage.path(memory_name))[0] & 0o777
+
+        # Test with a TemporaryUploadedFile
+        temp_file = TemporaryUploadedFile("temp_file", "text/plain", 0, "utf-8")
+        temp_file.write(b"data")
+        temp_file.seek(0)
+        temp_name = self.storage.save("temp_file", temp_file)
+        temp_mode = os.stat(self.storage.path(temp_name))[0] & 0o777
+        temp_file.close()
+
+        # Both should have the same permissions (0o644)
+        self.assertEqual(memory_mode, 0o644)
+        self.assertEqual(temp_mode, 0o644)
+        self.assertEqual(memory_mode, temp_mode)
 
     @override_settings(FILE_UPLOAD_DIRECTORY_PERMISSIONS=0o765)
     def test_file_upload_directory_permissions(self):
