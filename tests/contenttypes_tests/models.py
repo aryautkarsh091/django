@@ -1,3 +1,4 @@
+import uuid
 from urllib.parse import quote
 
 from django.contrib.contenttypes.fields import (
@@ -136,3 +137,28 @@ class ModelWithM2MToSite(models.Model):
 
     def get_absolute_url(self):
         return '/title/%s/' % quote(self.title)
+
+
+# Models for testing GenericForeignKey with UUID primary keys
+class UUIDFoo(models.Model):
+    """Model with UUID primary key for testing GenericForeignKey."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.name
+
+
+class Bar(models.Model):
+    """Model with GenericForeignKey that can point to UUIDFoo."""
+    foo_content_type = models.ForeignKey(
+        ContentType,
+        related_name='bar_set',
+        on_delete=models.CASCADE,
+        db_index=True
+    )
+    foo_object_id = models.CharField(max_length=255, db_index=True)
+    foo = GenericForeignKey('foo_content_type', 'foo_object_id')
+
+    def __str__(self):
+        return f'Bar(foo={self.foo})'
