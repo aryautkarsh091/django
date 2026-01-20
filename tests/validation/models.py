@@ -118,6 +118,26 @@ class GenericIPAddrUnpackUniqueTest(models.Model):
     generic_v4unpack_ip = models.GenericIPAddressField(null=True, blank=True, unique=True, unpack_ipv4=True)
 
 
+class ArticleManager(models.Manager):
+    """Manager that excludes archived articles by default."""
+    def get_queryset(self):
+        return super().get_queryset().filter(archived=False)
+
+
+class Article2(models.Model):
+    """Model with a custom default manager that filters archived articles."""
+    title = models.CharField(max_length=100)
+    archived = models.BooleanField(default=False)
+
+    # Default manager excludes archived articles
+    objects = ArticleManager()
+
+
+class FavoriteArticle(models.Model):
+    """Model with a ForeignKey to Article2."""
+    article = models.ForeignKey(Article2, on_delete=models.CASCADE)
+
+
 # A model can't have multiple AutoFields
 # Refs #12467.
 assertion_error = None
