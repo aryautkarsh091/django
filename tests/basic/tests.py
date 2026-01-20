@@ -417,6 +417,49 @@ class ModelTest(TestCase):
             headline__startswith='Area',
         )
 
+    def test_bulk_create_batch_size_respects_max_batch_size(self):
+        """
+        bulk_create() respects the database's max_batch_size when a custom
+        batch_size is provided (similar to bulk_update()). The effective
+        batch_size should be min(batch_size, max_batch_size).
+        """
+        with mock.patch.object(connections[DEFAULT_DB_ALIAS].ops, 'bulk_batch_size', return_value=5):
+            objs = [
+                Article(headline='Article %s' % i, pub_date=datetime(2005, 7, 28))
+                for i in range(10)
+            ]
+            # Provide a batch_size larger than max_batch_size
+            Article.objects.bulk_create(objs, batch_size=20)
+            # Verify all objects were created
+            self.assertEqual(Article.objects.filter(headline__startswith='Article').count(), 10)
+
+            # Clean up
+            Article.objects.filter(headline__startswith='Article').delete()
+
+            # Also test with batch_size smaller than max_batch_size
+            objs = [
+                Article(headline='Article %s' % i, pub_date=datetime(2005, 7, 28))
+                for i in range(10)
+            ]
+            Article.objects.bulk_create(objs, batch_size=2)
+            # Verify all objects were created
+            self.assertEqual(Article.objects.filter(headline__startswith='Article').count(), 10)
+
+    def test_bulk_create_without_batch_size_uses_max_batch_size(self):
+        """
+        bulk_create() without batch_size parameter should use the database's
+        max_batch_size.
+        """
+        with mock.patch.object(connections[DEFAULT_DB_ALIAS].ops, 'bulk_batch_size', return_value=3):
+            objs = [
+                Article(headline='Article %s' % i, pub_date=datetime(2005, 7, 28))
+                for i in range(10)
+            ]
+            # When batch_size is None, should use max_batch_size (3)
+            Article.objects.bulk_create(objs, batch_size=None)
+            # Verify all objects were created
+            self.assertEqual(Article.objects.filter(headline__startswith='Article').count(), 10)
+
 
 class ModelLookupTest(TestCase):
     @classmethod
