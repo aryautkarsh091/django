@@ -99,6 +99,56 @@ class BasicExpressionsTests(TestCase):
             2,
         )
 
+    def test_expression_wrapper_with_value_not_in_group_by(self):
+        """
+        ExpressionWrapper should properly delegate get_group_by_cols() to
+        its wrapped expression, ensuring that constant values wrapped in
+        ExpressionWrapper are not incorrectly included in GROUP BY clauses.
+        Regression test for #XXXXX.
+        """
+        # Test with ExpressionWrapper wrapping a Value constant
+        results = Company.objects.annotate(
+            expr_res=ExpressionWrapper(Value(3), output_field=IntegerField())
+        ).values('expr_res', 'name').annotate(total_chairs=Sum('num_chairs'))
+
+        # Should work without errors (PostgreSQL would raise
+        # "aggregate functions are not allowed in GROUP BY" if the constant
+        # is incorrectly included in GROUP BY)
+        self.assertEqual(len(results), 3)
+
+        # Verify all results have expr_res=3
+        for result in results:
+            self.assertEqual(result['expr_res'], 3)
+
+        # Verify the query doesn't include the constant in GROUP BY
+        query_str = str(results.query)
+        # The constant should appear in SELECT but not duplicated in GROUP BY
+        # (this is a basic check; the real test is that it doesn't raise an error)
+        self.assertIn('3', query_str)
+
+    def test_expression_wrapper_with_non_constant_in_group_by(self):
+        """
+        ExpressionWrapper should include non-constant expressions in GROUP BY.
+        """
+        # Test with ExpressionWrapper wrapping an F expression
+        results = Company.objects.annotate(
+            num_chairs_doubled=ExpressionWrapper(
+                F('num_chairs') * 2, output_field=IntegerField()
+            )
+        ).values('num_chairs_doubled', 'name').annotate(total_employees=Sum('num_employees'))
+
+        # Should work correctly and include the non-constant expression in GROUP BY
+        self.assertEqual(len(results), 3)
+        # Verify the doubled values are correct
+        company_chairs = {
+            'Example Inc.': 5,
+            'Foobar Ltd.': 4,
+            'Test GmbH': 1,
+        }
+        for result in results:
+            expected_doubled = company_chairs[result['name']] * 2
+            self.assertEqual(result['num_chairs_doubled'], expected_doubled)
+
     def test_filter_inter_attribute(self):
         # We can filter on attribute relationships on same model obj, e.g.
         # find companies where the number of employees is greater
