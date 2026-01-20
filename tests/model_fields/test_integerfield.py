@@ -154,6 +154,26 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_simple_lazy_object(self):
+        """
+        Test that IntegerField works with SimpleLazyObject values.
+        Regression test for issue where SimpleLazyObject in queries would
+        raise TypeError in get_prep_value.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # SimpleLazyObject wrapping an integer should work
+        lazy_value = SimpleLazyObject(lambda: 42)
+        instance = self.model(value=lazy_value)
+        instance.save()
+        self.assertEqual(instance.value, 42)
+
+        # Should also work in queries
+        lazy_filter_value = SimpleLazyObject(lambda: 42)
+        qs = self.model.objects.filter(value=lazy_filter_value)
+        self.assertEqual(qs.count(), 1)
+        self.assertEqual(qs[0].value, 42)
+
 
 class SmallIntegerFieldTests(IntegerFieldTests):
     model = SmallIntegerModel

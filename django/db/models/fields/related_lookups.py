@@ -25,6 +25,14 @@ class MultiColSource:
 
 def get_normalized_value(value, lhs):
     from django.db.models import Model
+    from django.utils.functional import LazyObject, empty
+
+    # Unwrap SimpleLazyObject and other LazyObject instances
+    if isinstance(value, LazyObject):
+        if value._wrapped is empty:
+            value._setup()
+        value = value._wrapped
+
     if isinstance(value, Model):
         value_list = []
         sources = lhs.output_field.get_path_info()[-1].target_fields

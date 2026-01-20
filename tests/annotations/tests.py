@@ -619,3 +619,32 @@ class NonAggregateAnnotationTestCase(TestCase):
             total_books=Subquery(long_books_qs, output_field=IntegerField()),
         ).values('name')
         self.assertCountEqual(publisher_books_qs, [{'name': 'Sams'}, {'name': 'Morgan Kaufmann'}])
+
+    def test_annotation_filter_with_subquery_and_simplelazyobject(self):
+        """
+        Test that SimpleLazyObject works correctly with nested subquery annotations.
+        Regression test for issue where SimpleLazyObject in a filter with a
+        nested subquery annotation would raise TypeError.
+        """
+        from django.utils.functional import SimpleLazyObject
+
+        # Create a nested subquery similar to the bug report
+        # We'll use Store -> Book -> Publisher.num_awards
+        award_count_subquery = Book.objects.filter(
+            store=OuterRef('pk')
+        ).annotate(
+            awards=Subquery(
+                Publisher.objects.filter(pk=OuterRef('publisher_id')).values('num_awards')
+            )
+        ).values('awards')
+
+        # Create a SimpleLazyObject wrapping an integer value
+        lazy_award_value = SimpleLazyObject(lambda: 3)
+
+        # This should not raise TypeError
+        queryset = Store.objects.annotate(
+            award_count=Subquery(award_count_subquery)
+        ).filter(award_count=lazy_award_value)
+
+        # Should be able to evaluate the queryset without errors
+        list(queryset)

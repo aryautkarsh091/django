@@ -71,7 +71,14 @@ class Lookup:
         if hasattr(self.rhs, 'resolve_expression'):
             return self.rhs
         if self.prepare_rhs and hasattr(self.lhs.output_field, 'get_prep_value'):
-            return self.lhs.output_field.get_prep_value(self.rhs)
+            # Handle Model instances by extracting their pk value.
+            # This is needed when comparing a scalar field (like IntegerField from a Subquery)
+            # with a model instance or a SimpleLazyObject wrapping a model instance.
+            rhs = self.rhs
+            if hasattr(rhs, '_meta') and hasattr(rhs._meta, 'pk'):
+                # rhs is a Model instance, extract its pk for scalar comparison
+                rhs = rhs.pk
+            return self.lhs.output_field.get_prep_value(rhs)
         return self.rhs
 
     def get_db_prep_lookup(self, value, connection):
