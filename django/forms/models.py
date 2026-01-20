@@ -42,15 +42,22 @@ def construct_instance(form, instance, fields=None, exclude=None):
         if not f.editable or isinstance(f, models.AutoField) \
                 or f.name not in cleaned_data:
             continue
+        # Skip fields that are not in the form's Meta.fields (unless they're
+        # not in form.fields, meaning they were added to cleaned_data programmatically)
         if fields is not None and f.name not in fields:
-            continue
+            # Allow fields added to cleaned_data in clean() to be saved
+            if f.name in form.fields:
+                continue
         if exclude and f.name in exclude:
             continue
         # Leave defaults for fields that aren't in POST data, except for
         # checkbox inputs because they don't appear in POST data if not checked.
-        if (f.has_default() and
-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
-            continue
+        if f.has_default() and f.name in form.fields:
+            # Only skip if field is in form.fields and value was omitted from data
+            if form[f.name].field.widget.value_omitted_from_data(
+                form.data, form.files, form.add_prefix(f.name)
+            ):
+                continue
         # Defer saving file-type fields until after the other fields, so a
         # callable upload_to can use the values from other fields.
         if isinstance(f, models.FileField):

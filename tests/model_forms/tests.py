@@ -2916,3 +2916,151 @@ class ModelToDictTests(TestCase):
         # If data were a QuerySet, it would be reevaluated here and give "red"
         # instead of the original value.
         self.assertEqual(data, [blue])
+
+
+class CleanedDataOverwritesDefaultsTests(TestCase):
+    """
+    Tests that cleaned_data values can overwrite model field default values
+    even when the field is not in the POST data.
+    """
+
+    def test_cleaned_data_overrides_default_value(self):
+        """
+        cleaned_data should be able to overwrite a field's default value
+        even when the field was not in the submitted form data.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'mode']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override the default value with a different value
+                cleaned_data['category'] = 2  # Override default of 3
+                return cleaned_data
+
+        # Create a form without category in the data
+        form = PublicationDefaultsForm(data={'title': 'Test', 'mode': 'di'})
+        self.assertTrue(form.is_valid())
+
+        # Save the instance
+        instance = form.save()
+
+        # The category should be 2 (from cleaned_data), not 3 (the default)
+        self.assertEqual(instance.category, 2)
+
+    def test_cleaned_data_overrides_callable_default(self):
+        """
+        cleaned_data should override callable defaults.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override the callable default mode
+                cleaned_data['mode'] = 'de'  # Override default of 'di'
+                return cleaned_data
+
+        form = PublicationDefaultsForm(data={'title': 'Test'})
+        self.assertTrue(form.is_valid())
+
+        instance = form.save()
+
+        # The mode should be 'de' (from cleaned_data), not 'di' (the default)
+        self.assertEqual(instance.mode, 'de')
+
+    def test_cleaned_data_overrides_boolean_default(self):
+        """
+        cleaned_data should override boolean defaults.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Override the boolean default
+                cleaned_data['active'] = False  # Override default of True
+                return cleaned_data
+
+        form = PublicationDefaultsForm(data={'title': 'Test'})
+        self.assertTrue(form.is_valid())
+
+        instance = form.save()
+
+        # The active should be False (from cleaned_data), not True (the default)
+        self.assertEqual(instance.active, False)
+
+    def test_default_preserved_when_not_in_cleaned_data(self):
+        """
+        When a field is neither in POST data nor in cleaned_data,
+        the model's default value should be preserved.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'mode']
+
+            def clean(self):
+                # Don't modify cleaned_data
+                return super().clean()
+
+        form = PublicationDefaultsForm(data={'title': 'Test', 'mode': 'di'})
+        self.assertTrue(form.is_valid())
+
+        instance = form.save()
+
+        # The category should have its default value of 3
+        self.assertEqual(instance.category, 3)
+        # The active should have its default value of True
+        self.assertEqual(instance.active, True)
+
+    def test_checkbox_with_default_unchecked(self):
+        """
+        Test that checkbox fields with defaults work correctly when unchecked.
+        Checkboxes don't appear in POST data when unchecked, but BooleanField
+        converts the absence to False.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'active']
+
+        # active is a BooleanField with default=True
+        # When unchecked (not in POST data), BooleanField sets it to False
+        form = PublicationDefaultsForm(data={'title': 'Test'})  # 'active' not in data
+        self.assertTrue(form.is_valid())
+
+        instance = form.save()
+
+        # The active field should be False because BooleanField interprets
+        # absence as False (this is the expected checkbox behavior)
+        self.assertEqual(instance.active, False)
+
+    def test_checkbox_overridden_in_cleaned_data(self):
+        """
+        Test that checkbox fields can be overridden in cleaned_data.
+        """
+        class PublicationDefaultsForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ['title', 'active']
+
+            def clean(self):
+                cleaned_data = super().clean()
+                # Force active to False even though it has a True default
+                cleaned_data['active'] = False
+                return cleaned_data
+
+        form = PublicationDefaultsForm(data={'title': 'Test', 'active': True})
+        self.assertTrue(form.is_valid())
+
+        instance = form.save()
+
+        # The active should be False (from cleaned_data override)
+        self.assertEqual(instance.active, False)
