@@ -408,6 +408,17 @@ class BaseDatabaseSchemaEditor:
             **constraint_kwargs
         )
         if len(constraint_names) != 1:
+            # When deleting an index, exclude any unique constraints as they
+            # should be managed separately via unique_together
+            if constraint_kwargs.get('index'):
+                unique_constraint_names = self._constraint_names(
+                    model, columns, unique=True, exclude=meta_constraint_names
+                )
+                constraint_names = [
+                    name for name in constraint_names
+                    if name not in unique_constraint_names
+                ]
+        if len(constraint_names) != 1:
             raise ValueError("Found wrong number (%s) of constraints for %s(%s)" % (
                 len(constraint_names),
                 model._meta.db_table,
