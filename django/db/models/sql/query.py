@@ -1124,6 +1124,12 @@ class Query(BaseExpression):
 
     def check_filterable(self, expression):
         """Raise an error if expression cannot be used in a WHERE clause."""
+        # Skip filterable check for model instances - they may have a
+        # 'filterable' field that is unrelated to the filterable attribute
+        # used by SQL expressions.
+        if hasattr(expression, '_meta'):
+            # This is a model instance, not a SQL expression
+            return
         if not getattr(expression, 'filterable', True):
             raise NotSupportedError(
                 expression.__class__.__name__ + ' is disallowed in the filter '

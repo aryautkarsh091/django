@@ -745,3 +745,18 @@ class JSONFieldNullable(models.Model):
 
     class Meta:
         required_db_features = {'supports_json_field'}
+
+
+# Test models for regression test of #31669
+# Issue: QuerySet raises NotSupportedError when RHS has filterable=False attribute
+class ModelWithFilterableField(models.Model):
+    """A model with a 'filterable' field to test that it doesn't conflict with
+    the SQL expression 'filterable' attribute."""
+    name = models.CharField(max_length=50)
+    filterable = models.BooleanField(default=False)
+
+
+class ModelWithFKToFilterableField(models.Model):
+    """A model with a FK to ModelWithFilterableField to test filtering."""
+    value = models.CharField(max_length=50)
+    related = models.ForeignKey(ModelWithFilterableField, on_delete=models.CASCADE)

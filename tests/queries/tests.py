@@ -23,7 +23,8 @@ from .models import (
     ExtraInfo, Fan, Food, Identifier, Individual, Item, Job,
     JobResponsibilities, Join, LeafA, LeafB, LoopX, LoopZ, ManagedModel,
     Member, MixedCaseDbColumnCategoryItem, MixedCaseFieldCategoryItem, ModelA,
-    ModelB, ModelC, ModelD, MyObject, NamedCategory, Node, Note, NullableName,
+    ModelB, ModelC, ModelD, ModelWithFKToFilterableField,
+    ModelWithFilterableField, MyObject, NamedCategory, Node, Note, NullableName,
     Number, ObjectA, ObjectB, ObjectC, OneToOneCategory, Order, OrderItem,
     Page, Paragraph, Person, Plaything, PointerA, Program, ProxyCategory,
     ProxyObjectA, ProxyObjectB, Ranking, Related, RelatedIndividual,
@@ -3974,3 +3975,37 @@ class Ticket23622Tests(TestCase):
             set(Ticket23605A.objects.filter(qy).values_list('pk', flat=True))
         )
         self.assertSequenceEqual(Ticket23605A.objects.filter(qx), [a2])
+
+    def test_model_with_filterable_field(self):
+        """
+        Regression test for #31669: QuerySet should not raise NotSupportedError
+        when filtering with a model instance that has a 'filterable' field.
+        The 'filterable' attribute is used by SQL expressions to indicate if they
+        can be used in WHERE clauses, but model instances may have a field named
+        'filterable' which is unrelated.
+        """
+        # Create a model instance with filterable=False
+        related_obj = ModelWithFilterableField.objects.create(
+            name='Test', filterable=False
+        )
+        # Create an object that references it
+        obj = ModelWithFKToFilterableField.objects.create(
+            value='Dark Vador', related=related_obj
+        )
+        # This should not raise NotSupportedError despite filterable=False
+        result = ModelWithFKToFilterableField.objects.filter(
+            value='Dark Vador', related=related_obj
+        )
+        self.assertSequenceEqual(result, [obj])
+
+        # Also test with filterable=True to ensure it works in both cases
+        related_obj2 = ModelWithFilterableField.objects.create(
+            name='Test2', filterable=True
+        )
+        obj2 = ModelWithFKToFilterableField.objects.create(
+            value='Luke', related=related_obj2
+        )
+        result2 = ModelWithFKToFilterableField.objects.filter(
+            value='Luke', related=related_obj2
+        )
+        self.assertSequenceEqual(result2, [obj2])
