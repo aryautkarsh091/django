@@ -1,8 +1,10 @@
 import unittest
 
 from django.contrib.admindocs.utils import (
-    docutils_is_available, parse_docstring, parse_rst, trim_docstring,
+    docutils_is_available, parse_docstring, parse_rst,
+    replace_named_groups, replace_unnamed_groups, trim_docstring,
 )
+from django.test import SimpleTestCase
 
 from .tests import AdminDocsSimpleTestCase
 
@@ -118,3 +120,80 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+
+class ReplaceNamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_named_groups() function.
+    """
+    def test_basic_named_group(self):
+        """
+        Test basic named group replacement.
+        """
+        pattern = r'^(?P<a>\w+)/b/(\w+)$'
+        expected = r'^<a>/b/(\w+)$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_multiple_named_groups(self):
+        """
+        Test replacement of multiple named groups with trailing slash.
+        """
+        pattern = r'^(?P<a>\w+)/b/(?P<c>\w+)/$'
+        expected = r'^<a>/b/<c>/$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_named_group_at_end(self):
+        """
+        Test that a named group at the end without trailing content is replaced.
+        Regression test for the issue where trailing groups weren't replaced.
+        """
+        pattern = r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)'
+        expected = r'entries/<pk>/relationships/<related_field>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_single_trailing_named_group(self):
+        """
+        Test single trailing named group.
+        """
+        pattern = r'^(?P<trailing>\w+)$'
+        expected = r'^<trailing>$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_two_groups_second_trailing(self):
+        """
+        Test two named groups where the second one is trailing.
+        """
+        pattern = r'(?P<first>\w+)/(?P<second>\w+)'
+        expected = r'<first>/<second>'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+    def test_nested_groups(self):
+        """
+        Test named group with nested parentheses.
+        """
+        pattern = r'^(?P<a>(x|y))/b$'
+        expected = r'^<a>/b$'
+        self.assertEqual(replace_named_groups(pattern), expected)
+
+
+class ReplaceUnnamedGroupsTests(SimpleTestCase):
+    """
+    Tests for replace_unnamed_groups() function.
+    Note: This function is typically called after replace_named_groups().
+    """
+    def test_basic_unnamed_group(self):
+        """
+        Test basic unnamed group replacement after named groups are replaced.
+        """
+        # First replace named groups, then unnamed groups
+        pattern = r'^<a>/b/(\w+)$'
+        expected = r'^<a>/b/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
+
+    def test_nested_unnamed_groups(self):
+        """
+        Test unnamed group with nested parentheses after named groups are replaced.
+        """
+        pattern = r'^<a>/b/((x|y)\w+)$'
+        expected = r'^<a>/b/<var>$'
+        self.assertEqual(replace_unnamed_groups(pattern), expected)
