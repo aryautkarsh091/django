@@ -580,6 +580,10 @@ class BaseDatabaseOperations:
 
     def convert_durationfield_value(self, value, expression, connection):
         if value is not None:
+            # Ensure value is an integer (microseconds). Some database backends
+            # might return strings or decimal values from duration arithmetic.
+            if not isinstance(value, (int, float)):
+                value = int(value)
             return datetime.timedelta(0, 0, value)
 
     def check_expression_support(self, expression):
