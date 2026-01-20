@@ -228,3 +228,50 @@ class QuerySetSetOperationTests(TestCase):
         qs1 = Number.objects.all()
         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
         self.assertEqual(qs1.difference(qs2).count(), 2)
+
+    def test_union_with_ordering_and_derived_qs(self):
+        # Regression test for #29197
+        # Ensure that creating a derived queryset with order_by() doesn't
+        # affect the original union queryset by modifying combined_queries.
+        ReservedName.objects.create(name='rn1', order=1)
+        ReservedName.objects.create(name='rn2', order=2)
+        ReservedName.objects.create(name='rn0', order=0)
+        ReservedName.objects.create(name='rn9', order=9)
+        qs = (
+            ReservedName.objects.filter(order__in=[1, 2])
+            .union(ReservedName.objects.filter(order__in=[0, 9]))
+            .order_by('order')
+        )
+        # Evaluate the original queryset to ensure it works
+        original_result1 = list(qs)
+        self.assertEqual(len(original_result1), 4)
+        # Create a derived queryset with different ordering
+        # This should not mutate the combined queries in the original qs
+        derived_qs = qs.order_by().values_list('pk', flat=True)
+        # The derived queryset should work
+        list(derived_qs)
+        # The original queryset should still work (this was breaking before)
+        # If combined_queries are shared, order_by on combined queries will be cleared
+        original_result2 = list(qs)
+        self.assertEqual(len(original_result2), 4)
+        # Check that results are ordered correctly
+        orders = [obj.order for obj in original_result2]
+        self.assertEqual(orders, [0, 1, 2, 9])
+
+    def test_union_multiple_models_with_values_list_and_order(self):
+        # Regression test for #29197
+        # Test union with values_list() and different orderings doesn't break
+        ReservedName.objects.create(name='rn1', order=1)
+        ReservedName.objects.create(name='rn2', order=2)
+
+        qs1 = ReservedName.objects.filter(order__in=[1, 2]).values_list('order', flat=True)
+        qs2 = Number.objects.filter(num__in=[3, 4]).values_list('num', flat=True)
+        union_qs = qs1.union(qs2).order_by('order')
+
+        # Create derived queryset should not affect the original
+        derived = union_qs.order_by()
+        list(derived)
+
+        # Original queryset should still work
+        result = list(union_qs)
+        self.assertEqual(result, [1, 2, 3, 4])

@@ -328,6 +328,13 @@ class Query(BaseExpression):
             obj.subq_aliases = self.subq_aliases.copy()
         obj.used_aliases = self.used_aliases.copy()
         obj._filtered_relations = self._filtered_relations.copy()
+        # Clone combined queries to avoid mutating the original queries
+        # when creating derived querysets (e.g., via order_by(), values_list()).
+        # Without this, modifications to the combined queries in a derived
+        # queryset would affect the original queryset, potentially causing
+        # SQL errors like "ORDER BY position X is not in select list".
+        if self.combined_queries:
+            obj.combined_queries = tuple(q.clone() for q in self.combined_queries)
         # Clear the cached_property
         try:
             del obj.base_table
