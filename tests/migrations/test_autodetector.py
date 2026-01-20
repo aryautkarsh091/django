@@ -2400,3 +2400,31 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_alter_field_to_fk_dependency_other_app(self):
+        """
+        Changing a field to a ForeignKey should add a dependency on the
+        related model's app.
+        """
+        # Model with a UUIDField
+        author_with_uuid = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.UUIDField(null=True, blank=True)),
+        ])
+        # Model with ForeignKey instead of UUIDField
+        author_with_fk = ModelState("testapp", "Author", [
+            ("id", models.AutoField(primary_key=True)),
+            ("book_id", models.ForeignKey("otherapp.Book", models.SET_NULL, null=True, blank=True)),
+        ])
+        # The related model in another app
+        book = ModelState("otherapp", "Book", [
+            ("id", models.UUIDField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        changes = self.get_changes([author_with_uuid, book], [author_with_fk, book])
+        # Right number/type of migrations?
+        self.assertNumberMigrations(changes, 'testapp', 1)
+        self.assertOperationTypes(changes, 'testapp', 0, ["AlterField"])
+        self.assertOperationAttributes(changes, 'testapp', 0, 0, name="book_id")
+        # Check that the migration has a dependency on the otherapp
+        self.assertMigrationDependencies(changes, 'testapp', 0, [("otherapp", "__first__")])
