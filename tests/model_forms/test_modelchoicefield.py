@@ -3,11 +3,11 @@ import datetime
 from django import forms
 from django.core.validators import ValidationError
 from django.forms.models import ModelChoiceIterator
-from django.forms.widgets import CheckboxSelectMultiple
+from django.forms.widgets import CheckboxSelectMultiple, RadioSelect
 from django.template import Context, Template
 from django.test import TestCase
 
-from .models import Article, Author, Book, Category, Writer
+from .models import Article, Author, Award, Book, Category, Character, Writer
 
 
 class ModelChoiceFieldTests(TestCase):
@@ -353,3 +353,95 @@ class ModelChoiceFieldTests(TestCase):
         )
         with self.assertNumQueries(2):
             template.render(Context({'form': CategoriesForm()}))
+
+    def test_radioselect_blank_false_foreign_key(self):
+        """
+        RadioSelect widget for ForeignKey with blank=False should not present
+        a blank option.
+        """
+        # Create test data
+        c1 = Character.objects.create(username='user1', last_action=datetime.datetime.now())
+        c2 = Character.objects.create(username='user2', last_action=datetime.datetime.now())
+
+        # Test with ModelForm
+        class AwardForm(forms.ModelForm):
+            class Meta:
+                model = Award
+                fields = ['name', 'character']
+                widgets = {'character': RadioSelect()}
+
+        form = AwardForm()
+        # The field should not have an empty label
+        self.assertIsNone(form.fields['character'].empty_label)
+        # The rendered HTML should not contain a blank option
+        rendered = str(form['character'])
+        self.assertNotIn('value=""', rendered)
+        self.assertNotIn('---------', rendered)
+
+        # Test with explicit ModelChoiceField
+        field = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=RadioSelect(),
+            required=True
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        # Should only have the two characters, no blank option
+        self.assertEqual(len(choices), 2)
+        # Verify no empty option
+        self.assertNotEqual(choices[0][0], '')
+        self.assertNotEqual(choices[1][0], '')
+
+    def test_radioselect_blank_false_with_initial(self):
+        """
+        RadioSelect widget with required=True and initial value should not
+        present a blank option.
+        """
+        c1 = Character.objects.create(username='user1', last_action=datetime.datetime.now())
+        c2 = Character.objects.create(username='user2', last_action=datetime.datetime.now())
+
+        field = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=RadioSelect(),
+            required=True,
+            initial=c1
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        self.assertEqual(len(choices), 2)
+
+    def test_radioselect_blank_true(self):
+        """
+        RadioSelect widget with required=False should present a blank option.
+        """
+        c1 = Character.objects.create(username='user1', last_action=datetime.datetime.now())
+        c2 = Character.objects.create(username='user2', last_action=datetime.datetime.now())
+
+        field = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=RadioSelect(),
+            required=False
+        )
+        self.assertEqual(field.empty_label, '---------')
+        choices = list(field.choices)
+        # Should have blank option plus the two characters
+        self.assertEqual(len(choices), 3)
+        self.assertEqual(choices[0][0], '')
+
+    def test_checkboxselectmultiple_blank_false(self):
+        """
+        CheckboxSelectMultiple widget should not present a blank option
+        when required=True.
+        """
+        c1 = Character.objects.create(username='user1', last_action=datetime.datetime.now())
+        c2 = Character.objects.create(username='user2', last_action=datetime.datetime.now())
+
+        field = forms.ModelChoiceField(
+            queryset=Character.objects.all(),
+            widget=CheckboxSelectMultiple(),
+            required=True
+        )
+        self.assertIsNone(field.empty_label)
+        choices = list(field.choices)
+        # Should only have the two characters, no blank option
+        self.assertEqual(len(choices), 2)
