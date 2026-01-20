@@ -522,3 +522,47 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+    @isolate_apps('model_inheritance')
+    def test_multiple_o2o_to_parent(self):
+        """
+        Regression test for #XXXXX: When a child model has multiple
+        OneToOneFields to its parent, the field marked with parent_link=True
+        should be used as the primary key, regardless of field declaration order.
+        """
+        class Document(models.Model):
+            class Meta:
+                app_label = 'model_inheritance'
+
+        # Test case 1: parent_link field declared before non-parent-link field
+        class Picking1(Document):
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+            origin = models.OneToOneField(
+                Document, related_name='picking1', on_delete=models.PROTECT
+            )
+
+            class Meta:
+                app_label = 'model_inheritance'
+
+        # Test case 2: parent_link field declared after non-parent-link field
+        class Picking2(Document):
+            origin = models.OneToOneField(
+                Document, related_name='picking2', on_delete=models.PROTECT
+            )
+            document_ptr = models.OneToOneField(
+                Document, on_delete=models.CASCADE, parent_link=True, related_name='+'
+            )
+
+            class Meta:
+                app_label = 'model_inheritance'
+
+        # Both should work and use document_ptr as the primary key
+        self.assertEqual(Picking1._meta.pk.name, 'document_ptr')
+        self.assertEqual(Picking2._meta.pk.name, 'document_ptr')
+        # origin should not be a parent link in either case
+        origin1 = Picking1._meta.get_field('origin')
+        origin2 = Picking2._meta.get_field('origin')
+        self.assertFalse(origin1.remote_field.parent_link)
+        self.assertFalse(origin2.remote_field.parent_link)
