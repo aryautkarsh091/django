@@ -379,6 +379,7 @@ def help_text_for_field(name, model):
 
 def display_for_field(value, field, empty_value_display):
     from django.contrib.admin.templatetags.admin_list import _boolean_icon
+    from django.forms.fields import InvalidJSONInput
 
     if getattr(field, 'flatchoices', None):
         return dict(field.flatchoices).get(value, empty_value_display)
@@ -398,6 +399,11 @@ def display_for_field(value, field, empty_value_display):
         return formats.number_format(value)
     elif isinstance(field, models.FileField) and value:
         return format_html('<a href="{}">{}</a>', value.url, value)
+    elif isinstance(field, models.JSONField):
+        # Use the field's formfield prepare_value to handle InvalidJSONInput
+        if isinstance(value, InvalidJSONInput):
+            return value
+        return field.get_prep_value(value)
     else:
         return display_for_value(value, empty_value_display)
 
