@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime
 
 from django.forms import (
@@ -172,3 +173,23 @@ class MultiValueFieldTest(SimpleTestCase):
         })
         form.is_valid()
         self.assertEqual(form.cleaned_data['field1'], 'some text,JP,2007-04-25 06:24:00')
+
+    def test_multivalue_field_deepcopy_copies_error_messages(self):
+        """
+        Test that MultiValueField's __deepcopy__ creates independent error_messages.
+        """
+        field1 = MultiValueField(
+            fields=(CharField(), CharField()),
+            error_messages={'required': 'Custom required', 'invalid': 'Custom invalid'}
+        )
+        field2 = copy.deepcopy(field1)
+
+        # Verify they have different error_messages dictionaries
+        self.assertIsNot(field1.error_messages, field2.error_messages)
+
+        # Modify field2's error_messages
+        field2.error_messages['required'] = 'Modified message'
+
+        # Verify field1's error_messages are unchanged
+        self.assertEqual(field1.error_messages['required'], 'Custom required')
+        self.assertEqual(field2.error_messages['required'], 'Modified message')
