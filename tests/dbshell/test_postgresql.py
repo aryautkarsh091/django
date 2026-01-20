@@ -19,6 +19,7 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
         def _mock_subprocess_run(*args, env=os.environ, **kwargs):
             self.subprocess_args = list(*args)
             self.pgpassword = env.get('PGPASSWORD')
+            self.subprocess_env = env
             return subprocess.CompletedProcess(self.subprocess_args, 0)
         with mock.patch('subprocess.run', new=_mock_subprocess_run):
             DatabaseClient.runshell_db(dbinfo)
@@ -94,3 +95,46 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
             DatabaseClient.runshell_db({})
         # dbshell restores the original handler.
         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+
+    def test_ssl_certificate(self):
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': 'root.crt',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
+                None,
+            )
+        )
+        self.assertEqual(self.subprocess_env.get('PGSSLMODE'), 'verify-ca')
+        self.assertEqual(self.subprocess_env.get('PGSSLROOTCERT'), 'root.crt')
+        self.assertEqual(self.subprocess_env.get('PGSSLCERT'), 'client.crt')
+        self.assertEqual(self.subprocess_env.get('PGSSLKEY'), 'client.key')
+
+    def test_ssl_certificate_with_password(self):
+        self.assertEqual(
+            self._run_it({
+                'database': 'dbname',
+                'user': 'someuser',
+                'password': 'somepassword',
+                'host': 'somehost',
+                'port': '444',
+                'sslmode': 'verify-ca',
+                'sslrootcert': 'root.crt',
+                'sslcert': 'client.crt',
+                'sslkey': 'client.key',
+            }), (
+                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
+                'somepassword',
+            )
+        )
+        self.assertEqual(self.subprocess_env.get('PGSSLMODE'), 'verify-ca')
+        self.assertEqual(self.subprocess_env.get('PGSSLROOTCERT'), 'root.crt')
+        self.assertEqual(self.subprocess_env.get('PGSSLCERT'), 'client.crt')
+        self.assertEqual(self.subprocess_env.get('PGSSLKEY'), 'client.key')
