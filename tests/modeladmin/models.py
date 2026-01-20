@@ -2,6 +2,40 @@ from django.contrib.auth.models import User
 from django.db import models
 
 
+# A custom descriptor that raises AttributeError when accessed on the class
+# (similar to django-positions PositionField)
+class InstanceOnlyDescriptor:
+    """
+    A descriptor that raises AttributeError when accessed on the model class,
+    but works fine when accessed on instances. This simulates fields like
+    PositionField from django-positions.
+    """
+    def __init__(self, field):
+        self.field = field
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            # Accessed on the class, not an instance - raise AttributeError
+            raise AttributeError(
+                f"'{self.field.name}' is only accessible via instances."
+            )
+        # Accessed on an instance - return the value
+        return instance.__dict__.get(self.field.name)
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.field.name] = value
+
+
+class InstanceOnlyField(models.IntegerField):
+    """
+    A custom field that uses InstanceOnlyDescriptor.
+    """
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        # Replace the default descriptor with our custom one
+        setattr(cls, self.name, InstanceOnlyDescriptor(self))
+
+
 class Band(models.Model):
     name = models.CharField(max_length=100)
     bio = models.TextField()
@@ -45,6 +79,9 @@ class ValidationTestModel(models.Model):
     best_friend = models.OneToOneField(User, models.CASCADE, related_name='best_friend')
     # This field is intentionally 2 characters long (#16080).
     no = models.IntegerField(verbose_name="Number", blank=True, null=True)
+    # Field that raises AttributeError when accessed on the class
+    # (similar to PositionField from django-positions)
+    instance_only_field = InstanceOnlyField(default=0)
 
     def decade_published_in(self):
         return self.pub_date.strftime('%Y')[:3] + "0's"

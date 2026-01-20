@@ -509,6 +509,18 @@ class ListDisplayTests(CheckTestCase):
 
         self.assertIsValid(TestModelAdmin, ValidationTestModel)
 
+    def test_valid_case_instance_only_field(self):
+        """
+        Test that fields accessible only via instances (not via class attribute
+        access due to descriptor raising AttributeError) are correctly validated.
+        This simulates fields like PositionField from django-positions.
+        Regression test for #30806.
+        """
+        class TestModelAdmin(ModelAdmin):
+            list_display = ('name', 'instance_only_field')
+
+        self.assertIsValid(TestModelAdmin, ValidationTestModel)
+
 
 class ListDisplayLinksCheckTests(CheckTestCase):
 
