@@ -194,3 +194,17 @@ class Child(Parent):
 
 class GrandChild(Child):
     pass
+
+
+# Models for testing primary key reset in multi-table inheritance
+class Item(models.Model):
+    uid = models.AutoField(primary_key=True, editable=False)
+    f = models.BooleanField(default=False)
+
+    def reset(self):
+        self.uid = None
+        self.f = False
+
+
+class Derived(Item):
+    pass

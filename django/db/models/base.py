@@ -803,10 +803,38 @@ class Model(metaclass=ModelBase):
         meta = cls._meta
         inserted = False
         for parent, field in meta.parents.items():
-            # Make sure the link fields are synced between parent and self.
-            if (field and getattr(self, parent._meta.pk.attname) is None and
-                    getattr(self, field.attname) is not None):
-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
+            # At this point, parent._meta.pk.attname is the parent's actual PK
+            # (e.g., Item.uid), and field.attname is the child's parent link
+            # (e.g., Derived.item_ptr_id). When the parent PK is None, we want
+            # to create a new parent instance. However, if the link field still
+            # has a value from a previous save, we need to determine whether to:
+            # 1. Sync the parent PK from the link (normal case for new child
+            #    with existing parent)
+            # 2. Clear the link field (user explicitly reset parent PK to None)
+            parent_pk = getattr(self, parent._meta.pk.attname)
+            if field:
+                link_value = getattr(self, field.attname)
+                # If parent PK is None but link field has a value, check if the
+                # user explicitly wants to create a new instance. This can be
+                # determined by checking if pk is in __dict__ AND if the value
+                # is None (was explicitly set to None, not just never set).
+                if parent_pk is None and link_value is not None:
+                    parent_pk_name = parent._meta.pk.attname
+                    # Check if the parent pk was explicitly set to None.
+                    # If this is NOT a new instance (_state.adding is False), and
+                    # the parent pk is None while link field has a value, then the
+                    # parent pk was likely explicitly reset. Clear the link field
+                    # to allow creating a new parent instance. Otherwise, sync the
+                    # parent pk from the link field (normal case for new child with
+                    # existing parent).
+                    if not self._state.adding and parent_pk_name in self.__dict__ and self.__dict__[parent_pk_name] is None:
+                        # This is an existing instance where parent PK was explicitly
+                        # set to None, clear link field to create a new parent
+                        setattr(self, field.attname, None)
+                    else:
+                        # Either a new instance or parent PK wasn't explicitly set to None,
+                        # sync parent pk from link field
+                        setattr(self, parent._meta.pk.attname, link_value)
             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
             updated = self._save_table(
                 cls=parent, using=using, update_fields=update_fields,

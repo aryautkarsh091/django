@@ -6,8 +6,8 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from .models import (
-    Base, Chef, CommonInfo, GrandChild, GrandParent, ItalianRestaurant,
-    MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
+    Base, Chef, CommonInfo, Derived, GrandChild, GrandParent, ItalianRestaurant,
+    Item, MixinModel, ParkingLot, Place, Post, Restaurant, Student, SubBase,
     Supplier, Title, Worker,
 )
 
@@ -522,3 +522,93 @@ class InheritanceUniqueTests(TestCase):
         msg = 'Grand parent with this First name and Last name already exists.'
         with self.assertRaisesMessage(ValidationError, msg):
             grand_child.validate_unique()
+
+
+class PrimaryKeyResetTest(TestCase):
+    """
+    Test for resetting primary key in multi-table inheritance.
+    Refs: https://code.djangoproject.com/ticket/[ticket_number]
+    """
+    def test_reset_pk_on_child_model(self):
+        """
+        Resetting primary key to None on a child model should allow
+        creating a new instance rather than updating the existing one.
+        """
+        # Create the first object
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Get the item and access as derived
+        item = Item.objects.get(pk=derived.pk)
+        obj1 = item.derived
+
+        # Reset the primary key
+        obj1.reset()
+        self.assertIsNone(obj1.uid)
+        self.assertFalse(obj1.f)
+
+        # Save should create a new object
+        obj1.save()
+
+        # The original object should still exist with f=True
+        original = Item.objects.get(pk=original_pk)
+        self.assertTrue(original.f, "Original object should not have been modified")
+
+        # A new object should have been created
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+
+        # The new object should have f=False
+        self.assertFalse(obj1.f)
+        self.assertNotEqual(obj1.pk, original_pk)
+
+    def test_reset_parent_pk_directly(self):
+        """
+        Test resetting the parent's primary key directly on a child instance.
+        """
+        # Create a derived instance
+        derived = Derived.objects.create(f=True)
+        original_pk = derived.pk
+
+        # Reset the parent's primary key directly
+        derived.uid = None
+        derived.f = False
+
+        # Save should create a new instance
+        derived.save()
+
+        # Check that original is unchanged
+        original = Item.objects.get(pk=original_pk)
+        self.assertTrue(original.f)
+
+        # Check that new instance was created
+        self.assertEqual(Item.objects.count(), 2)
+        self.assertEqual(Derived.objects.count(), 2)
+        self.assertFalse(derived.f)
+        self.assertNotEqual(derived.pk, original_pk)
+
+    def test_normal_save_with_parent_link(self):
+        """
+        Test that normal saves still work correctly - this ensures we didn't
+        break the case where a child instance is created with a link to an
+        existing parent.
+        """
+        # This test ensures that the normal case (where parent_pk is not set
+        # but link field is) still works
+        parent = Item.objects.create(f=True)
+
+        # Manually create a Derived instance linked to the parent
+        # This simulates the case where parent_pk is None but link_field has value
+        derived = Derived()
+        derived.item_ptr_id = parent.pk
+        derived.f = False
+
+        # This should not create a new Item, but use the existing one
+        derived.save()
+
+        # Should only have 1 Item (the parent we created)
+        self.assertEqual(Item.objects.count(), 1)
+        # Should have 1 Derived
+        self.assertEqual(Derived.objects.count(), 1)
+        # The derived should be linked to the original parent
+        self.assertEqual(derived.item_ptr_id, parent.pk)
