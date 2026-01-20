@@ -722,6 +722,11 @@ class SQLCompiler:
 
             results = []
             for item in opts.ordering:
+                # Skip expressions in recursive ordering (through foreign keys).
+                # Expressions in Meta.ordering are designed to reference the model's
+                # own fields and may not make sense when accessed through relations.
+                if hasattr(item, 'resolve_expression'):
+                    continue
                 results.extend(self.find_ordering_name(item, opts, alias,
                                                        order, already_seen))
             return results

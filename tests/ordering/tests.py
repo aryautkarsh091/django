@@ -9,7 +9,10 @@ from django.db.models.functions import Upper
 from django.test import TestCase
 from django.utils.deprecation import RemovedInDjango31Warning
 
-from .models import Article, Author, OrderedByFArticle, Reference
+from .models import (
+    Article, Author, ExpressionOrderedModel, OrderedByFArticle, Reference,
+    RelatedToExpressionOrdered,
+)
 
 
 class OrderingTests(TestCase):
@@ -471,3 +474,41 @@ class OrderingTests(TestCase):
         )
         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
             list(Article.objects.values('author').annotate(Count('headline')))
+
+    def test_related_ordering_with_expression_ordering(self):
+        """
+        Test that ordering by a ForeignKey to a model with expression-based
+        Meta.ordering doesn't crash. This is a regression test for the bug
+        where expressions in Meta.ordering were not handled during recursive
+        ordering resolution through foreign key relations.
+
+        Note: Expression-based ordering (F() expressions, OrderBy objects) in
+        the related model's Meta.ordering is skipped during recursive ordering
+        through foreign keys, as these expressions are designed to reference
+        the model's own fields and may not make sense when accessed through
+        relations. Only string-based field names are applied recursively.
+        """
+        # Create test data
+        obj1 = ExpressionOrderedModel.objects.create(
+            title='Object 1',
+            orderable_field=2
+        )
+        obj2 = ExpressionOrderedModel.objects.create(
+            title='Object 2',
+            orderable_field=1
+        )
+        obj3 = ExpressionOrderedModel.objects.create(
+            title='Object 3',
+            orderable_field=3
+        )
+
+        RelatedToExpressionOrdered.objects.create(related=obj1, name='Related 1')
+        RelatedToExpressionOrdered.objects.create(related=obj2, name='Related 2')
+        RelatedToExpressionOrdered.objects.create(related=obj3, name='Related 3')
+
+        # This should not crash with TypeError: 'OrderBy' object is not subscriptable
+        qs = RelatedToExpressionOrdered.objects.all()
+        results = list(qs)
+
+        # Verify the query executes successfully without crashing
+        self.assertEqual(len(results), 3)

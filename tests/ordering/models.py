@@ -59,3 +59,25 @@ class Reference(models.Model):
 
     class Meta:
         ordering = ('article',)
+
+
+class ExpressionOrderedModel(models.Model):
+    """Model with expression-based ordering (F and OrderBy)."""
+    title = models.CharField(max_length=100)
+    orderable_field = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = (OrderBy(models.F('orderable_field')), '-title')
+
+
+class RelatedToExpressionOrdered(models.Model):
+    """
+    Model that orders by a ForeignKey to a model with expression-based ordering.
+    This tests that expressions in Meta.ordering are properly handled during
+    recursive ordering resolution.
+    """
+    related = models.ForeignKey(ExpressionOrderedModel, models.CASCADE)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ('related',)
