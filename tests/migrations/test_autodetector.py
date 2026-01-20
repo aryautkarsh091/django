@@ -2454,3 +2454,53 @@ class AutodetectorTests(TestCase):
         self.assertNumberMigrations(changes, 'app', 1)
         self.assertOperationTypes(changes, 'app', 0, ['DeleteModel'])
         self.assertOperationAttributes(changes, 'app', 0, 0, name='Dog')
+
+    def test_create_model_with_inherited_field(self):
+        """
+        Test moving a field from a parent model to a newly created child model
+        in the same migration. The RemoveField from parent should happen before
+        CreateModel for child to avoid FieldError.
+        """
+        readable_with_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+            ("title", models.CharField(max_length=200)),
+        ])
+        readable_without_title = ModelState('app', 'Readable', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        book = ModelState('app', 'Book', [
+            ("title", models.CharField(max_length=200)),
+        ], bases=('app.Readable',))
+
+        changes = self.get_changes([readable_with_title], [readable_without_title, book])
+        self.assertNumberMigrations(changes, 'app', 1)
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'CreateModel'])
+        self.assertOperationAttributes(changes, 'app', 0, 0, name='title', model_name='readable')
+        self.assertOperationAttributes(changes, 'app', 0, 1, name='Book')
+
+    def test_create_model_with_multiple_inherited_fields(self):
+        """
+        Test moving multiple fields from a parent model to a newly created
+        child model in the same migration.
+        """
+        author_with_fields = ModelState('app', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+            ("name", models.CharField(max_length=200)),
+            ("age", models.IntegerField()),
+        ])
+        author_without_fields = ModelState('app', 'Author', [
+            ("id", models.AutoField(primary_key=True)),
+        ])
+        writer = ModelState('app', 'Writer', [
+            ("name", models.CharField(max_length=200)),
+            ("age", models.IntegerField()),
+        ], bases=('app.Author',))
+
+        changes = self.get_changes([author_with_fields], [author_without_fields, writer])
+        self.assertNumberMigrations(changes, 'app', 1)
+        # Both RemoveField operations should come before CreateModel
+        self.assertOperationTypes(changes, 'app', 0, ['RemoveField', 'RemoveField', 'CreateModel'])
+        # Check that the removals are for the correct fields
+        ops = changes['app'][0].operations
+        removed_fields = {op.name for op in ops if op.__class__.__name__ == 'RemoveField'}
+        self.assertEqual(removed_fields, {'name', 'age'})
