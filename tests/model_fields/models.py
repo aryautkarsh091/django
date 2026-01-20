@@ -76,6 +76,13 @@ class Choiceful(models.Model):
     empty_choices_text = models.TextField(choices=())
 
 
+class GetChoicesDisplayOverride(models.Model):
+    foo_bar = models.CharField(max_length=10, choices=[('1', 'foo'), ('2', 'bar')])
+
+    def get_foo_bar_display(self):
+        return "something"
+
+
 class BigD(models.Model):
     d = models.DecimalField(max_digits=32, decimal_places=30)
 

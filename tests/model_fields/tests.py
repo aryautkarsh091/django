@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
 from django.utils.functional import lazy
 
 from .models import (
-    Bar, Choiceful, Foo, RenamedField, VerboseNameField, Whiz, WhizDelayed,
-    WhizIter, WhizIterEmpty,
+    Bar, Choiceful, Foo, GetChoicesDisplayOverride, RenamedField,
+    VerboseNameField, Whiz, WhizDelayed, WhizIter, WhizIterEmpty,
 )
 
 
@@ -167,6 +167,15 @@ class GetFieldDisplayTests(SimpleTestCase):
         val = Whiz(c=5).get_c_display()
         self.assertIsInstance(val, str)
         self.assertEqual(val, 'translated')
+
+    def test_overriding_FIELD_display(self):
+        """
+        Overriding Model.get_FOO_display() works as expected.
+        """
+        obj = GetChoicesDisplayOverride(foo_bar='1')
+        self.assertEqual(obj.get_foo_bar_display(), 'something')
+        obj = GetChoicesDisplayOverride(foo_bar='2')
+        self.assertEqual(obj.get_foo_bar_display(), 'something')
 
     def test_iterator_choices(self):
         """
