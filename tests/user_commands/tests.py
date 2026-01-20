@@ -254,6 +254,39 @@ class CommandTests(SimpleTestCase):
         parser = BaseCommand().create_parser('prog_name', 'subcommand', epilog=epilog)
         self.assertEqual(parser.epilog, epilog)
 
+    def test_call_command_with_mutually_exclusive_group_options(self):
+        """
+        call_command() should handle mutually exclusive groups when
+        arguments are passed via **options.
+        """
+        out = StringIO()
+        # Test with shop_id
+        management.call_command('mutually_exclusive', shop_id=1, stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+        # Test with shop_name
+        out = StringIO()
+        management.call_command('mutually_exclusive', shop_name='my_shop', stdout=out)
+        self.assertIn('shop_name=my_shop', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_options_mixed(self):
+        """
+        call_command() should handle mutually exclusive groups when
+        one argument is passed as string arg and group requirement is satisfied.
+        """
+        out = StringIO()
+        management.call_command('mutually_exclusive', '--shop-id=1', stdout=out)
+        self.assertIn('shop_id=1', out.getvalue())
+
+    def test_call_command_with_mutually_exclusive_group_options_both(self):
+        """
+        call_command() should raise CommandError when both mutually exclusive
+        options are provided.
+        """
+        msg = 'not allowed with argument'
+        with self.assertRaisesMessage(CommandError, msg):
+            management.call_command('mutually_exclusive', shop_id=1, shop_name='test')
+
 
 class CommandRunTests(AdminScriptTestCase):
     """
