@@ -450,6 +450,17 @@ class FastDeleteTests(TestCase):
         self.assertFalse(User.objects.exists())
         self.assertFalse(Avatar.objects.exists())
 
+    def test_fast_delete_instance_set_pk_none(self):
+        """
+        Fast deleting an object without dependencies should set the PK to None.
+        """
+        # M2MTo has no dependencies and can use fast deletion
+        obj = M2MTo.objects.create()
+        pk_value = obj.pk
+        self.assertIsNotNone(pk_value)
+        obj.delete()
+        self.assertIsNone(obj.pk)
+
     def test_fast_delete_m2m(self):
         t = M2MTo.objects.create()
         f = M2MFrom.objects.create()
