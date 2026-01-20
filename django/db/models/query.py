@@ -931,7 +931,8 @@ class QuerySet:
         # Clear limits and ordering so they can be reapplied
         clone.query.clear_ordering(True)
         clone.query.clear_limits()
-        clone.query.combined_queries = (self.query,) + tuple(qs.query for qs in other_qs)
+        # Clone the queries so that values_select changes don't affect the original queries
+        clone.query.combined_queries = (self.query.clone(),) + tuple(qs.query.clone() for qs in other_qs)
         clone.query.combinator = combinator
         clone.query.combinator_all = all
         return clone
