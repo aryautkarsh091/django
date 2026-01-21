@@ -44,6 +44,40 @@ class TestUtils(AdminDocsSimpleTestCase):
         )
         self.assertEqual(trim_docstring_output, trimmed_docstring)
 
+    def test_trim_docstring_with_first_line_content(self):
+        """Test trimming docstrings where the first line has content."""
+        docstring = """test tests something.
+
+        This is more description.
+        """
+        expected = "test tests something.\n\nThis is more description."
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_with_first_line_content_and_indented_block(self):
+        """Test docstring with content on first line and indented blocks."""
+        docstring = """Summary line here.
+
+        Description paragraph.
+
+        Code example:
+            some code
+            more code
+        """
+        expected = (
+            "Summary line here.\n\n"
+            "Description paragraph.\n\n"
+            "Code example:\n"
+            "    some code\n"
+            "    more code"
+        )
+        self.assertEqual(trim_docstring(docstring), expected)
+
+    def test_trim_docstring_one_line(self):
+        """Test trimming a single-line docstring."""
+        docstring = """Single line docstring."""
+        expected = "Single line docstring."
+        self.assertEqual(trim_docstring(docstring), expected)
+
     def test_parse_docstring(self):
         title, description, metadata = parse_docstring(self.docstring)
         docstring_title = (
@@ -118,3 +152,27 @@ class TestUtils(AdminDocsSimpleTestCase):
         markup = '<p>reST, <cite>interpreted text</cite>, default role.</p>\n'
         parts = docutils.core.publish_parts(source=source, writer_name="html4css1")
         self.assertEqual(parts['fragment'], markup)
+
+    def test_parse_docstring_with_first_line_content(self):
+        """Test parsing docstrings with content on the first line."""
+        docstring = """test tests something.
+
+        More detailed description here.
+        """
+        title, body, metadata = parse_docstring(docstring)
+        self.assertEqual(title, "test tests something.")
+        self.assertEqual(body, "More detailed description here.")
+        self.assertEqual(metadata, {})
+
+    def test_parse_rst_with_first_line_content(self):
+        """Test that parse_rst doesn't fail with first-line content docstrings."""
+        docstring = """View function summary.
+
+        Detailed description of the view.
+        """
+        trimmed = trim_docstring(docstring)
+        # This should not raise an error about "no content permitted"
+        result = parse_rst(trimmed, 'view', 'test_view')
+        # Verify that the result contains expected content
+        self.assertIn('View function summary', result)
+        self.assertIn('Detailed description of the view', result)
